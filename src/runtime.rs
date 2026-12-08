@@ -727,6 +727,11 @@ impl App {
             TouchPhase::Ended => Phase::End,
             TouchPhase::Cancelled => Phase::Cancel,
         };
+        // A finger is user input: it keeps the speech queue from cutting the
+        // line the player is still reading.
+        if phase == Phase::Start {
+            self.ui.narrator.note_input();
+        }
         let area = if self.ui.dialogue_touch_available() {
             Area::Dialogue
         } else if inside && self.ui.timeline_pinch_allowed(p) {

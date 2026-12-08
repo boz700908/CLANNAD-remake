@@ -97,6 +97,12 @@ impl Ui {
                     *enabled = !*enabled;
                 }
             }
+            SpeechEnabled(enabled) => self.settings.speech.enabled = enabled,
+            SpeechDialogue => self.settings.speech.dialogue = !self.settings.speech.dialogue,
+            SpeechChoices => self.settings.speech.choices = !self.settings.speech.choices,
+            SpeechNotices => self.settings.speech.notices = !self.settings.speech.notices,
+            SpeechRate(delta) => self.settings.speech.rate += delta,
+            SpeechVolume(delta) => self.settings.speech.volume += delta,
         }
         self.settings_preview_started = Instant::now();
         self.settings.normalize();
@@ -122,6 +128,7 @@ impl Ui {
 
     pub(super) fn apply_settings(&mut self) {
         self.speed = self.settings.text_speed;
+        self.narrator.configure(&self.settings.speech);
         self.audio.apply_settings(&self.settings.audio);
         self.director.set_visual_preferences(
             self.settings.transition_speed,
@@ -217,6 +224,7 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
+        self.narrator.note_input();
         if y == 0. {
             return Signal::None;
         }

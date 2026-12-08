@@ -178,7 +178,60 @@ impl Ui {
             Shortcut::Fullscreen => Action::Fullscreen,
         })
     }
+    /// 无障碍快捷键：F1 说明，Shift+C / Shift+D 复制当前台词。
+    /// 正在改写按键绑定时不拦截，避免抢占输入。
+    fn a11y_key(&mut self, key: &Key) -> bool {
+        if self.inputs.edit.is_some() {
+            return false;
+        }
+        match key {
+            Key::Named(NamedKey::F1) => {
+                self.a11y_help();
+                true
+            }
+            Key::Character(c) if self.shift_held() && c.eq_ignore_ascii_case("c") => {
+                self.copy_line(false);
+                true
+            }
+            Key::Character(c) if self.shift_held() && c.eq_ignore_ascii_case("d") => {
+                self.copy_line(true);
+                true
+            }
+            _ => false,
+        }
+    }
+    /// 朗读按键说明并显示提示条。F1 与触屏的双指长按共用这一条路径。
+    pub(crate) fn a11y_help(&mut self) {
+        // 说明是一次请求的回答：直接替换当前朗读，并且不受提示条开关影响。
+        let help = self.help_text();
+        self.narrator.update(&help);
+        self.toast = Some((help, std::time::Instant::now()));
+    }
+    /// F1 朗读内容：当前按键映射加上无障碍专用快捷键。
+    fn help_text(&self) -> String {
+        let mut parts: Vec<String> = vec!["按键说明".into()];
+        for shortcut in Shortcut::ALL {
+            let keys: Vec<&str> = self
+                .settings
+                .bindings
+                .get(shortcut)
+                .iter()
+                .map(|key| bindings::label(key))
+                .collect();
+            if !keys.is_empty() {
+                parts.push(format!("{}：{}", shortcut.title(), keys.join("、")));
+            }
+        }
+        parts.push("F1：朗读按键说明".into());
+        parts.push("Shift+C：复制当前台词".into());
+        parts.push("Shift+D：追加复制当前台词".into());
+        parts.join("；")
+    }
     pub fn key_pressed(&mut self, key: &Key) -> Signal {
+        self.narrator.note_input();
+        if self.a11y_key(key) {
+            return Signal::None;
+        }
         if let Some(signal) = self.menu_key(key) {
             return signal;
         }

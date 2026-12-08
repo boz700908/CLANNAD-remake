@@ -34,6 +34,18 @@ memmap2 = "0.9"
 jni = "0.21.1"
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 
+# Screen reader and speech output. prismer is prism's official Rust binding;
+# prism itself is linked by prism-sys from a prebuilt library the build
+# workflow downloads, so a Linux, Windows, or macOS machine needs no toolchain
+# beyond cargo. Platforms prism has no Rust-side glue for get no announcements
+# at all rather than a broken link.
+#
+# Windows is narrowed to the MSVC toolchain because prism's release ships an
+# MSVC import library only; the mingw cross build of windows-x64 keeps working
+# without speech instead of failing to link.
+[target.'cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))'.dependencies]
+prismer = "0.1.7"
+
 [build-dependencies]
 serde_json = "1"
 sha2 = "0.10"

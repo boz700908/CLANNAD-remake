@@ -197,7 +197,25 @@ fn build_tone_texture(base: &Path) {
     fs::write(out.join("tone-curves.wgsl"), shader).unwrap();
 }
 
+/// Let the binary find the prism runtime that ships beside it.
+///
+/// CI points `PRISM_LIB_DIR` at an extracted prism release, so the speech layer
+/// links against a shared library instead of the bindings' vendored copy. The
+/// search path below makes the packaged build self-contained: `libprism.so` or
+/// `libprism.dylib` sits in the same directory as the executable.
+fn link_prism() {
+    println!("cargo:rerun-if-env-changed=PRISM_LIB_DIR");
+    if env::var_os("PRISM_LIB_DIR").is_none() {
+        return;
+    }
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("linux") => println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN"),
+        Ok("macos") => println!("cargo:rustc-link-arg=-Wl,-rpath,@loader_path"),
+        _ => {}
+    }
+}
 fn main() {
+    link_prism();
     let base = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     build_tone_texture(&base);
     for input in ["src/render.rs", "assets/ui/timeline", "assets/story/timeline.json", "assets/story/opening.json",
