@@ -66,10 +66,10 @@ pub const WINDOW_SIZES: [(u32, u32); 4] = [(960, 540), (1280, 720), (1600, 900),
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Speech {
-    /// `None` follows the detected backend: a screen reader hears the game from
-    /// the first launch, while a plain synthesizer stays quiet until asked.
-    /// The settings page writes `Some(..)` as soon as the player uses the
-    /// switch, so an explicit choice always wins over detection.
+    /// `None` follows the detected backend: the game speaks as soon as one
+    /// came up, whether it is a screen reader or a plain synthesizer, and stays
+    /// quiet on a machine with none. The settings page writes `Some(..)` as
+    /// soon as the player uses the switch, so an explicit choice always wins.
     pub enabled: Option<bool>,
     pub dialogue: bool,
     pub choices: bool,
