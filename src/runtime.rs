@@ -103,6 +103,8 @@ struct App {
     #[cfg(target_os = "android")]
     gestures: crate::touch::Gestures,
     #[cfg(target_os = "android")]
+    nav: crate::ui::touch::State,
+    #[cfg(target_os = "android")]
     active: bool,
     #[cfg(target_os = "android")]
     original_audio: crate::audio::documents::Gate,
@@ -129,6 +131,8 @@ impl App {
             touch: None,
             #[cfg(target_os = "android")]
             gestures: crate::touch::Gestures::default(),
+            #[cfg(target_os = "android")]
+            nav: Default::default(),
             #[cfg(target_os = "android")]
             active: false,
             #[cfg(target_os = "android")]
@@ -695,6 +699,7 @@ impl App {
     fn cancel_android_touch(&mut self) {
         self.touch = None;
         self.gestures.clear();
+        self.nav = Default::default();
         self.ui.cancel_touch();
     }
 
@@ -745,10 +750,44 @@ impl App {
         } else {
             Area::Other
         };
+        let nav = self.nav.event(touch.phase, touch.id, p, Instant::now());
         let gesture = self.gestures.update(touch.id, phase, p, area, Instant::now());
         if gesture.began {
             self.touch = None;
             self.ui.cancel_touch();
+        }
+        // The accessibility gestures sit next to the pointer path rather than
+        // replacing it: a swipe sends the arrow key a keyboard would send, and
+        // a drag that already scrolled the page keeps its scrolling meaning.
+        if let Some(nav) = nav {
+            let scrolled = self.touch.as_ref().is_some_and(|press| press.scrolled);
+            let mut signal = None;
+            let acted = match nav {
+                crate::ui::touch::Gesture::Key(key) if !scrolled && inside => {
+                    signal = Some(self.ui.key_pressed(&key));
+                    true
+                }
+                crate::ui::touch::Gesture::Copy(append) => {
+                    self.ui.copy_line(append);
+                    true
+                }
+                crate::ui::touch::Gesture::Help => {
+                    self.ui.a11y_help();
+                    true
+                }
+                _ => false,
+            };
+            if acted {
+                self.touch = None;
+                self.ui.cancel_touch();
+                if let Some(renderer) = self.renderer.as_ref() {
+                    renderer.window.request_redraw();
+                }
+                if let Some(signal) = signal {
+                    self.signal(signal, events);
+                }
+                return;
+            }
         }
         if let Some(pinch) = gesture.pinch {
             self.ui.timeline_pinch(pinch);

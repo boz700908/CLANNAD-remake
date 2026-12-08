@@ -11,6 +11,7 @@ use clannad_remake::{
     story::{Engine, OPENING_SHOTS, Scene},
 };
 use std::{path::PathBuf, time::Instant};
+pub(crate) mod touch;
 mod archive;
 mod achievements;
 mod bindings;
