@@ -409,7 +409,12 @@ fn run(shared: &'static Shared) {
                 let rate = shared.lock().settings.rate;
                 let _ = opened.backend.speak(&text, true);
                 let mut inner = shared.lock();
-                inner.queue.pop_front();
+                // The queue may have been replaced while the backend was taking
+                // the text, in which case the line that replaced it is the one
+                // to keep.
+                if inner.queue.front().is_some_and(|next| *next == text) {
+                    inner.queue.pop_front();
+                }
                 inner.current = Some(text.clone());
                 inner.deadline = Some(Instant::now() + estimate(&text, rate));
                 inner.started = Some(Instant::now());
