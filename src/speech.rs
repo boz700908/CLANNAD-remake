@@ -688,22 +688,37 @@ mod android {
 #[cfg(target_os = "android")]
 use android::Engine;
 
-/// iOS and the consoles need platform glue that neither the Rust bindings nor
-/// prism's releases provide. Those builds simply keep quiet.
+/// The engine for platforms that have no speech runtime this crate can reach.
+///
+/// It keeps the shape the worker expects — a backend, the name of the voice
+/// that would have been used, and whether the backend is a screen reader — so
+/// that one worker serves every platform. Nothing here is ever constructed:
+/// `open` fails and the worker then reports that speech is unsupported.
 #[cfg(not(any(
-    target_os = "linux",
-    target_os = "macos",
-    all(target_os = "windows", target_env = "msvc"),
-    target_os = "android"
-)))]
-struct Engine;
+struct Engine {
+    name: String,
+    screen_reader: bool,
+    backend: Quiet,
+}
+
+/// A backend that quietly accepts and discards every request.
+#[cfg(not(any(
+struct Quiet;
 
 #[cfg(not(any(
-    target_os = "linux",
-    target_os = "macos",
-    all(target_os = "windows", target_env = "msvc"),
-    target_os = "android"
-)))]
+impl Quiet {
+    fn stop(&self) {}
+
+    fn speak(&self, _text: &str, _interrupt: bool) -> Result<(), ()> {
+        Ok(())
+    }
+
+    fn set_rate(&self, _rate: f32) {}
+
+    fn set_volume(&self, _volume: f32) {}
+}
+
+#[cfg(not(any(
 impl Engine {
     fn open() -> Result<Self, String> {
         Err("此平台暂不支持语音播报".to_string())
