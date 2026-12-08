@@ -124,7 +124,6 @@ fn switch_display_starts_without_a_reserved_window_row() {
     assert_eq!(display_row_y(1, false), 284.);
     assert_eq!(display_row_y(6, false), 524.);
 }
-pub(super) const SETTINGS_TABS: [(usize, &str); 6] = [
 pub(super) const SETTINGS_TABS: [(usize, &str); 7] = [
     (0, "显示与画面"),
     (5, "文本与字体"),
