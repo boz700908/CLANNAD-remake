@@ -243,16 +243,13 @@ impl Inner {
     }
 
     /// Whether the player wants announcements. Until the player says either
-    /// way, a screen reader hears the game and a plain synthesizer does not.
+    /// way, speak whenever a backend came up: a machine with a working speech
+    /// backend is a machine where someone relies on speech, and a player who
+    /// hears nothing has no way to find the switch that turns it on.
     fn active(&self) -> bool {
         match self.settings.enabled {
             Some(enabled) => enabled,
-            None => match &self.status {
-                Status::Ready { screen_reader, .. } => *screen_reader,
-                // Nothing usable, or nothing detected yet: stay quiet rather
-                // than start speaking the moment a backend appears.
-                _ => false,
-            },
+            None => matches!(self.status, Status::Ready { .. }),
         }
     }
 
