@@ -152,9 +152,11 @@ def main():
             *sorted(Path(__file__).parent.glob("*.java")))
         run(tools / "d8", "--min-api", "24", "--lib", android_jar, "--output", stage,
             *sorted((stage / "game").rglob("*.class")))
+        prism_dex = stage / "prism-dex"
+        prism_dex.mkdir()
         run(tools / "d8", "--min-api", PRISM_MIN_API, "--lib", android_jar,
-            "--output", stage / "prism-dex", prism_classes)
-        (stage / "prism-dex/classes.dex").replace(stage / "classes2.dex")
+            "--output", prism_dex, prism_classes)
+        (prism_dex / "classes.dex").replace(stage / "classes2.dex")
         resources = compile_icons(ROOT / "assets/branding/app-icon.png", stage, tools / "aapt2")
         namespace = "http://schemas.android.com/apk/res/android"
         ET.register_namespace("android", namespace)
