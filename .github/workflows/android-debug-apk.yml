@@ -1,0 +1,67 @@
+# Fork-only helper: build an installable development APK of the Android branch
+# without the publisher key, so the speech work can be tried on a real device.
+# Nothing here belongs in a pull request; the release workflow remains the only
+# thing that produces publisher-signed packages.
+name: Android debug APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_NET_OFFLINE: 'false'
+    steps:
+      - name: Free Linux build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the Android platform, build tools and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install the packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full curl xz-utils
+          python3 -m pip install --user Pillow
+      - name: Focused Android checks
+        run: python3 packaging/android/tests/check.py
+      - name: Build the development APK
+        run: python3 packaging/android/build.py --debug-key
+      - name: Split the APK into release-sized volumes
+        run: |
+          cd dist
+          ls -l
+          7z a -t7z -mx=0 -v2000m clannad-remake-debug.7z ./*.apk
+          rm -f ./*.apk
+          ls -l
+      - name: Publish the volumes to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-debug-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" --draft --title "Android debug build ${GITHUB_RUN_NUMBER}" \
+            --notes "Development APK built with the debug key so the speech changes can be tried on a device. Signed with a stand-in key: uninstall the published game before installing this one, and keep it away from released builds." \
+            dist/*.7z.*
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_STEP_SUMMARY"
