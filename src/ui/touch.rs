@@ -26,9 +26,9 @@ const LONG_PRESS: Duration = Duration::from_millis(600);
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Gesture {
     /// Move the pointer so hover highlights and announcements follow the finger.
-    Pointer(f32, f32),
+    Pointer((f32, f32)),
     /// A complete click at the given logical position.
-    Click(f32, f32),
+    Click((f32, f32)),
     /// A key press, used for swipes and long presses.
     Key(Key),
     /// Copy the current line; `true` appends instead of replacing.
