@@ -692,6 +692,11 @@ use android::Engine;
 /// that one worker serves every platform. Nothing here is ever constructed:
 /// `open` fails and the worker then reports that speech is unsupported.
 #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    all(target_os = "windows", target_env = "msvc"),
+    target_os = "android"
+)))]
 struct Engine {
     name: String,
     screen_reader: bool,
@@ -700,9 +705,19 @@ struct Engine {
 
 /// A backend that quietly accepts and discards every request.
 #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    all(target_os = "windows", target_env = "msvc"),
+    target_os = "android"
+)))]
 struct Quiet;
 
 #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    all(target_os = "windows", target_env = "msvc"),
+    target_os = "android"
+)))]
 impl Quiet {
     fn stop(&self) {}
 
@@ -716,6 +731,11 @@ impl Quiet {
 }
 
 #[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    all(target_os = "windows", target_env = "msvc"),
+    target_os = "android"
+)))]
 impl Engine {
     fn open() -> Result<Self, String> {
         Err("此平台暂不支持语音播报".to_string())
