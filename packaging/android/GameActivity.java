@@ -64,22 +64,6 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        // prism keeps the context it reaches the speech engine with in a Java
-        // static that its own manifest provider normally fills in. This APK is
-        // assembled by hand rather than by the Android Gradle plugin, so that
-        // provider is never merged in, and the activity runs in its own
-        // process besides. The game process therefore hands prism the context
-        // itself, before the native side asks for a backend. It goes through
-        // reflection because prism's classes are built for Java 21 and the
-        // packaging step still compiles with Java 17.
-        if (Build.VERSION.SDK_INT >= 26) {
-            try {
-                Class.forName("com.github.ethindp.prism.PrismContext")
-                        .getMethod("set", android.content.Context.class)
-                        .invoke(null, this);
-            } catch (Throwable ignored) {
-            }
-        }
         Window window = getWindow();
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams params = window.getAttributes();

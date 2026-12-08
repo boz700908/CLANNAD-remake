@@ -27,8 +27,12 @@ RUNTIME_TEXT = (
 PRISM_AAR = "release/prism-release.aar"
 PRISM_CLASSES = "classes.jar"
 PRISM_NATIVE = "jni/arm64-v8a/libprism.so"
-# prism's backends need Android 8.0; the game itself still starts on 7.0.
-PRISM_MIN_API = "26"
+# The AAR's Java is dexed at the game's own floor, not at the 8.0 that prism's
+# backends need. d8 stamps the dex file with the version it was built for, and
+# the runtime opens every classesN.dex of the APK when the process starts, so a
+# file stamped 8.0 would keep the game from launching on 7.0 even though nothing
+# there ever calls into it. The 8.0 test lives in the game's own code.
+PRISM_DEX_MIN_API = "24"
 
 
 def run(*args, **kwargs):
@@ -70,10 +74,10 @@ def native_library(sdk):
 def unpack_prism(stage):
     """Extract prism's Java bridge and native library from its AAR.
 
-    The Java half is dexed separately from the game's because its classes reach
-    for APIs that only exist from Android 8.0 on, while the APK keeps the game's
-    own floor of 7.0. The dex is only ever loaded on devices that pass that
-    check, so the classes that need Android 8.0 are never resolved on 7.0.
+    The Java half is dexed on its own, as a second dex file, because the game's
+    own classes are compiled from source here instead. It reaches for APIs that
+    only exist from Android 8.0 on, which is why the game never uses prism below
+    that level; those classes are simply never resolved on older devices.
     """
     aar = Path(os.environ.get("PRISM_ANDROID_AAR") or ROOT / ".build-deps/prism" / PRISM_AAR)
     if not aar.is_file():
@@ -154,7 +158,7 @@ def main():
             *sorted((stage / "game").rglob("*.class")))
         prism_dex = stage / "prism-dex"
         prism_dex.mkdir()
-        run(tools / "d8", "--min-api", PRISM_MIN_API, "--lib", android_jar,
+        run(tools / "d8", "--min-api", PRISM_DEX_MIN_API, "--lib", android_jar,
             "--output", prism_dex, prism_classes)
         (prism_dex / "classes.dex").replace(stage / "classes2.dex")
         resources = compile_icons(ROOT / "assets/branding/app-icon.png", stage, tools / "aapt2")
