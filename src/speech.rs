@@ -479,11 +479,35 @@ fn prism() -> Result<&'static prismer::Prism, String> {
     Ok(prism)
 }
 
-/// Android, iOS, and the consoles need platform glue that the Rust bindings do
-/// not ship: prism loads through Java on Android and through the app bundle
-/// elsewhere. Those builds simply keep quiet.
+/// The engine for platforms that have no speech runtime this crate can reach.
+///
+/// It keeps the shape the worker expects — a backend, the name of the voice
+/// that would have been used, and whether the backend is a screen reader — so
+/// that one worker serves every platform. Nothing here is ever constructed:
+/// `open` fails and the worker then reports that speech is unsupported.
 #[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
-struct Engine;
+struct Engine {
+    name: String,
+    screen_reader: bool,
+    backend: Quiet,
+}
+
+/// A backend that quietly accepts and discards every request.
+#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+struct Quiet;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+impl Quiet {
+    fn stop(&self) {}
+
+    fn speak(&self, _text: &str, _interrupt: bool) -> Result<(), ()> {
+        Ok(())
+    }
+
+    fn set_rate(&self, _rate: f32) {}
+
+    fn set_volume(&self, _volume: f32) {}
+}
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
 impl Engine {
