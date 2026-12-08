@@ -5,7 +5,9 @@
 name: Android debug APK
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - ci/android-debug-apk
 
 permissions:
   contents: write
