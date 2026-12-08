@@ -16,6 +16,15 @@ import android.view.WindowManager;
 
 public final class GameActivity extends NativeActivity {
     static { System.loadLibrary("clannad_remake"); }
+    // The speech layer lives in its own library. Loading it here, instead of
+    // letting the Rust side dlopen it, is what makes the runtime give it a
+    // JavaVM; it needs Android 8.0, and a device below that or a broken build
+    // simply keeps quiet rather than failing to start.
+    static {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try { System.loadLibrary("prism"); } catch (UnsatisfiedLinkError ignored) { }
+        }
+    }
     private static native void requestExit();
     private static native void requestBack();
     private static native void setInsets(int left, int top, int right, int bottom);

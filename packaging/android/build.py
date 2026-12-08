@@ -22,6 +22,13 @@ RUNTIME_TEXT = (
     "assets/story/japanese.json",
     "assets/direction/opening.json",
 )
+# prism ships as an AAR: a Java bridge plus the arm64 native library that the
+# game loads by name at run time.
+PRISM_AAR = "release/prism-release.aar"
+PRISM_CLASSES = "classes.jar"
+PRISM_NATIVE = "jni/arm64-v8a/libprism.so"
+# prism's backends need Android 8.0; the game itself still starts on 7.0.
+PRISM_MIN_API = "26"
 
 
 def run(*args, **kwargs):
@@ -58,6 +65,30 @@ def native_library(sdk):
     if not library or not manifest:
         raise RuntimeError("Cargo did not produce the Android library and asset manifest")
     return library, [Path(p) for p in manifest.read_text().splitlines()], ndk
+
+
+def unpack_prism(stage):
+    """Extract prism's Java bridge and native library from its AAR.
+
+    The Java half is dexed separately from the game's because its classes reach
+    for APIs that only exist from Android 8.0 on, while the APK keeps the game's
+    own floor of 7.0. The dex is only ever loaded on devices that pass that
+    check, so the classes that need Android 8.0 are never resolved on 7.0.
+    """
+    aar = Path(os.environ.get("PRISM_ANDROID_AAR") or ROOT / ".build-deps/prism" / PRISM_AAR)
+    if not aar.is_file():
+        raise SystemExit(
+            f"Missing prism AAR: {aar}. "
+            "Run tools/fetch_prism.py --platform android-aarch64 to download it."
+        )
+    root = aar.parents[1]
+    if not (root / "NOTICE").is_file() or not (root / "LICENSES").is_dir():
+        raise SystemExit(f"{root} is missing prism's NOTICE or LICENSES; fetch prism again")
+    extracted = stage / "prism"
+    with zipfile.ZipFile(aar) as bundle:
+        bundle.extract(PRISM_CLASSES, extracted)
+        bundle.extract(PRISM_NATIVE, extracted)
+    return root, extracted / PRISM_CLASSES, extracted / PRISM_NATIVE
 
 
 def signing_key(release, work, identity=None):
@@ -116,10 +147,14 @@ def main():
         payloads = build_banks(paths, stage, ROOT / "target/android-art-cache")
         unsigned, aligned, signed = [stage / (name + ".apk") for name in ("unsigned", "aligned", "signed")]
         android_jar = sdk / "platforms/android-35/android.jar"
-        run("javac", "--release", "8", "-classpath", android_jar, "-d", stage,
+        prism_root, prism_classes, prism_native = unpack_prism(stage)
+        run("javac", "--release", "8", "-classpath", android_jar, "-d", stage / "game",
             *sorted(Path(__file__).parent.glob("*.java")))
         run(tools / "d8", "--min-api", "24", "--lib", android_jar, "--output", stage,
-            *sorted(stage.rglob("*.class")))
+            *sorted((stage / "game").rglob("*.class")))
+        run(tools / "d8", "--min-api", PRISM_MIN_API, "--lib", android_jar,
+            "--output", stage / "prism-dex", prism_classes)
+        (stage / "prism-dex/classes.dex").replace(stage / "classes2.dex")
         resources = compile_icons(ROOT / "assets/branding/app-icon.png", stage, tools / "aapt2")
         namespace = "http://schemas.android.com/apk/res/android"
         ET.register_namespace("android", namespace)
@@ -132,13 +167,22 @@ def main():
             "--manifest", manifest_path, "-o", unsigned, resources)
         with zipfile.ZipFile(unsigned, "a", allowZip64=False) as apk:
             apk.write(stage / "classes.dex", "classes.dex")
+            apk.write(stage / "classes2.dex", "classes2.dex")
             apk.write(library, "lib/arm64-v8a/libclannad_remake.so", zipfile.ZIP_DEFLATED, compresslevel=6)
+            apk.write(prism_native, "lib/arm64-v8a/libprism.so", zipfile.ZIP_DEFLATED, compresslevel=6)
             apk.write(helper / "libclannad_op_audio.so", "lib/arm64-v8a/libclannad_op_audio.so", zipfile.ZIP_DEFLATED)
             for item in ("COPYING.LGPLv2.1", "ffmpeg-8.1.4.tar.xz"):
                 apk.write(helper / item, "assets/licenses/ffmpeg/" + item)
             apk.write(ROOT / "packaging/android/build-audio-helper.sh", "assets/licenses/ffmpeg/build-audio-helper.sh")
             apk.write(ROOT / "assets/fonts/OFL.txt", "assets/licenses/OFL.txt", zipfile.ZIP_DEFLATED)
             apk.write(ROOT / "vendor/glyphon/LICENSE-MIT", "assets/licenses/glyphon-MIT.txt", zipfile.ZIP_DEFLATED)
+            apk.write(prism_root / "NOTICE", "assets/licenses/prism/NOTICE.txt",
+                      zipfile.ZIP_DEFLATED, compresslevel=6)
+            for licence in sorted((prism_root / "LICENSES").rglob("*")):
+                if licence.is_file():
+                    apk.write(licence,
+                              "assets/licenses/prism/" + licence.relative_to(prism_root).as_posix(),
+                              zipfile.ZIP_DEFLATED, compresslevel=6)
             for path in RUNTIME_TEXT:
                 apk.write(ROOT / path, path, zipfile.ZIP_DEFLATED, compresslevel=6)
             for path in payloads:

@@ -479,13 +479,231 @@ fn prism() -> Result<&'static prismer::Prism, String> {
     Ok(prism)
 }
 
-/// Android, iOS, and the consoles need platform glue that the Rust bindings do
-/// not ship: prism loads through Java on Android and through the app bundle
-/// elsewhere. Those builds simply keep quiet.
-#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+/// Android reaches prism through the library's own Java bridge: the release is
+/// an AAR whose native half only loads on API level 26 and later. Every symbol
+/// is therefore resolved at run time, and a device below that level — or one
+/// whose library fails to load — keeps quiet instead of failing to start.
+///
+/// The backends are Java objects. prism asks native threads to attach
+/// themselves to the VM, and the speech worker is one of those, so it attaches
+/// before the library is touched.
+#[cfg(target_os = "android")]
+mod android {
+    use std::ffi::{CStr, CString, c_char, c_int, c_void};
+    use std::sync::OnceLock;
+    use std::time::Instant;
+
+    /// The native half of prism's AAR, extracted next to the game library.
+    const LIBRARY: &str = "libprism.so\0";
+    const RTLD_NOW: c_int = 2;
+    /// `PRISM_OK`, the only error value this module compares against.
+    const OK: c_int = 0;
+    /// The first Android release prism supports.
+    const MIN_API_LEVEL: i32 = 26;
+    /// `PRISM_BACKEND_SUPPORTS_IS_SPEAKING`.
+    const SUPPORTS_IS_SPEAKING: u64 = 1 << 6;
+    /// `PRISM_BACKEND_IS_SCREEN_READER`.
+    const IS_SCREEN_READER: u64 = 1 << 56;
+
+    unsafe extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    /// Room for the `PrismConfig` that `prism_config_init` returns by value.
+    ///
+    /// The struct stays opaque here: only prism reads its fields, so a buffer
+    /// larger than the real struct keeps the copy the C ABI performs safe.
+    #[repr(C, align(8))]
+    struct Config([u8; 256]);
+
+    type ConfigInit = unsafe extern "C" fn() -> Config;
+    type Init = unsafe extern "C" fn(*mut Config) -> *mut c_void;
+    type CreateBest = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+    type Name = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+    type Features = unsafe extern "C" fn(*mut c_void) -> u64;
+    type Speak = unsafe extern "C" fn(*mut c_void, *const c_char, bool) -> c_int;
+    type Stop = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type IsSpeaking = unsafe extern "C" fn(*mut c_void, *mut bool) -> c_int;
+    type SetFloat = unsafe extern "C" fn(*mut c_void, f32) -> c_int;
+    type Free = unsafe extern "C" fn(*mut c_void);
+
+    /// The prism entry points this module uses, resolved once per process.
+    struct Api {
+        config_init: ConfigInit,
+        init: Init,
+        create_best: CreateBest,
+        name: Name,
+        features: Features,
+        speak: Speak,
+        stop: Stop,
+        is_speaking: IsSpeaking,
+        set_volume: SetFloat,
+        set_rate: SetFloat,
+        free: Free,
+    }
+
+    macro_rules! symbols {
+        ($handle:expr, $($field:ident: $name:literal as $type:ty),+ $(,)?) => {
+            Api {
+                $($field: unsafe {
+                    let raw = dlsym($handle, concat!($name, "\0").as_ptr().cast());
+                    if raw.is_null() {
+                        return Err(format!("语音库缺少符号 {}", $name));
+                    }
+                    std::mem::transmute::<*mut c_void, $type>(raw)
+                }),+
+            }
+        };
+    }
+
+    fn load() -> Result<Api, String> {
+        let level = crate::android_bridge::api_level().unwrap_or(0);
+        if level < MIN_API_LEVEL {
+            return Err("Android 8.0 以下的系统不支持语音播报".to_string());
+        }
+        if !crate::android_bridge::attach_thread() {
+            return Err("语音服务初始化失败".to_string());
+        }
+        crate::android_bridge::set_prism_context()
+            .map_err(|_| "语音服务初始化失败".to_string())?;
+        let handle = unsafe { dlopen(LIBRARY.as_ptr().cast(), RTLD_NOW) };
+        if handle.is_null() {
+            return Err("语音库加载失败".to_string());
+        }
+        // The handle is never closed: the cached pointers point into it.
+        Ok(symbols!(
+            handle,
+            config_init: "prism_config_init" as ConfigInit,
+            init: "prism_init" as Init,
+            create_best: "prism_registry_create_best" as CreateBest,
+            name: "prism_backend_name" as Name,
+            features: "prism_backend_get_features" as Features,
+            speak: "prism_backend_speak" as Speak,
+            stop: "prism_backend_stop" as Stop,
+            is_speaking: "prism_backend_is_speaking" as IsSpeaking,
+            set_volume: "prism_backend_set_volume" as SetFloat,
+            set_rate: "prism_backend_set_rate" as SetFloat,
+            free: "prism_backend_free" as Free,
+        ))
+    }
+
+    fn api() -> Result<&'static Api, String> {
+        static API: OnceLock<Result<Api, String>> = OnceLock::new();
+        API.get_or_init(load).as_ref().map_err(Clone::clone)
+    }
+
+    pub(super) struct Backend {
+        api: &'static Api,
+        raw: *mut c_void,
+    }
+
+    impl Backend {
+        fn name(&self) -> String {
+            let name = unsafe { (self.api.name)(self.raw) };
+            if name.is_null() {
+                return "语音合成".to_string();
+            }
+            unsafe { CStr::from_ptr(name) }
+                .to_string_lossy()
+                .into_owned()
+        }
+
+        pub(super) fn speak(&self, text: &str, interrupt: bool) -> c_int {
+            let Ok(text) = CString::new(text) else {
+                return OK;
+            };
+            unsafe { (self.api.speak)(self.raw, text.as_ptr(), interrupt) }
+        }
+
+        pub(super) fn stop(&self) {
+            unsafe { (self.api.stop)(self.raw) };
+        }
+
+        pub(super) fn set_rate(&self, rate: f32) {
+            unsafe { (self.api.set_rate)(self.raw, rate) };
+        }
+
+        pub(super) fn set_volume(&self, volume: f32) {
+            unsafe { (self.api.set_volume)(self.raw, volume) };
+        }
+
+        fn is_speaking(&self) -> Option<bool> {
+            let mut speaking = false;
+            let result = unsafe { (self.api.is_speaking)(self.raw, &mut speaking) };
+            (result == OK).then_some(speaking)
+        }
+    }
+
+    impl Drop for Backend {
+        fn drop(&mut self) {
+            unsafe { (self.api.free)(self.raw) };
+        }
+    }
+
+    pub(super) struct Engine {
+        pub(super) backend: Backend,
+        pub(super) name: String,
+        pub(super) screen_reader: bool,
+        reports_speaking: bool,
+    }
+
+    impl Engine {
+        pub(super) fn open() -> Result<Self, String> {
+            let api = api()?;
+            let mut config = unsafe { (api.config_init)() };
+            // The context lives for the rest of the process: prism has no way to
+            // reuse one after shutdown, and the registry is per context.
+            let context = unsafe { (api.init)(&mut config) };
+            if context.is_null() {
+                return Err("语音扩展初始化失败".to_string());
+            }
+            let raw = unsafe { (api.create_best)(context) };
+            if raw.is_null() {
+                return Err("没有可用的语音后端".to_string());
+            }
+            let features = unsafe { (api.features)(raw) };
+            let backend = Backend { api, raw };
+            Ok(Self {
+                name: backend.name(),
+                backend,
+                screen_reader: features & IS_SCREEN_READER != 0,
+                reports_speaking: features & SUPPORTS_IS_SPEAKING != 0,
+            })
+        }
+
+        /// Whether the backend is still reading. Backends that cannot answer
+        /// fall back to the estimated end of the utterance.
+        pub(super) fn speaking(&self, deadline: Option<Instant>) -> bool {
+            if self.reports_speaking {
+                if let Some(speaking) = self.backend.is_speaking() {
+                    return speaking;
+                }
+            }
+            deadline.is_some_and(|deadline| Instant::now() < deadline)
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+use android::Engine;
+
+/// iOS and the consoles need platform glue that neither the Rust bindings nor
+/// prism's releases provide. Those builds simply keep quiet.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    all(target_os = "windows", target_env = "msvc"),
+    target_os = "android"
+)))]
 struct Engine;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    all(target_os = "windows", target_env = "msvc"),
+    target_os = "android"
+)))]
 impl Engine {
     fn open() -> Result<Self, String> {
         Err("此平台暂不支持语音播报".to_string())

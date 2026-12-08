@@ -12,6 +12,11 @@ The extracted tree keeps the release layout, so `PRISM_RUNTIME_LIB_DIR` also
 gives `tools/package.py` the runtime libraries that must ship next to the
 binary: `libprism.so` on Linux, `libprism.dylib` on macOS and prism plus its
 Win32 speech dependencies on Windows.
+
+Android has no plain library to link: prism ships a single archive with an AAR
+inside, so `PRISM_ANDROID_AAR` points at that AAR and
+`packaging/android/build.py` unpacks both the Java classes and the native
+library from it.
 """
 
 from __future__ import annotations
@@ -33,6 +38,11 @@ RELEASES = 'https://github.com/ethindp/prism/releases/download'
 # are useful here; the archives also carry debug builds and a large static one.
 KEEP = ('dynamic/release/', 'include/', 'NOTICE', 'LICENSES/')
 
+# The Android archive carries the same documentation plus one AAR holding both
+# the Java bridge and the arm64/x86_64 native libraries.
+ANDROID_AAR = 'release/prism-release.aar'
+ANDROID_KEEP = ('include/', 'NOTICE', 'LICENSES/', ANDROID_AAR)
+
 ARCHIVES = {
     ('linux', 'x86_64'): 'prism-linux-x64.zip',
     ('linux', 'aarch64'): 'prism-linux-arm64.zip',
@@ -42,9 +52,16 @@ ARCHIVES = {
     ('windows', 'amd64'): 'prism-windows-x64.zip',
     ('windows', 'x64'): 'prism-windows-x64.zip',
     ('windows', 'arm64'): 'prism-windows-arm64.zip',
+    ('android', 'aarch64'): 'prism-android.zip',
+    ('android', 'arm64'): 'prism-android.zip',
+    ('android', 'x86_64'): 'prism-android.zip',
 }
 
 LIBRARY = {'linux': 'libprism.so', 'darwin': 'libprism.dylib', 'windows': 'prism.lib'}
+
+# Android links nothing at build time: the speech layer loads the library by
+# name at run time and resolves its symbols itself.
+ANDROID = 'android'
 
 
 def host() -> tuple[str, str]:
@@ -74,10 +91,10 @@ def download(url: str, target: Path) -> None:
     print(f'downloaded {target} ({target.stat().st_size} bytes)')
 
 
-def extract(archive: Path, dest: Path) -> None:
+def extract(archive: Path, dest: Path, keep: tuple[str, ...] = KEEP) -> None:
     """Extract only the release library, headers and licenses, skipping debug builds."""
     with zipfile.ZipFile(archive) as bundle:
-        members = [n for n in bundle.namelist() if n.startswith(KEEP) and not n.endswith('/')]
+        members = [n for n in bundle.namelist() if n.startswith(keep) and not n.endswith('/')]
         if not members:
             raise SystemExit(f'{archive} has no release library to extract')
         for name in members:
@@ -90,6 +107,11 @@ def extract(archive: Path, dest: Path) -> None:
 
 def discovered(dest: Path, system: str) -> tuple[Path, Path]:
     """Return the link directory and the directory holding the runtime libraries."""
+    if system == ANDROID:
+        aar = dest / ANDROID_AAR
+        if not aar.is_file():
+            raise SystemExit(f'{ANDROID_AAR} is missing from {dest}')
+        return aar.parent, aar.parent
     lib_dir = dest / 'dynamic' / 'release' / 'lib'
     bin_dir = dest / 'dynamic' / 'release' / 'bin'
     expected = LIBRARY[system]
@@ -133,7 +155,7 @@ def main() -> int:
         if dest.exists():
             shutil.rmtree(dest)
         download(f'{RELEASES}/{args.version}/{archive}', dest / archive)
-        extract(dest / archive, dest)
+        extract(dest / archive, dest, ANDROID_KEEP if system == ANDROID else KEEP)
         (dest / archive).unlink()
         marker.write_text(args.version + '\n', encoding='utf-8')
         lib_dir, runtime_dir = discovered(dest, system)
@@ -143,6 +165,8 @@ def main() -> int:
         'PRISM_RUNTIME_LIB_DIR': str(runtime_dir),
         'PRISM_ROOT': str(dest),
     }
+    if system == ANDROID:
+        variables['PRISM_ANDROID_AAR'] = str(dest / ANDROID_AAR)
     for name, value in variables.items():
         print(f'{name}={value}')
     if args.env_file:

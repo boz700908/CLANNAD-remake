@@ -2,7 +2,7 @@
 use anyhow::{Context, Result};
 use jni::{
     JNIEnv, JavaVM,
-    objects::{GlobalRef, JObject},
+    objects::{GlobalRef, JObject, JValue},
 };
 use std::sync::OnceLock;
 
@@ -42,4 +42,49 @@ pub(crate) fn init(app: &android_activity::AndroidApp) -> Result<()> {
     };
     let _ = BRIDGE.set(Bridge { vm, activity });
     Ok(())
+}
+
+/// The device's API level, or `None` before the activity bridge exists.
+pub(crate) fn api_level() -> Option<i32> {
+    with_env(|env, _| {
+        let level = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?;
+        Ok(level.i()?)
+    })
+    .ok()
+}
+
+/// Attaches the calling thread to the Java VM for the rest of its life.
+///
+/// prism asks native threads to attach themselves before any backend call, and
+/// the speech worker is not a Java thread.
+pub(crate) fn attach_thread() -> bool {
+    BRIDGE.get().is_some_and(|bridge| {
+        bridge
+            .vm
+            .attach_current_thread_permanently()
+            .is_ok()
+    })
+}
+
+/// Hands prism the application context that its merged manifest provider would
+/// otherwise supply. This build does not merge the AAR manifest, so the library
+/// would throw from every backend until this runs.
+pub(crate) fn set_prism_context() -> Result<()> {
+    with_env(|env, activity| {
+        let context = env
+            .call_method(
+                activity.as_obj(),
+                "getApplicationContext",
+                "()Landroid/content/Context;",
+                &[],
+            )?
+            .l()?;
+        env.call_static_method(
+            "com/github/ethindp/prism/PrismContext",
+            "set",
+            "(Landroid/content/Context;)V",
+            &[JValue::Object(&context)],
+        )?;
+        Ok(())
+    })
 }
