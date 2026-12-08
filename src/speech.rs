@@ -49,6 +49,8 @@ const POLL: Duration = Duration::from_millis(100);
 const MILLIS_PER_CHARACTER: f32 = 200.;
 /// Extra time left after the estimated end of an utterance.
 const UTTERANCE_TAIL: Duration = Duration::from_millis(250);
+/// How long a backend that failed stays unfailed before it is tried again.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
@@ -76,6 +78,7 @@ impl Speech {
         {
             let mut inner = shared().lock();
             inner.settings = settings.clone();
+            inner.recover();
             if !inner.active() {
                 inner.silence();
             }
@@ -86,7 +89,13 @@ impl Speech {
     /// Records a key press or click: the next announcement is its answer, and
     /// until [`INPUT_GRACE`] later only the newest update is kept.
     pub(crate) fn note_input(&self) {
-        shared().lock().input_at = Some(Instant::now());
+        let shared = shared();
+        {
+            let mut inner = shared.lock();
+            inner.input_at = Some(Instant::now());
+            inner.recover();
+        }
+        shared.wake();
     }
 
     /// Speaks text that answers the player's most recent input.
@@ -99,6 +108,7 @@ impl Speech {
         let shared = shared();
         {
             let mut inner = shared.lock();
+            inner.recover();
             if !inner.active() || inner.mentions(&text) {
                 return;
             }
@@ -119,6 +129,7 @@ impl Speech {
         let shared = shared();
         {
             let mut inner = shared.lock();
+            inner.recover();
             if !inner.active() || inner.mentions(&text) {
                 return;
             }
@@ -209,6 +220,9 @@ struct Inner {
     applied: Option<(f32, f32)>,
     /// Last input from the player, for [`INPUT_GRACE`].
     input_at: Option<Instant>,
+    /// When the next attempt at opening a backend is allowed, or `None` when
+    /// there is nothing to wait for.
+    retry_at: Option<Instant>,
     shutdown: bool,
 }
 
@@ -223,6 +237,7 @@ impl Default for Inner {
             stop_requested: false,
             applied: None,
             input_at: None,
+            retry_at: None,
             shutdown: false,
         }
     }
@@ -242,14 +257,35 @@ impl Inner {
         !matches!(self.status, Status::Unavailable(_))
     }
 
+    /// Forget an earlier failure once [`RETRY_AFTER`] has passed, so that the
+    /// next thing the player does tries the backend again.
+    ///
+    /// A backend can be missing for a moment — a phone whose engine was still
+    /// starting, a library path a player has just repaired — and the game must
+    /// not need a restart to notice. Only the paths a player drives call this:
+    /// keys, clicks, new announcements, settings. Never a timer.
+    fn recover(&mut self) {
+        let due = match &self.status {
+            Status::Unavailable(_) => self.retry_at.is_none_or(|at| Instant::now() >= at),
+            _ => false,
+        };
+        if due {
+            self.status = Status::Pending;
+            self.retry_at = None;
+        }
+    }
+
     /// Whether the player wants announcements. Until the player says either
-    /// way, speak whenever a backend came up: a machine with a working speech
+    /// way, speak whenever a backend is usable: a machine with a working speech
     /// backend is a machine where someone relies on speech, and a player who
-    /// hears nothing has no way to find the switch that turns it on.
+    /// hears nothing has no way to find the switch that turns it on. Usable has
+    /// to include a backend that has not been opened yet, because a queued
+    /// announcement is what opens one: waiting for [`Status::Ready`] before
+    /// queueing would leave automatic speech silent for good.
     fn active(&self) -> bool {
         match self.settings.enabled {
             Some(enabled) => enabled,
-            None => matches!(self.status, Status::Ready { .. }),
+            None => self.usable(),
         }
     }
 
@@ -339,11 +375,13 @@ fn run(shared: &'static Shared) {
                                 screen_reader: opened.screen_reader,
                             };
                             inner.applied = None;
+                            inner.retry_at = None;
                             engine = Some(opened);
                         }
                         Err(reason) => {
                             let mut inner = shared.lock();
                             inner.status = Status::Unavailable(reason);
+                            inner.retry_at = Some(Instant::now() + RETRY_AFTER);
                             inner.queue.clear();
                             continue;
                         }
@@ -388,6 +426,10 @@ fn plan(inner: &mut Inner, engine: Option<&Engine>) -> Step {
         }
     }
     if inner.current.is_some() {
+        return Step::Idle;
+    }
+    // A backend that just failed is not reopened for every single line.
+    if inner.retry_at.is_some_and(|at| Instant::now() < at) {
         return Step::Idle;
     }
     match inner.queue.front().cloned() {
@@ -556,18 +598,29 @@ mod tests {
     #[test]
     fn an_explicit_choice_beats_detection() {
         let mut inner = Inner::default();
-        // No backend yet: quiet even though the settings allow speech.
-        assert!(!inner.active());
-        inner.status = Status::Ready {
-            name: "test".into(),
-            screen_reader: true,
-        };
+        // Automatic speaks before anything was opened, so that the first
+        // announcement is what opens a backend.
         assert!(inner.active());
         inner.settings.enabled = Some(false);
         assert!(!inner.active());
         inner.status = Status::Unavailable("none".into());
-        inner.settings.enabled = Some(true);
+        inner.settings.enabled = None;
         assert!(!inner.active());
+        inner.settings.enabled = Some(true);
+        assert!(inner.active());
+    }
+
+    #[test]
+    fn a_failed_backend_is_retried_after_the_wait() {
+        let mut inner = Inner::default();
+        inner.status = Status::Unavailable("none".into());
+        inner.retry_at = Some(Instant::now() + RETRY_AFTER);
+        inner.recover();
+        assert!(matches!(inner.status, Status::Unavailable(_)));
+        inner.retry_at = Some(Instant::now() - Duration::from_millis(1));
+        inner.recover();
+        assert!(matches!(inner.status, Status::Pending));
+        assert!(inner.active());
     }
 
     #[test]
