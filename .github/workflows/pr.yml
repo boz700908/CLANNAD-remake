@@ -84,6 +84,26 @@ jobs:
             !/assets/direction/opening-*-v5.json
             !/assets/story/opening-*-v5.json
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        if: github.base_ref != 'android_platform'
+        with:
+          path: .build-deps/prism
+          key: prism-${{ runner.os }}-${{ runner.arch }}-0.18.4
+      - name: Fetch the prism speech runtime
+        if: github.base_ref != 'android_platform'
+        shell: bash
+        run: |
+          command -v python3 >/dev/null 2>&1 && python=python3 || python=python
+          "$python" tools/fetch_prism.py --env-file "$GITHUB_ENV"
+      - name: Make the speech runtime loadable
+        if: github.base_ref != 'android_platform'
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            Windows) echo "$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_PATH" ;;
+            macOS) echo "DYLD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV" ;;
+            *) echo "LD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV" ;;
+          esac
       - name: Android HD import and ZIP reader
         if: github.base_ref == 'android_platform'
         env:

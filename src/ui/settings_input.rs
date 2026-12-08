@@ -15,6 +15,8 @@ pub enum SliderTarget {
     Audio(AudioBus),
     Duck,
     Character(usize),
+    SpeechRate,
+    SpeechVolume,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum ResetScope {
@@ -44,6 +46,10 @@ impl Ui {
     pub fn set_settings_shift(&mut self, value: bool) {
         self.panel.shift = value;
     }
+    /// 是否按住 Shift：滑杆微调与无障碍复制快捷键共用这份修饰键状态。
+    pub(super) fn shift_held(&self) -> bool {
+        self.panel.shift
+    }
     pub(super) fn slider_value(&self, target: SliderTarget) -> f32 {
         match target {
             SliderTarget::FontSize(target) => self.font_preferences.size(target),
@@ -55,6 +61,8 @@ impl Ui {
             SliderTarget::Audio(bus) => self.settings.audio.volumes[bus.index()],
             SliderTarget::Duck => self.settings.audio.bgm_duck_volume,
             SliderTarget::Character(i) => self.settings.audio.character_volumes[i],
+            SliderTarget::SpeechRate => self.settings.speech.rate,
+            SliderTarget::SpeechVolume => self.settings.speech.volume,
         }
     }
     pub(super) fn slider_change(target: SliderTarget, delta: f32) -> SettingChange {
@@ -68,8 +76,51 @@ impl Ui {
             SliderTarget::Audio(bus) => SettingChange::AudioVolume(bus, delta),
             SliderTarget::Duck => SettingChange::DuckVolume(delta),
             SliderTarget::Character(i) => SettingChange::CharacterVolume(i, delta),
+            SliderTarget::SpeechRate => SettingChange::SpeechRate(delta),
+            SliderTarget::SpeechVolume => SettingChange::SpeechVolume(delta),
         }
     }
+    /// 滑块名称与当前百分比，供朗读使用。
+    fn slider_announcement(&self, target: SliderTarget) -> String {
+        let name = match target {
+            SliderTarget::FontSize(_) => "字号",
+            SliderTarget::FontColor(..) => "字体颜色",
+            SliderTarget::TextSpeed => "文字速度",
+            SliderTarget::Opacity => "窗口不透明度",
+            SliderTarget::Audio(_) => "音量",
+            SliderTarget::Duck => "背景音量保留比例",
+            SliderTarget::Character(_) => "角色语音音量",
+            SliderTarget::SpeechRate => "语速",
+            SliderTarget::SpeechVolume => "音量",
+        };
+        let (min, max, _) = Self::slider_range(target);
+        let value = self.slider_value(target);
+        let percent = ((value - min) / (max - min).max(f32::EPSILON) * 100.).round();
+        format!("{name}，{:.0}%", percent)
+    }
+
+    /// 焦点移动后朗读当前控件的名称、状态或数值；只在按键事件里调用，不做轮询。
+    fn announce_focus(&mut self, controls: &[Button]) {
+        let Some(rect) = self.panel.focus else {
+            return;
+        };
+        let Some(index) = controls.iter().position(|b| same_rect(b.rect, rect)) else {
+            return;
+        };
+        let text = match &controls[index].action {
+            Action::Setting(change) => change.announced(&self.settings),
+            Action::Slider(target) => Some(self.slider_announcement(*target)),
+            Action::SettingsTab(tab) => super::settings::SETTINGS_TABS
+                .iter()
+                .find(|(id, _)| id == tab)
+                .map(|(_, title)| format!("{title}，标签页")),
+            _ => None,
+        };
+        if let Some(text) = text {
+            self.narrator.announce(&text);
+        }
+    }
+
     pub(super) fn slider_range(target: SliderTarget) -> (f32, f32, f32) {
         if matches!(target, SliderTarget::FontSize(_)) {
             (crate::fonts::MIN_FONT_SIZE as f32, crate::fonts::MAX_FONT_SIZE as f32, 1.)
@@ -79,6 +130,8 @@ impl Ui {
             (0., 2., 0.01)
         } else if target == SliderTarget::TextSpeed {
             (10., 120., 1.)
+        } else if target == SliderTarget::SpeechRate {
+            (0.1, 1., 0.05)
         } else {
             (0., 1., 0.01)
         }
@@ -115,6 +168,8 @@ impl Ui {
                     slider.target,
                     value - self.slider_value(slider.target),
                 ));
+                let text = self.slider_announcement(slider.target);
+                self.narrator.update(&text);
             }
         }
     }
@@ -200,11 +255,19 @@ impl Ui {
                         None => 0,
                     };
                     self.panel.focus = Some(controls[index].rect);
+                    self.announce_focus(&controls);
                 }
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {
                 if let Some(i) = current {
-                    return Some(self.perform(controls[i].action.clone()));
+                    let action = controls[i].action.clone();
+                    let signal = self.perform(action.clone());
+                    if let Action::Setting(change) = &action
+                        && let Some(text) = change.announced(&self.settings)
+                    {
+                        self.narrator.announce(&text);
+                    }
+                    return Some(signal);
                 }
                 self.panel.focus = controls.first().map(|b| b.rect);
             }
@@ -223,7 +286,10 @@ impl Ui {
                         _ => old + step,
                     }
                     .clamp(min, max);
-                    return Some(self.change_setting(Self::slider_change(target, next - old)));
+                    let signal = self.change_setting(Self::slider_change(target, next - old));
+                    let text = self.slider_announcement(target);
+                    self.narrator.announce(&text);
+                    return Some(signal);
                 }
                 self.move_settings_focus(&controls, key);
             }
@@ -238,6 +304,7 @@ impl Ui {
     fn move_settings_focus(&mut self, controls: &[Button], key: &Key) {
         let Some(rect) = self.panel.focus else {
             self.panel.focus = controls.first().map(|b| b.rect);
+            self.announce_focus(controls);
             return;
         };
         let center = |r: Rect| (r[0] + r[2] / 2., r[1] + r[3] / 2.);
@@ -260,6 +327,7 @@ impl Ui {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, r)| r)
             .or(Some(rect));
+        self.announce_focus(controls);
     }
     pub(super) fn draw_settings_overlay(&mut self, f: &mut Frame) {
         if !matches!(self.view, View::Settings | View::Fonts) {
@@ -333,6 +401,7 @@ impl Ui {
                 self.settings.audio.character_volumes = d.audio.character_volumes;
                 self.settings.audio.character_enabled = d.audio.character_enabled;
             }
+            ResetScope::Page(6) => self.settings.speech = d.speech,
             ResetScope::Page(_) => self.settings.bindings = d.bindings,
         }
         self.apply_settings();

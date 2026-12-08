@@ -3,6 +3,7 @@ mod bindings;
 mod fonts;
 mod render;
 mod settings;
+mod speech;
 mod ui;
 mod title_lettering;
 mod window_size;

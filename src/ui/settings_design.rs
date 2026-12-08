@@ -114,6 +114,12 @@ pub(super) fn tab_icon(f: &mut Frame, index: usize, x: f32, y: f32, ink: [f32; 4
             &[[8., 14.], [8., 17.]],
             &[[4., 17.], [12., 17.]],
         ],
+        6 => &[
+            &[[4., 1.], [6.5, 1.], [8., 3.], [8., 5.], [6.5, 7.], [4., 7.], [2.5, 5.], [2.5, 3.], [4., 1.]],
+            &[[0.5, 15.], [0.5, 12.], [2.5, 9.], [8., 9.], [10., 12.], [10., 15.]],
+            &[[12., 5.], [14., 8.], [12., 11.]],
+            &[[15., 3.], [17., 8.], [15., 13.]],
+        ],
         _ => &[
             &[[0., 4.], [16., 4.]],
             &[[0., 12.], [16., 12.]],
@@ -498,6 +504,7 @@ pub(super) struct State {
     pub display_mode_selection: ValueMotion,
     pub transition_selection: ValueMotion,
     pub reading_wait_selection: ValueMotion,
+    pub speech_selection: ValueMotion,
     pub character: usize,
     pub shortcut: usize,
     tabs: TabMotion,
@@ -518,6 +525,7 @@ impl Default for State {
             display_mode_selection: ValueMotion::default(),
             transition_selection: ValueMotion::default(),
             reading_wait_selection: ValueMotion::default(),
+            speech_selection: ValueMotion::default(),
             character: 0,
             shortcut: 0,
             tabs: TabMotion::default(),
@@ -562,6 +570,7 @@ impl State {
         self.display_mode_selection.tick(delta, animated);
         self.transition_selection.tick(delta, animated);
         self.reading_wait_selection.tick(delta, animated);
+        self.speech_selection.tick(delta, animated);
         self.tabs.tick(delta, animated);
         if animated {
             self.time += delta as f32 / 1000.;

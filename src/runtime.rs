@@ -729,6 +729,9 @@ impl App {
     fn touch_event(&mut self, touch: winit::event::Touch, events: &ActiveEventLoop) {
         use crate::touch::{Area, Phase};
         use winit::event::TouchPhase;
+        if touch.phase == TouchPhase::Started {
+            self.ui.narrator.note_input();
+        }
         let Some(renderer) = self.renderer.as_ref() else {
             return;
         };

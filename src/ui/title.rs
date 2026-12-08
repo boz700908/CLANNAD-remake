@@ -422,6 +422,18 @@ const MENU_ITEMS: [(Word, Action); 6] = [
     (Word::Quit, Action::Open(View::QuitConfirm)),
 ];
 
+/// 标题画面是手写美术字，没有可读文本，这里给出朗读用的名字。
+fn word_label(word: Word) -> &'static str {
+    match word {
+        Word::NewGame => "开始新游戏",
+        Word::AfterStory => "After Story",
+        Word::Load => "读取存档",
+        Word::Config => "环境设置",
+        Word::Extras => "鉴赏",
+        Word::Quit => "退出游戏",
+    }
+}
+
 fn menu_rect(index: usize) -> Rect {
     [
         TITLE_AXIS - MENU_WIDTH * 0.5,
@@ -545,6 +557,7 @@ impl Ui {
         self.title.selection = index;
         self.title.has_focus = true;
         self.title.finish();
+        self.narrator.announce(word_label(MENU_ITEMS[index].0));
     }
     pub(super) fn activate_title(&mut self) -> Signal {
         if !self.title.ready() {
@@ -557,6 +570,7 @@ impl Ui {
     pub(super) fn select_title(&mut self, index: usize) {
         if self.title.ready() && index < MENU_ITEMS.len() {
             self.title.selection = index;
+            self.narrator.announce(word_label(MENU_ITEMS[index].0));
             self.audio.play_title_select();
             if matches!(MENU_ITEMS[index].1, Action::Open(View::Extras)) {
                 self.title.has_focus = true;
@@ -653,6 +667,8 @@ impl Ui {
                     (None, false) => 0,
                 };
                 self.title.has_focus = true;
+                self.narrator
+                    .announce(word_label(MENU_ITEMS[self.title.selection].0));
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {

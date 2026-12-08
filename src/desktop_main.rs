@@ -3,6 +3,7 @@ mod bindings;
 mod fonts;
 mod render;
 mod settings;
+mod speech;
 mod ui;
 mod title_lettering;
 mod window_size;
@@ -94,6 +95,7 @@ struct App {
     resize_direction: Option<ResizeDirection>,
     native_aspect: bool,
     consumed_window_press: bool,
+    touch: ui::touch::State,
     audio_setup: Option<ui::audio_setup::State>,
     background_import: audio::setup::BackgroundImport,
     awaiting_startup_title: bool,
@@ -370,6 +372,28 @@ impl ApplicationHandler for App {
             }
         }
     }
+    /// 执行一个触摸手势：全部复用鼠标与按键已有的路径，因此朗读、悬停与提示条行为一致。
+    fn touch_gesture(&mut self, gesture: ui::touch::Gesture, events: &ActiveEventLoop) {
+        match gesture {
+            ui::touch::Gesture::Pointer(at) => self.ui.pointer_moved(at),
+            ui::touch::Gesture::Click(at) => {
+                self.ui.pointer_moved(at);
+                self.ui.mouse_pressed(MouseButton::Left);
+                let artwork = self
+                    .renderer
+                    .as_ref()
+                    .map_or(&[][..], render::Renderer::presented_artwork);
+                let signal = self.ui.mouse_released(MouseButton::Left, artwork);
+                self.signal(signal, events);
+            }
+            ui::touch::Gesture::Key(key) => {
+                let signal = self.ui.key_pressed(&key);
+                self.signal(signal, events);
+            }
+            ui::touch::Gesture::Copy(append) => self.ui.copy_line(append),
+            ui::touch::Gesture::Help => self.ui.a11y_help(),
+        }
+    }
     fn window_event(&mut self, events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if self.setup_event(&event, events) {
             return;
@@ -428,6 +452,20 @@ impl ApplicationHandler for App {
                 }
                 self.window_grip = WindowGrip::Content;
                 self.ui.pointer_moved((-1., -1.));
+            }
+            WindowEvent::Touch(touch) => {
+                let pointer = match &self.renderer {
+                    Some(r) => r.logical_pointer(
+                        touch.location.x as f32,
+                        touch.location.y as f32,
+                        self.ui.ignores_safe_area(),
+                    ),
+                    None => return,
+                };
+                if let Some(gesture) = self.touch.event(touch.phase, touch.id, pointer, Instant::now())
+                {
+                    self.touch_gesture(gesture, events);
+                }
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -801,6 +839,7 @@ fn main() -> Result<()> {
         resize_direction: None,
         native_aspect: false,
         consumed_window_press: false,
+        touch: Default::default(),
         audio_setup,
         background_import: Default::default(),
         awaiting_startup_title: true,

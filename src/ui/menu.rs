@@ -11,6 +11,15 @@ pub(super) fn is_menu(view: View) -> bool {
 const PANEL: Rect = [26., 30., 330., 660.];
 const SHEET: Rect = [70., 55., 1140., 610.];
 const ROWS: [f32; 6] = [218., 286., 341., 396., 471., 526.];
+/// 暂停菜单各行，绘制与朗读共用一份文案，避免两处漂移。
+const PAUSE_ITEMS: [&str; 6] = [
+    "继续阅读",
+    "保存故事",
+    "读取存档",
+    "历史记录",
+    "环境设置",
+    "返回标题",
+];
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Palette {
@@ -659,17 +668,7 @@ impl Ui {
         f.rect([48., selected_y, 286., 53.], p.selected(1.));
         f.rect([48., selected_y, 3., 53.], p.foreground(0.95));
         f.rect([51., selected_y + 52., 283., 1.], p.foreground(0.28));
-        for (i, label) in [
-            "继续阅读",
-            "保存故事",
-            "读取存档",
-            "历史记录",
-            "环境设置",
-            "返回标题",
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, label) in PAUSE_ITEMS.into_iter().enumerate() {
             let rect = [48., ROWS[i], 286., 53.];
             let emphasis = self.menu.emphasis[i];
             let inset = 6. * emphasis;
@@ -773,6 +772,7 @@ impl Ui {
                 if self.menu.select(index) {
                     self.audio.play_menu_hover();
                 }
+                self.narrator.announce(PAUSE_ITEMS[index]);
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {

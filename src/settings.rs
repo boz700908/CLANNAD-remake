@@ -27,6 +27,7 @@ pub struct Settings {
     pub fullscreen: bool,
     pub window_size: usize,
     pub audio: AudioSettings,
+    pub speech: Speech,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -49,10 +50,51 @@ impl Default for Settings {
             fullscreen: false,
             window_size: 1,
             audio: AudioSettings::default(),
+            speech: Speech::default(),
         }
     }
 }
 pub const WINDOW_SIZES: [(u32, u32); 4] = [(960, 540), (1280, 720), (1600, 900), (1920, 1080)];
+
+/// Announcements for screen reader and speech synthesis players.
+///
+/// Kept apart from [`AudioSettings`]: prism speaks through the player's own
+/// screen reader when there is one, which is a different pipeline from the
+/// game's mixer and voices.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Speech {
+    /// `None` follows the detected backend: a screen reader hears the game from
+    /// the first launch, while a plain synthesizer stays quiet until asked.
+    /// The settings page writes `Some(..)` as soon as the player uses the
+    /// switch, so an explicit choice always wins over detection.
+    pub enabled: Option<bool>,
+    pub dialogue: bool,
+    pub choices: bool,
+    pub notices: bool,
+    /// prism normalizes rate and volume to 0.0-1.0, 0.5 being neutral.
+    pub rate: f32,
+    pub volume: f32,
+}
+impl Default for Speech {
+    fn default() -> Self {
+        Self {
+            enabled: None,
+            dialogue: true,
+            choices: true,
+            notices: true,
+            rate: 0.5,
+            volume: 0.5,
+        }
+    }
+}
+impl Speech {
+    pub fn normalize(&mut self) {
+        // Below 10% most synthesizers cannot be understood at all.
+        self.rate = finite_clamp(self.rate, 0.1, 1., 0.5);
+        self.volume = finite_clamp(self.volume, 0., 1., 0.5);
+    }
+}
 
 impl Settings {
     pub fn normalize(&mut self) {
@@ -68,6 +110,7 @@ impl Settings {
             self.no_window_animation = true;
         }
         self.window_size = self.window_size.min(WINDOW_SIZES.len() - 1);
+        self.speech.normalize();
         self.audio.normalize();
         self.bindings.normalize();
     }
