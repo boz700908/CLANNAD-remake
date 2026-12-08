@@ -34,16 +34,83 @@ pub enum SettingChange {
     ContinueVoice,
     CharacterVolume(usize, f32),
     CharacterEnabled(usize),
+    SpeechEnabled(Option<bool>),
+    SpeechDialogue,
+    SpeechChoices,
+    SpeechNotices,
+    SpeechRate(f32),
+    SpeechVolume(f32),
+}
+
+impl SettingChange {
+    /// 焦点落到控件时朗读的名称与当前状态；滑块等增量项返回 None，由滑块自己的朗读处理。
+    pub(super) fn announced(&self, s: &crate::settings::Settings) -> Option<String> {
+        let state = |on: bool| if on { "已开启" } else { "已关闭" };
+        let text = match self {
+            SettingChange::InstantText => format!("瞬间显示文字，{}", state(s.instant_text)),
+            SettingChange::AutoSpeed(speed) => format!(
+                "自动阅读速度，{}",
+                match speed {
+                    1 => "较短",
+                    0 => "较长",
+                    _ => "不等待",
+                }
+            ),
+            SettingChange::TransitionSpeed(speed) => format!(
+                "动画速度，{}",
+                match speed {
+                    0 => "正常",
+                    1 => "减半",
+                    _ => "关闭",
+                }
+            ),
+            SettingChange::ShowDate => format!("显示日期，{}", state(s.show_date)),
+            SettingChange::SkipUnread => format!("跳过已读文本，{}", state(s.skip_unread)),
+            SettingChange::WheelAdvance => format!("滚轮前进，{}", state(s.wheel_advance)),
+            SettingChange::ClickSkipTransitions => {
+                format!("点击跳过转场，{}", state(s.click_skip_transitions))
+            }
+            SettingChange::ReduceCpu => format!("降低 CPU 占用，{}", state(s.reduce_cpu)),
+            SettingChange::HdArt => format!("高清画质，{}", state(s.hd_art)),
+            SettingChange::OriginalArt(on) => format!("使用原画，{}", state(*on)),
+            SettingChange::Fullscreen(on) => format!("全屏显示，{}", state(*on)),
+            SettingChange::NoWindowAnimation => {
+                format!("关闭窗口动画，{}", state(s.no_window_animation))
+            }
+            SettingChange::BgmDucking => format!("语音时降低背景音，{}", state(s.audio.bgm_ducking)),
+            SettingChange::MuteUnfocused => {
+                format!("窗口失焦时静音，{}", state(s.audio.mute_unfocused))
+            }
+            SettingChange::ContinueVoice => {
+                format!("继续播放语音，{}", state(s.audio.continue_voice))
+            }
+            SettingChange::CharacterEnabled(index) => format!("角色 {} 的语音", index + 1),
+            SettingChange::SpeechEnabled(mode) => format!(
+                "语音播报，{}",
+                match mode {
+                    None => "自动",
+                    Some(true) => "开启",
+                    Some(false) => "关闭",
+                }
+            ),
+            SettingChange::SpeechDialogue => format!("朗读剧情，{}", state(s.speech.dialogue)),
+            SettingChange::SpeechChoices => format!("朗读选项，{}", state(s.speech.choices)),
+            SettingChange::SpeechNotices => format!("朗读提示，{}", state(s.speech.notices)),
+            _ => return None,
+        };
+        Some(text)
+    }
 }
 
 const SAMPLE: &str = "这条长长的坡道，\n我们一起攀登吧。";
 pub(super) const TAB_RAIL: Rect = [110., 174., 1060., 46.];
-pub(super) const SETTINGS_TABS: [(usize, &str); 6] = [
+pub(super) const SETTINGS_TABS: [(usize, &str); 7] = [
     (0, "显示与画面"),
     (5, "文本与字体"),
     (1, "阅读与操作"),
     (2, "声音"),
     (3, "角色语音"),
+    (6, "无障碍"),
     (4, "系统"),
 ];
 
@@ -61,6 +128,7 @@ impl Ui {
             2 => self.draw_audio_settings(f),
             3 => self.draw_character_designer(f),
             5 => self.draw_font_settings(f),
+            6 => self.draw_accessibility_settings(f),
             _ => self.draw_system_designer(f),
         }
         self.finish_settings_content(f, start);
@@ -628,5 +696,88 @@ impl Ui {
             MUTED,
         );
         self.draw_audio_preview_controls(f);
+    }
+    fn draw_accessibility_settings(&mut self, f: &mut Frame) {
+        let options = [
+            ("自动", SettingChange::SpeechEnabled(None)),
+            ("开启", SettingChange::SpeechEnabled(Some(true))),
+            ("关闭", SettingChange::SpeechEnabled(Some(false))),
+        ];
+        let selected = match self.settings.speech.enabled {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        };
+        let motion = self
+            .settings_design
+            .speech_selection
+            .selection_sample(selected, !self.settings.no_window_animation);
+        Self::settings_label(f, "speech_enabled_label", "语音播报", 236.);
+        self.draw_segmented_choices(
+            f,
+            "speech_enabled",
+            [375., 236., 300., 40.],
+            options.map(|(label, change)| (label, Action::Setting(change))),
+            selected,
+            motion,
+        );
+        for (i, (id, label, on, change)) in [
+            (
+                "speech_dialogue",
+                "朗读剧情",
+                self.settings.speech.dialogue,
+                SettingChange::SpeechDialogue,
+            ),
+            (
+                "speech_choices",
+                "朗读选项",
+                self.settings.speech.choices,
+                SettingChange::SpeechChoices,
+            ),
+            (
+                "speech_notices",
+                "朗读提示",
+                self.settings.speech.notices,
+                SettingChange::SpeechNotices,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 286. + i as f32 * 50.;
+            Self::settings_label(f, &format!("{id}_label"), label, y);
+            self.settings_toggle(f, id, 375., y, on, change);
+        }
+        Self::settings_label(f, "speech_rate_label", "语速", 436.);
+        self.settings_slider(
+            f,
+            "speech_rate",
+            [375., 436., 420., 40.],
+            SliderTarget::SpeechRate,
+            true,
+        );
+        Self::settings_label(f, "speech_volume_label", "音量", 486.);
+        self.settings_slider(
+            f,
+            "speech_volume",
+            [375., 486., 420., 40.],
+            SliderTarget::SpeechVolume,
+            true,
+        );
+        f.rect([120., 531., 688., 1.], [0.40, 0.48, 0.43, 0.3]);
+        f.text(
+            "speech_status",
+            format!("语音后端：{}", self.narrator.status_text()),
+            [120., 542., 700., 26.],
+            18.,
+            MUTED,
+        );
+        f.text(
+            "speech_help",
+            "「自动」在检测到读屏软件时开启朗读，未检测到时保持静音；按键与手势提示会随焦点朗读。",
+            [120., 574., 700., 26.],
+            18.,
+            MUTED,
+        );
     }
 }
