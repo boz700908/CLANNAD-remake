@@ -422,28 +422,6 @@ impl ApplicationHandler for App {
             }
         }
     }
-    /// 执行一个触摸手势：全部复用鼠标与按键已有的路径，因此朗读、悬停与提示条行为一致。
-    fn touch_gesture(&mut self, gesture: ui::touch::Gesture, events: &ActiveEventLoop) {
-        match gesture {
-            ui::touch::Gesture::Pointer(at) => self.ui.pointer_moved(at),
-            ui::touch::Gesture::Click(at) => {
-                self.ui.pointer_moved(at);
-                self.ui.mouse_pressed(MouseButton::Left);
-                let artwork = self
-                    .renderer
-                    .as_ref()
-                    .map_or(&[][..], render::Renderer::presented_artwork);
-                let signal = self.ui.mouse_released(MouseButton::Left, artwork);
-                self.signal(signal, events);
-            }
-            ui::touch::Gesture::Key(key) => {
-                let signal = self.ui.key_pressed(&key);
-                self.signal(signal, events);
-            }
-            ui::touch::Gesture::Copy(append) => self.ui.copy_line(append),
-            ui::touch::Gesture::Help => self.ui.a11y_help(),
-        }
-    }
     fn window_event(&mut self, events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if self.setup_event(&event, events) {
             return;
@@ -809,6 +787,29 @@ impl ApplicationHandler for App {
 impl App {
     fn frame_interval(&self) -> Duration {
         Duration::from_millis(if self.ui.settings.reduce_cpu { 33 } else { 16 })
+    }
+
+    /// 执行一个触摸手势：全部复用鼠标与按键已有的路径，因此朗读、悬停与提示条行为一致。
+    fn touch_gesture(&mut self, gesture: ui::touch::Gesture, events: &ActiveEventLoop) {
+        match gesture {
+            ui::touch::Gesture::Pointer(at) => self.ui.pointer_moved(at),
+            ui::touch::Gesture::Click(at) => {
+                self.ui.pointer_moved(at);
+                self.ui.mouse_pressed(MouseButton::Left);
+                let artwork = self
+                    .renderer
+                    .as_ref()
+                    .map_or(&[][..], render::Renderer::presented_artwork);
+                let signal = self.ui.mouse_released(MouseButton::Left, artwork);
+                self.signal(signal, events);
+            }
+            ui::touch::Gesture::Key(key) => {
+                let signal = self.ui.key_pressed(&key);
+                self.signal(signal, events);
+            }
+            ui::touch::Gesture::Copy(append) => self.ui.copy_line(append),
+            ui::touch::Gesture::Help => self.ui.a11y_help(),
+        }
     }
 }
 fn main() -> Result<()> {
