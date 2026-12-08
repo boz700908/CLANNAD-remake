@@ -383,6 +383,7 @@ impl Ui {
             View::Title => "标题画面",
             View::Pause => "暂停片刻，继续阅读",
             View::TitleConfirm => "返回标题确认",
+            View::AfterStoryConfirm => "进入 After Story 确认",
             View::QuitConfirm => "退出游戏确认",
             View::Save => "保存存档",
             View::Load => "读取存档",

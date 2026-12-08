@@ -73,7 +73,6 @@ impl SettingChange {
             }
             SettingChange::ReduceCpu => format!("降低 CPU 占用，{}", state(s.reduce_cpu)),
             SettingChange::HdArt => format!("高清画质，{}", state(s.hd_art)),
-            SettingChange::OriginalArt(on) => format!("使用原画，{}", state(*on)),
             SettingChange::Fullscreen(on) => format!("全屏显示，{}", state(*on)),
             SettingChange::NoWindowAnimation => {
                 format!("关闭窗口动画，{}", state(s.no_window_animation))
