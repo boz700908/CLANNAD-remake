@@ -49,6 +49,10 @@ const POLL: Duration = Duration::from_millis(100);
 const MILLIS_PER_CHARACTER: f32 = 200.;
 /// Extra time left after the estimated end of an utterance.
 const UTTERANCE_TAIL: Duration = Duration::from_millis(250);
+/// How long a backend gets to start before its silence ends the utterance.
+/// Android's engine reports that it is not speaking until the audio has begun,
+/// so without this a line would be cut off the moment it started.
+const UTTERANCE_START: Duration = Duration::from_millis(250);
 /// How long a backend that failed stays unfailed before it is tried again.
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
@@ -214,6 +218,9 @@ struct Inner {
     /// When [`Self::current`] is estimated to end, for backends that cannot
     /// report whether they are still speaking.
     deadline: Option<Instant>,
+    /// When the backend was handed [`Self::current`], so that the silence of a
+    /// backend that has not started yet does not end the utterance.
+    started: Option<Instant>,
     /// The worker should silence the backend before reading anything else.
     stop_requested: bool,
     /// Settings as last applied to the backend, rate and volume.
@@ -234,6 +241,7 @@ impl Default for Inner {
             queue: VecDeque::new(),
             current: None,
             deadline: None,
+            started: None,
             stop_requested: false,
             applied: None,
             input_at: None,
@@ -249,6 +257,7 @@ impl Inner {
         self.queue.clear();
         self.current = None;
         self.deadline = None;
+        self.started = None;
         self.stop_requested = true;
     }
 
@@ -364,6 +373,7 @@ fn run(shared: &'static Shared) {
                 inner.stop_requested = false;
                 inner.current = None;
                 inner.deadline = None;
+                inner.started = None;
             }
             Step::Speak(text) => {
                 if engine.is_none() {
@@ -402,6 +412,7 @@ fn run(shared: &'static Shared) {
                 inner.queue.pop_front();
                 inner.current = Some(text.clone());
                 inner.deadline = Some(Instant::now() + estimate(&text, rate));
+                inner.started = Some(Instant::now());
             }
         }
     }
@@ -420,9 +431,15 @@ fn plan(inner: &mut Inner, engine: Option<&Engine>) -> Step {
         return Step::Stop;
     }
     if let (Some(engine), Some(_)) = (engine, inner.current.as_ref()) {
-        if !engine.speaking(inner.deadline) {
+        // A backend that was only just handed the text may not have started
+        // yet, and would otherwise look finished straight away.
+        let settled = inner
+            .started
+            .is_none_or(|started| started.elapsed() >= UTTERANCE_START);
+        if settled && !engine.speaking(inner.deadline) {
             inner.current = None;
             inner.deadline = None;
+            inner.started = None;
         }
     }
     if inner.current.is_some() {
