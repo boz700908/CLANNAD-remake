@@ -155,8 +155,6 @@ pub struct Ui {
     pub engine: Engine,
     pub audio: Audio,
     pub narrator: crate::speech::Speech,
-    #[cfg(target_os = "linux")]
-    clipboard: Option<arboard::Clipboard>,
     pub view: View,
     previous: View,
     pub buttons: Vec<Button>,
@@ -290,8 +288,6 @@ impl Ui {
         crate::speech::Speech.configure(&settings.speech);
         Ok(Self {
             narrator: crate::speech::Speech,
-            #[cfg(target_os = "linux")]
-            clipboard: None,
             cg_gallery: cg_gallery::State::load(&save_dir),
             achievements: achievements::State::load(&save_dir, &story_progress),
             extras: Default::default(),
@@ -412,41 +408,15 @@ impl Ui {
         })
     }
     /// Shift+C / Shift+D：复制或追加当前台词到剪贴板。
+    ///
+    /// 安卓分支没有引入剪贴板依赖，这里如实说明，而不是静默失败。
     pub(super) fn copy_line(&mut self, append: bool) {
-        let Some(line) = self.current_line() else {
+        let _ = append;
+        if self.current_line().is_none() {
             self.notify("当前没有可复制的台词。");
             return;
-        };
-        #[cfg(target_os = "linux")]
-        let message = self.copy_line_linux(&line, append);
-        #[cfg(not(target_os = "linux"))]
-        let message = {
-            let _ = append;
-            "当前平台的剪贴板尚未接入。".to_string()
-        };
-        self.notify(message);
-    }
-    #[cfg(target_os = "linux")]
-    fn copy_line_linux(&mut self, line: &str, append: bool) -> String {
-        if self.clipboard.is_none() {
-            self.clipboard = arboard::Clipboard::new().ok();
         }
-        let Some(clipboard) = self.clipboard.as_mut() else {
-            return "剪贴板不可用，无法复制。".to_string();
-        };
-        let text = if append {
-            match clipboard.get_text() {
-                Ok(old) if !old.trim().is_empty() => format!("{old}\n{line}"),
-                _ => line.to_string(),
-            }
-        } else {
-            line.to_string()
-        };
-        match clipboard.set_text(text) {
-            Ok(()) if append => "已将当前台词追加到剪贴板。".to_string(),
-            Ok(()) => "已复制当前台词。".to_string(),
-            Err(error) => format!("复制失败：{error}"),
-        }
+        self.notify("当前平台的剪贴板尚未接入。");
     }
     pub(crate) fn notify(&mut self, text: impl Into<String>) {
         let text = text.into();
