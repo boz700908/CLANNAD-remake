@@ -735,7 +735,7 @@ impl App {
         };
         // A finger is user input: it keeps the speech queue from cutting the
         // line the player is still reading.
-        if phase == Phase::Start {
+        if matches!(phase, Phase::Start) {
             self.ui.narrator.note_input();
         }
         let area = if self.ui.dialogue_touch_available() {
