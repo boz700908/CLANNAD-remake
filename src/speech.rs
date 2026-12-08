@@ -539,6 +539,8 @@ mod android {
     const OK: c_int = 0;
     /// The first Android release prism supports.
     const MIN_API_LEVEL: i32 = 26;
+    /// `PRISM_BACKEND_SUPPORTS_SPEAK`.
+    const SUPPORTS_SPEAK: u64 = 1 << 2;
     /// `PRISM_BACKEND_SUPPORTS_IS_SPEAKING`.
     const SUPPORTS_IS_SPEAKING: u64 = 1 << 6;
     /// `PRISM_BACKEND_IS_SCREEN_READER`.
@@ -567,8 +569,17 @@ mod android {
     type SetFloat = unsafe extern "C" fn(*mut c_void, f32) -> c_int;
     type Free = unsafe extern "C" fn(*mut c_void);
 
-    /// The prism entry points this module uses, resolved once per process.
+    /// The prism entry points this module uses, resolved once per process,
+    /// together with the one context they are used with.
+    ///
+    /// The context is built here, with the symbols, and not with the backend:
+    /// prism cannot reuse a context after shutdown and the backend registry
+    /// belongs to it, so a second context would race the first over the same
+    /// registries. A backend that fails to open must not build another one.
     struct Api {
+        /// The `PrismContext`, held as an address because the table lives in a
+        /// static and a raw pointer would make it unsendable.
+        context: usize,
         config_init: ConfigInit,
         init: Init,
         create_best: CreateBest,
@@ -585,6 +596,8 @@ mod android {
     macro_rules! symbols {
         ($handle:expr, $($field:ident: $name:literal as $type:ty),+ $(,)?) => {
             Api {
+                // Filled in once every symbol is in place.
+                context: 0,
                 $($field: unsafe {
                     let raw = dlsym($handle, concat!($name, "\0").as_ptr().cast());
                     if raw.is_null() {
@@ -611,7 +624,7 @@ mod android {
             return Err("语音库加载失败".to_string());
         }
         // The handle is never closed: the cached pointers point into it.
-        Ok(symbols!(
+        let mut api = symbols!(
             handle,
             config_init: "prism_config_init" as ConfigInit,
             init: "prism_init" as Init,
@@ -624,7 +637,14 @@ mod android {
             set_volume: "prism_backend_set_volume" as SetFloat,
             set_rate: "prism_backend_set_rate" as SetFloat,
             free: "prism_backend_free" as Free,
-        ))
+        );
+        let mut config = unsafe { (api.config_init)() };
+        let context = unsafe { (api.init)(&mut config) };
+        if context.is_null() {
+            return Err("语音扩展初始化失败".to_string());
+        }
+        api.context = context as usize;
+        Ok(api)
     }
 
     fn api() -> Result<&'static Api, String> {
@@ -649,6 +669,9 @@ mod android {
         }
 
         pub(super) fn speak(&self, text: &str, interrupt: bool) -> c_int {
+            // Announcements are stripped of control characters before they get
+            // here, so a string that cannot be handed over means the caller
+            // skipped that step; saying nothing is still the right answer.
             let Ok(text) = CString::new(text) else {
                 return OK;
             };
@@ -690,19 +713,17 @@ mod android {
     impl Engine {
         pub(super) fn open() -> Result<Self, String> {
             let api = api()?;
-            let mut config = unsafe { (api.config_init)() };
-            // The context lives for the rest of the process: prism has no way to
-            // reuse one after shutdown, and the registry is per context.
-            let context = unsafe { (api.init)(&mut config) };
-            if context.is_null() {
-                return Err("语音扩展初始化失败".to_string());
-            }
-            let raw = unsafe { (api.create_best)(context) };
+            let raw = unsafe { (api.create_best)(api.context as *mut c_void) };
             if raw.is_null() {
                 return Err("没有可用的语音后端".to_string());
             }
-            let features = unsafe { (api.features)(raw) };
             let backend = Backend { api, raw };
+            let features = unsafe { (api.features)(raw) };
+            // `create_best` may settle on a backend that carries other kinds of
+            // access instead of speech, including the one that reads to nobody.
+            if features & SUPPORTS_SPEAK == 0 {
+                return Err("语音后端不支持朗读".to_string());
+            }
             Ok(Self {
                 name: backend.name(),
                 backend,
