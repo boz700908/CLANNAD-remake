@@ -379,6 +379,8 @@ impl ApplicationHandler for App {
                     self.set_android_active(focused);
                 }
                 if !focused {
+                    // Losing focus means the app is going away, so the reading stops with it.
+                    self.ui.narrator.clear();
                     self.ui.blur_text_search();
                     self.ui.clear_held_inputs();
                     self.ui.finish_slider();
@@ -461,6 +463,7 @@ impl ApplicationHandler for App {
                 self.signal(signal, events);
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.ui.narrator.note_input();
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) if self.ui.view == View::Timeline => {
@@ -475,6 +478,9 @@ impl ApplicationHandler for App {
             WindowEvent::Ime(Ime::Preedit(text, _)) => self.ui.search_preedit(text),
             WindowEvent::Ime(Ime::Disabled) => self.ui.search_preedit(String::new()),
             WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed {
+                    self.ui.narrator.note_input();
+                }
                 #[cfg(target_os = "android")]
                 if event.logical_key == Key::Named(NamedKey::BrowserBack) {
                     if event.state == ElementState::Pressed && !event.repeat {
