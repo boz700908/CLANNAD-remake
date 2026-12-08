@@ -45,8 +45,12 @@ jobs:
       - name: Install the packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y p7zip-full curl xz-utils
+          # FFmpeg prepares the two ending clips at build time; the audio and
+          # window libraries and webp are what the desktop build asks for.
+          sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev p7zip-full curl xz-utils webp
           python3 -m pip install --user Pillow
+      - name: Fetch the prism speech runtime
+        run: python3 tools/fetch_prism.py --platform android-aarch64 --env-file "$GITHUB_ENV"
       - name: Focused Android checks
         run: python3 packaging/android/tests/check.py
       - name: Build the development APK
