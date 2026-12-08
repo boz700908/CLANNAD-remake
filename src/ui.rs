@@ -411,6 +411,7 @@ impl Ui {
         crate::speech::Speech.configure(&settings.speech);
         let mut ui = Self {
             narrator: crate::speech::Speech,
+            #[cfg(target_os = "linux")]
             clipboard: None,
             cg_gallery,
             achievements,
@@ -603,7 +604,7 @@ impl Ui {
         let message = self.copy_line_linux(&line, append);
         #[cfg(not(target_os = "linux"))]
         let message = {
-            let _ = append;
+            let _ = (&line, append);
             "当前平台的剪贴板尚未接入。".to_string()
         };
         self.notify(message);
