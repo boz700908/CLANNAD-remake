@@ -56,6 +56,28 @@ jobs:
             /assets/direction/opening-after89-complete-v5.json
             /assets/story/opening-school-ending-complete-v5.json
       - uses: dtolnay/rust-toolchain@stable
+      # Keyed on the same release as DEFAULT_VERSION in tools/fetch_prism.py; a
+      # mismatch just makes fetch_prism replace the tree.
+      - uses: actions/cache@v6
+        with:
+          path: .build-deps/prism
+          key: prism-${{ runner.os }}-${{ runner.arch }}-0.18.4
+      - name: Fetch the prism speech runtime
+        shell: bash
+        run: |
+          command -v python3 >/dev/null 2>&1 && python=python3 || python=python
+          "$python" tools/fetch_prism.py --env-file "$GITHUB_ENV"
+      # Test executables link prism dynamically and live outside dist, so the
+      # loader needs the runtime directory until packaging copies it next to the
+      # game binary.
+      - name: Make the speech runtime loadable before packaging
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            Windows) echo "$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_PATH" ;;
+            macOS) echo "DYLD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV" ;;
+            *) echo "LD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV" ;;
+          esac
       - name: Verify public audio distribution policy
         run: python tools/verify_audio_policy.py --source .
       - run: python tools/export_timeline.py --check

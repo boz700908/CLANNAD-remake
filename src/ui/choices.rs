@@ -21,6 +21,7 @@ pub(super) struct ChoiceState {
     bilingual: bool,
     bottom: f32,
     row_height: f32,
+    announced: bool,
 }
 impl ChoiceState {
     fn sync(&mut self, event: usize, count: usize) {
@@ -114,6 +115,10 @@ impl Ui {
         if self.view != View::Play || count == 0 {
             return;
         }
+        if !self.choices.announced {
+            self.choices.announced = true;
+            self.announce_choice_list();
+        }
         self.choices.elapsed_ms = self.choices.elapsed_ms.saturating_add(delta).min(220);
         let focused = self.choices.focused(self.cursor);
         let blend = 1. - (-(delta as f32) / 55.).exp();
@@ -123,6 +128,41 @@ impl Ui {
             if (*emphasis - target).abs() < 0.001 {
                 *emphasis = target;
             }
+        }
+    }
+
+    /// 选项在屏幕上的文字（中文正文加等级后缀），供朗读使用。
+    fn choice_line(&self, index: usize) -> Option<String> {
+        let options = self.director.choice_options();
+        let option = options.get(index)?;
+        Some(format!(
+            "{}{}",
+            option.text,
+            option.level_suffix(&self.director.state.flags)
+        ))
+    }
+
+    /// 焦点落到某个选项时朗读它；只在按键改变焦点的那一刻调用。
+    fn announce_choice(&mut self, index: usize) {
+        if !self.settings.speech.choices {
+            return;
+        }
+        if let Some(line) = self.choice_line(index) {
+            self.narrator.update(&line);
+        }
+    }
+
+    /// 选项第一次出现时把整组选项一次读完；每个选项事件只调用一次。
+    fn announce_choice_list(&mut self) {
+        if !self.settings.speech.choices {
+            return;
+        }
+        let lines = (0..self.director.choice_options().len())
+            .filter_map(|index| self.choice_line(index))
+            .collect::<Vec<_>>();
+        let text = format!("选项：{}", lines.join("；"));
+        if !text.is_empty() {
+            self.narrator.update(&text);
         }
     }
 
@@ -145,6 +185,9 @@ impl Ui {
                 });
                 self.choices.keyboard_focus = true;
                 self.sound_choice_focus(self.cursor);
+                if let Some(index) = self.choices.focused(self.cursor) {
+                    self.announce_choice(index);
+                }
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter) => {

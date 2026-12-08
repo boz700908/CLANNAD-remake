@@ -127,6 +127,7 @@ impl Ui {
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
+        self.narrator.note_input();
         if self.is_fast_forwarding() {
             self.stop_skipping();
             self.inputs.skip_clicks.insert(button);
@@ -172,6 +173,7 @@ impl Ui {
 
     /// One snapshot per release, including actions already handled on press.
     pub fn mouse_released(&mut self, button: MouseButton, artwork: &[PresentedArtwork]) -> Signal {
+        self.narrator.note_input();
         let report = !cfg!(target_os = "horizon") || self.diagnostics.verbose_audio;
         self.handle_mouse_release(button, artwork, report, || std::io::stdout().lock())
     }

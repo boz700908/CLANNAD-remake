@@ -1,5 +1,6 @@
 mod progress;
 pub(crate) mod audio_setup;
+pub(crate) mod touch;
 use crate::{
     audio::{Audio, MusicContext},
     fonts::{DEFAULT_FAMILY, FontColor, FontPreferences, FontTarget, TextMode},
@@ -157,6 +158,9 @@ pub struct Button {
 pub struct Ui {
     pub engine: Engine,
     pub audio: Audio,
+    pub narrator: crate::speech::Speech,
+    #[cfg(target_os = "linux")]
+    clipboard: Option<arboard::Clipboard>,
     pub view: View,
     previous: View,
     pub buttons: Vec<Button>,
@@ -404,7 +408,10 @@ impl Ui {
         clannad_remake::startup_mark("画廊/成就/音乐/时间线记录已读取");
         let diagnostics = diagnostics::Logger::for_platform()?;
         clannad_remake::startup_mark("诊断日志已打开");
+        crate::speech::Speech.configure(&settings.speech);
         let mut ui = Self {
+            narrator: crate::speech::Speech,
+            clipboard: None,
             cg_gallery,
             achievements,
             extras: Default::default(),
@@ -540,8 +547,96 @@ impl Ui {
         clannad_remake::startup_flush();
         Ok(())
     }
+    /// 进入一个界面时朗读界面名和第一项，遵循“进页报第一项”的约定。
+    /// 界面切换本身是事件，因此这里不做任何轮询。
+    fn announce_view(&mut self) {
+        if !self.narrator.enabled() {
+            return;
+        }
+        let text = match self.view {
+            View::Title => "标题画面",
+            View::Pause => "暂停片刻，继续阅读",
+            View::TitleConfirm => "返回标题确认",
+            View::QuitConfirm => "退出游戏确认",
+            View::Save => "保存存档",
+            View::Load => "读取存档",
+            View::History => "历史记录",
+            View::Settings => "环境设置",
+            View::Fonts => "字体设置",
+            View::Scenes => "场景选择",
+            View::Credits => "制作人员",
+            View::Extras => "鉴赏",
+            View::MusicRoom => "音乐室",
+            View::CgGallery => "鉴赏画廊",
+            View::Achievements => "成就",
+            View::Timeline => "时间线",
+            View::Continue => "继续阅读",
+            View::End | View::Play => return,
+        };
+        self.narrator.announce(text);
+    }
+
+    /// 当前台词的完整文本（含说话人），供复制快捷键使用。
+    fn current_line(&self) -> Option<String> {
+        if self.view != View::Play {
+            return None;
+        }
+        let node = self.engine.node();
+        let text = node.text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let speaker = self.dialogue_speaker(node);
+        Some(if speaker.is_empty() {
+            text.to_string()
+        } else {
+            format!("{speaker}：{text}")
+        })
+    }
+    /// Shift+C / Shift+D：复制或追加当前台词到剪贴板。
+    pub(super) fn copy_line(&mut self, append: bool) {
+        let Some(line) = self.current_line() else {
+            self.notify("当前没有可复制的台词。");
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        let message = self.copy_line_linux(&line, append);
+        #[cfg(not(target_os = "linux"))]
+        let message = {
+            let _ = append;
+            "当前平台的剪贴板尚未接入。".to_string()
+        };
+        self.notify(message);
+    }
+    #[cfg(target_os = "linux")]
+    fn copy_line_linux(&mut self, line: &str, append: bool) -> String {
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new().ok();
+        }
+        let Some(clipboard) = self.clipboard.as_mut() else {
+            return "剪贴板不可用，无法复制。".to_string();
+        };
+        let text = if append {
+            match clipboard.get_text() {
+                Ok(old) if !old.trim().is_empty() => format!("{old}\n{line}"),
+                _ => line.to_string(),
+            }
+        } else {
+            line.to_string()
+        };
+        match clipboard.set_text(text) {
+            Ok(()) if append => "已将当前台词追加到剪贴板。".to_string(),
+            Ok(()) => "已复制当前台词。".to_string(),
+            Err(error) => format!("复制失败：{error}"),
+        }
+    }
     pub(crate) fn notify(&mut self, text: impl Into<String>) {
-        self.toast = Some((text.into(), Instant::now()));
+        let text = text.into();
+        // 提示条是对刚才操作的直接回答，因此替换当前朗读而不是排队。
+        if self.settings.speech.notices && !text.trim().is_empty() {
+            self.narrator.update(&text);
+        }
+        self.toast = Some((text, Instant::now()));
     }
     pub fn start_audio(&mut self) {
         self.audio = Audio::new();
@@ -578,6 +673,23 @@ impl Ui {
             .now_ms
             .saturating_sub(self.director.state.message_started_ms) as f32
             / 1000.
+    }
+    /// 新的一段剧情文字出现时朗读说话人与正文；只在切换台词的时刻调用。
+    fn announce_message(&mut self) {
+        if !self.settings.speech.dialogue {
+            return;
+        }
+        let line = {
+            let node = self.engine.node();
+            let speaker = self.dialogue_speaker(node);
+            let text = node.text.trim();
+            if speaker.is_empty() {
+                text.to_string()
+            } else {
+                format!("{speaker}：{text}")
+            }
+        };
+        self.narrator.update(&line);
     }
     fn line_changed(&mut self) {
         self.line_started = Instant::now();
@@ -683,6 +795,7 @@ impl Ui {
         }
         if message_changed {
             self.line_changed();
+            self.announce_message();
         }
         self.audio
             .set_music_gain(self.director.state.music.gain(self.director.now_ms));
@@ -887,6 +1000,7 @@ impl Ui {
             self.inputs.edit = None;
             self.buttons.clear();
             self.menu_view_changed();
+            self.announce_view();
         }
         signal
     }
@@ -895,7 +1009,10 @@ impl Ui {
             match action {
                 Action::Back | Action::CloseHistory | Action::FinishHistoryJump => self.finish_history_jump(),
                 Action::Fullscreen => return Signal::Fullscreen,
-                Action::Quit => return Signal::Quit,
+                Action::Quit => {
+                    self.narrator.clear();
+                    return Signal::Quit;
+                }
                 _ => {}
             }
             return Signal::None;
@@ -1367,7 +1484,10 @@ impl Ui {
             Action::ReviewChapterPage(delta) => self.scroll_review_chapters(delta),
             Action::ReviewSearch => self.focus_review_search(),
             Action::ReviewClearSearch => self.clear_review_query(),
-            Action::Quit => return Signal::Quit,
+            Action::Quit => {
+                self.narrator.clear();
+                return Signal::Quit;
+            }
             Action::Fullscreen => return Signal::Fullscreen,
             Action::Gallery(control) => self.gallery_control(control),
             Action::Achievement(control) => self.achievement_control(control),
