@@ -1349,7 +1349,16 @@ impl Ui {
             Action::Ignore => {}
             Action::SettingsTab(tab) => {
                 self.inputs.edit = None;
-                let tab = tab.min(5);
+                // A tab is named by the number in SETTINGS_TABS, not by its
+                // place in it: accessibility is tab 6 while the table lists
+                // seven tabs, so clamping to the table length would open
+                // "text and fonts" instead.
+                let tab = settings::SETTINGS_TABS
+                    .iter()
+                    .map(|&(id, _)| id)
+                    .filter(|&id| id <= tab)
+                    .max()
+                    .unwrap_or(0);
                 self.finish_slider();
                 if self.panel.focus.is_some() {
                     self.panel.focus = Some(Self::settings_tab_hit_rect(tab));
