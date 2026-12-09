@@ -145,29 +145,6 @@ jobs:
             /assets/direction/opening-after89-complete-v5.json
             /assets/story/opening-school-ending-complete-v5.json
       - uses: dtolnay/rust-toolchain@stable
-      # windows-x64 is cross-compiled with mingw here and the prism archive only
-      # carries an MSVC import library, so that build ships without speech: the
-      # dependency is gated to the MSVC toolchain, and the MSVC build in
-      # desktop.yml is the one that speaks.
-      - uses: actions/cache@v6
-        if: matrix.platform != 'android-arm64' && matrix.platform != 'windows-x64'
-        with:
-          path: game/.build-deps/prism
-          key: prism-${{ runner.os }}-${{ runner.arch }}-0.18.4
-      - name: Fetch the prism speech runtime
-        if: matrix.platform != 'android-arm64' && matrix.platform != 'windows-x64'
-        working-directory: game
-        run: |
-          command -v python3 >/dev/null 2>&1 && python=python3 || python=python
-          "$python" tools/fetch_prism.py --env-file "$GITHUB_ENV"
-      - name: Make the speech runtime loadable
-        if: matrix.platform != 'android-arm64' && matrix.platform != 'windows-x64'
-        run: |
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            echo "DYLD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV"
-          else
-            echo "LD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV"
-          fi
       - name: Install Linux tools
         if: runner.os == 'Linux'
         run: |

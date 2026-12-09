@@ -1,14 +1,17 @@
 //! Screen reader and speech synthesis output.
 //!
-//! Everything goes through [prism](https://github.com/ethindp/prism), which
-//! picks whichever backend the machine actually has: a running screen reader
-//! on Windows, macOS, or the desktop Linux buses, and a plain synthesizer when
-//! there is no reader. The game never talks to a backend directly, so a missing
-//! or broken one costs the announcements and nothing else.
+//! Every platform speaks through what it already has, the way CPyMO does, and
+//! nothing is linked in or loaded at run time. On the desktop that is a program
+//! the machine already ships: speech-dispatcher (which is also how Orca speaks)
+//! or eSpeak on Linux, `say` on macOS, `System.Speech` on Windows. Android talks
+//! to the platform's own text-to-speech engine and screen reader, iOS to
+//! `AVSpeechSynthesizer`, and the Switch to its own reader. The game never talks
+//! to a backend directly, so a missing or broken one costs the announcements and
+//! nothing else.
 //!
 //! # Why a worker thread
 //!
-//! prism may bring up a screen reader client, an IPC connection, or a COM
+//! A backend may bring up a screen reader client, an IPC connection, or a COM
 //! object on first use, and speaking blocks until the backend has accepted the
 //! text. None of that may happen on the render thread of a 60 fps visual novel,
 //! so a single long-lived worker owns the backend and every call into it.
@@ -32,8 +35,6 @@
 //!   goodbye.
 
 use crate::settings::Speech as SpeechSettings;
-#[cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))]
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::{self, Thread};
@@ -118,6 +119,7 @@ impl Speech {
             }
             inner.queue.clear();
             inner.stop_requested = inner.current.is_some();
+            inner.last = Some(text.clone());
             inner.queue.push_back(text);
         }
         shared.wake();
@@ -143,6 +145,77 @@ impl Speech {
             while inner.queue.len() >= MAX_QUEUED {
                 inner.queue.pop_front();
             }
+            inner.last = Some(text.clone());
+            inner.queue.push_back(text);
+        }
+        shared.wake();
+    }
+
+    // ---- The named ways in ---------------------------------------------
+
+    /// A page opened, with the item it puts the focus on.
+    ///
+    /// Said as one sentence: two announcements would cut each other off and
+    /// the player would hear only the second.
+    pub(crate) fn page(&self, name: &str, item: Option<&str>) {
+        match item.map(str::trim).filter(|item| !item.is_empty()) {
+            Some(item) => self.announce(&format!("{name}，{item}")),
+            None => self.announce(name),
+        }
+    }
+
+    /// The focus moved onto another item: a menu entry, a save slot, a track.
+    pub(crate) fn focus(&self, item: &str) {
+        self.announce(item);
+    }
+
+    /// A line of dialogue or narration, said whole rather than piecemeal.
+    pub(crate) fn say(&self, line: &str) {
+        self.announce(line);
+    }
+
+    /// A question the player has to answer.
+    pub(crate) fn confirm(&self, question: &str) {
+        self.announce(question);
+    }
+
+    /// Says the last thing again because the player asked for it.
+    pub(crate) fn repeat(&self) {
+        let last = shared().lock().last.clone();
+        if let Some(last) = last {
+            self.say_again(&last);
+        }
+    }
+
+    /// What a copy gesture should put on the clipboard: the last thing said,
+    /// or what was copied before followed by it when appending.
+    pub(crate) fn copy_text(&self, append: bool) -> Option<String> {
+        let inner = shared().lock();
+        let last = inner.last.as_ref()?;
+        Some(match inner.copied.as_ref() {
+            Some(before) if append => format!("{before}\n{last}"),
+            _ => last.clone(),
+        })
+    }
+
+    /// Remembers what the clipboard now holds, so a later append grows it.
+    pub(crate) fn note_copied(&self, text: Option<String>) {
+        shared().lock().copied = text;
+    }
+
+    /// Speaks `text` even though it may be the same as the last thing said:
+    /// a repeat is an answer to a key, not a state change.
+    fn say_again(&self, text: &str) {
+        let Some(text) = sanitize(text) else { return };
+        let shared = shared();
+        {
+            let mut inner = shared.lock();
+            inner.recover();
+            if !inner.active() {
+                return;
+            }
+            inner.queue.clear();
+            inner.stop_requested = inner.current.is_some();
             inner.queue.push_back(text);
         }
         shared.wake();
@@ -215,6 +288,10 @@ struct Inner {
     queue: VecDeque<String>,
     /// Text the backend is reading now.
     current: Option<String>,
+    /// The last text handed to the queue, for the repeat and copy gestures.
+    last: Option<String>,
+    /// What a copy gesture put on the clipboard, for a later append.
+    copied: Option<String>,
     /// When [`Self::current`] is estimated to end, for backends that cannot
     /// report whether they are still speaking.
     deadline: Option<Instant>,
@@ -240,6 +317,8 @@ impl Default for Inner {
             status: Status::Pending,
             queue: VecDeque::new(),
             current: None,
+            last: None,
+            copied: None,
             deadline: None,
             started: None,
             stop_requested: false,
@@ -316,6 +395,69 @@ fn shared() -> &'static Shared {
     })
 }
 
+/// Puts `text` on the system clipboard.
+///
+/// Android goes through the bridge class that already owns the platform's
+/// speech services; a desktop hands the text to a tool the platform ships
+/// (`wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip`); iOS and Switch have no
+/// clipboard the game can reach and say so.
+pub(crate) fn copy_to_clipboard(text: &str) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        android::copy_clipboard(text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        clipboard::set(text)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+mod clipboard {
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(super) fn set(text: &str) -> bool {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        #[cfg(target_os = "windows")]
+        const TOOLS: &[(&str, &[&str])] = &[("clip", &[])];
+        #[cfg(target_os = "macos")]
+        const TOOLS: &[(&str, &[&str])] = &[("pbcopy", &[])];
+        #[cfg(target_os = "linux")]
+        const TOOLS: &[(&str, &[&str])] = &[
+            ("wl-copy", &[]),
+            ("xclip", &["-selection", "clipboard"]),
+            ("xsel", &["--clipboard", "--input"]),
+        ];
+
+        TOOLS.iter().any(|(program, args)| {
+            let Ok(mut child) = Command::new(program)
+                .args(*args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                return false;
+            };
+            let Some(mut stdin) = child.stdin.take() else {
+                return false;
+            };
+            if stdin.write_all(text.as_bytes()).is_err() {
+                let _ = child.kill();
+                return false;
+            }
+            drop(stdin);
+            child.wait().is_ok_and(|status| status.success())
+        })
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    pub(super) fn set(_text: &str) -> bool {
+        false
+    }
+}
+
 /// Trims and flattens text into something a synthesizer reads as one sentence:
 /// line breaks become a pause, other control characters disappear, and empty
 /// results say nothing at all.
@@ -341,7 +483,8 @@ fn sanitize(text: &str) -> Option<String> {
 /// Guesses how long the backend needs to read `text` at `rate`.
 fn estimate(text: &str, rate: f32) -> Duration {
     let characters = text.chars().count().max(1) as f32;
-    // prism's 0.5 is neutral speed; slower means proportionally more time.
+    // 0.5 is the neutral speed the settings page starts from; slower means
+    // proportionally more time.
     let millis = characters * MILLIS_PER_CHARACTER * (0.5 / rate.clamp(0.1, 1.));
     Duration::from_millis(millis as u64) + UTTERANCE_TAIL
 }
@@ -483,34 +626,424 @@ fn apply_settings(shared: &'static Shared, engine: &mut Engine) {
     shared.lock().applied = Some(wanted);
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))]
+/// iOS speech: the system synthesiser, through the bridge in `main.m`.
+///
+/// AVFoundation is Objective-C, and this crate deliberately has no Objective-C
+/// toolchain of its own, so the app's own entry point (which every iOS build
+/// already links) exposes four C functions over `AVSpeechSynthesizer`. Asking
+/// VoiceOver's state comes through the same bridge, which is what lets the game
+/// announce into a reader that is actually running.
+#[cfg(target_os = "ios")]
+mod ios {
+    use std::cell::Cell;
+    use std::ffi::{c_char, CStr, CString};
+
+    unsafe extern "C" {
+        /// Reads `text`, replacing the line in progress when `interrupt` is set.
+        fn clannad_ios_speak(text: *const c_char, interrupt: i32, rate: f32, volume: f32);
+        /// Stops the line in progress.
+        fn clannad_ios_stop();
+        /// Non-zero while the synthesiser is still reading.
+        fn clannad_ios_speaking() -> i32;
+        /// The name of the screen reader that is running, or NULL.
+        fn clannad_ios_reader() -> *const c_char;
+    }
+
+    /// VoiceOver's name, if VoiceOver is on.
+    pub(super) fn reader() -> Option<String> {
+        // SAFETY: the bridge returns either NULL or a string literal, which
+        // lives for as long as the process does.
+        let pointer = unsafe { clannad_ios_reader() };
+        if pointer.is_null() {
+            return None;
+        }
+        let name = unsafe { CStr::from_ptr(pointer) };
+        Some(name.to_string_lossy().into_owned())
+    }
+
+    /// Speaks one line at a time through the system synthesiser.
+    pub(super) struct Backend {
+        rate: Cell<f32>,
+        volume: Cell<f32>,
+    }
+
+    impl Backend {
+        pub(super) fn open(rate: f32, volume: f32) -> Result<Self, String> {
+            Ok(Self {
+                rate: Cell::new(rate),
+                volume: Cell::new(volume),
+            })
+        }
+
+        /// A rate the synthesiser picks up on the next line. Its own neutral
+        /// rate is 0.5, the same as ours.
+        pub(super) fn set_rate(&self, rate: f32) -> Result<(), String> {
+            self.rate.set(rate.clamp(0., 1.));
+            Ok(())
+        }
+
+        /// The same, for volume.
+        pub(super) fn set_volume(&self, volume: f32) -> Result<(), String> {
+            self.volume.set(volume.clamp(0., 1.));
+            Ok(())
+        }
+
+        /// Starts reading `text`, cutting off whatever is being read now.
+        pub(super) fn speak(&self, text: &str, interrupt: bool) -> Result<(), String> {
+            let text = CString::new(text).map_err(|error| error.to_string())?;
+            // SAFETY: the pointer is a NUL-terminated string that outlives the
+            // call, and the bridge copies it before returning.
+            unsafe {
+                clannad_ios_speak(
+                    text.as_ptr(),
+                    i32::from(interrupt),
+                    self.rate.get(),
+                    self.volume.get(),
+                )
+            };
+            Ok(())
+        }
+
+        /// Stops the line in progress.
+        pub(super) fn stop(&self) -> Result<(), String> {
+            // SAFETY: the bridge takes no arguments and only touches its own
+            // synthesiser.
+            unsafe { clannad_ios_stop() };
+            Ok(())
+        }
+
+        /// Whether the synthesiser is still reading.
+        pub(super) fn is_speaking(&self) -> Result<bool, String> {
+            // SAFETY: the bridge takes no arguments and reads one flag.
+            Ok(unsafe { clannad_ios_speaking() } != 0)
+        }
+    }
+}
+
+#[cfg(target_os = "ios")]
 struct Engine {
-    backend: prismer::Backend<'static>,
+    backend: ios::Backend,
+    name: String,
+    screen_reader: bool,
+}
+
+#[cfg(target_os = "ios")]
+impl Engine {
+    fn open() -> Result<Self, String> {
+        let backend = ios::Backend::open(0.5, 1.)?;
+        Ok(Self {
+            name: "iOS 语音".to_string(),
+            screen_reader: ios::reader().is_some(),
+            backend,
+        })
+    }
+
+    /// The synthesiser always knows whether it is reading, so an estimated end
+    /// of the utterance is never needed.
+    fn speaking(&self, _deadline: Option<Instant>) -> bool {
+        self.backend.is_speaking().unwrap_or(false)
+    }
+
+    /// VoiceOver can be switched on or off from the Control Centre while the
+    /// game runs, so the next line goes to whichever state the device is in.
+    fn stale(&self) -> bool {
+        ios::reader().is_some() != self.screen_reader
+    }
+}
+
+/// Desktop speech: one program per utterance, run from the worker thread.
+///
+/// Nothing is linked in and nothing is loaded at run time, which keeps a
+/// packaged build to the one executable: the voice is whichever program the
+/// machine already has, and a machine with none reports speech as unavailable
+/// instead of failing to start.
+///
+/// With a screen reader running the same programs read into its voice —
+/// `spd-say` hands the text to speech-dispatcher, which is what Orca listens to
+/// — so the game never has to know which of the two is speaking.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+mod desktop {
+    use std::cell::Cell;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::Mutex;
+
+    /// The program that reads the text out.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Voice {
+        /// speech-dispatcher's client, which is also how Orca speaks.
+        SpdSay,
+        /// A plain synthesiser, for machines without speech-dispatcher.
+        EspeakNg,
+        /// The older name of the same synthesiser.
+        Espeak,
+        /// macOS' own voice.
+        Say,
+        /// Windows' `System.Speech`, the voice NVDA and Narrator speak through.
+        PowerShell,
+    }
+
+    impl Voice {
+        /// The best voice this machine has, if it has one.
+        fn find() -> Option<Self> {
+            let candidates: &[Self] = if cfg!(target_os = "linux") {
+                &[Self::SpdSay, Self::EspeakNg, Self::Espeak]
+            } else if cfg!(target_os = "macos") {
+                &[Self::Say]
+            } else {
+                &[Self::PowerShell]
+            };
+            candidates.iter().copied().find(|voice| voice.present())
+        }
+
+        fn program(self) -> &'static str {
+            match self {
+                Self::SpdSay => "spd-say",
+                Self::EspeakNg => "espeak-ng",
+                Self::Espeak => "espeak",
+                Self::Say => "say",
+                Self::PowerShell => "powershell",
+            }
+        }
+
+        /// Whether the program can be started at all. A program that runs and
+        /// rejects the argument is still a program this machine has.
+        fn present(self) -> bool {
+            Command::new(self.program())
+                .arg("--version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok()
+        }
+
+        /// The arguments that read `text` at `rate` and `volume`.
+        fn args(self, text: &str, rate: f32, volume: f32) -> Vec<String> {
+            match self {
+                Self::SpdSay => vec![
+                    "-r".to_string(),
+                    percent(rate).to_string(),
+                    "-i".to_string(),
+                    percent(volume).to_string(),
+                    text.to_string(),
+                ],
+                Self::EspeakNg | Self::Espeak => vec![
+                    "-s".to_string(),
+                    words_per_minute(rate).to_string(),
+                    "-a".to_string(),
+                    level(volume).to_string(),
+                    text.to_string(),
+                ],
+                Self::Say => vec![
+                    "-r".to_string(),
+                    words_per_minute(rate).to_string(),
+                    text.to_string(),
+                ],
+                Self::PowerShell => vec![
+                    "-NoProfile".to_string(),
+                    "-NonInteractive".to_string(),
+                    "-Command".to_string(),
+                    script(text, rate, volume),
+                ],
+            }
+        }
+
+        /// What the settings page calls this voice.
+        fn name(self) -> &'static str {
+            match self {
+                Self::SpdSay => "speech-dispatcher",
+                Self::EspeakNg => "eSpeak NG",
+                Self::Espeak => "eSpeak",
+                Self::Say => "macOS 语音",
+                Self::PowerShell => "Windows 语音",
+            }
+        }
+
+        /// Whether the voice can tell when it has finished. `spd-say` and the
+        /// eSpeak clients hand the line over and exit, so only `say` and
+        /// PowerShell keep a process alive for as long as they are reading.
+        fn reports_speaking(self) -> bool {
+            matches!(self, Self::Say | Self::PowerShell)
+        }
+    }
+
+    /// Our rate, where 0.5 is neutral, as speech-dispatcher's -100..100.
+    fn percent(rate: f32) -> i32 {
+        ((rate.clamp(0.1, 1.) * 2. - 1.) * 100.).round() as i32
+    }
+
+    /// ...as words per minute, the unit `say` and eSpeak use.
+    fn words_per_minute(rate: f32) -> i32 {
+        (175. * rate.clamp(0.1, 1.) / 0.5).round() as i32
+    }
+
+    /// Our volume, 0..1, as eSpeak's 0..200.
+    fn level(volume: f32) -> i32 {
+        (volume.clamp(0., 1.) * 200.).round() as i32
+    }
+
+    /// The PowerShell that reads one line through `System.Speech`.
+    fn script(text: &str, rate: f32, volume: f32) -> String {
+        // A single quote ends a PowerShell literal and is escaped by doubling.
+        let quoted = text.replace('\'', "''");
+        let speed = ((rate.clamp(0.1, 1.) * 2. - 1.) * 10.).round() as i32;
+        let loudness = (volume.clamp(0., 1.) * 100.).round() as i32;
+        format!(
+            "Add-Type -AssemblyName System.Speech; \
+             $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
+             $s.Rate = {speed}; $s.Volume = {loudness}; $s.Speak('{quoted}')"
+        )
+    }
+
+    /// The name of a screen reader that is running, if one is. Read afresh so a
+    /// reader started or stopped mid-game is noticed.
+    pub(super) fn screen_reader() -> Option<String> {
+        if cfg!(target_os = "windows") {
+            let script = "Get-Process nvda,jaws,Narrator -ErrorAction SilentlyContinue | \
+                          Select-Object -First 1 -ExpandProperty Name";
+            let output = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", script])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .ok()?;
+            let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return (!name.is_empty()).then_some(name);
+        }
+        // Orca on Linux, VoiceOver on macOS: both answer to `pgrep`.
+        for (pattern, name) in [("orca", "Orca"), ("VoiceOver", "VoiceOver")] {
+            let found = Command::new("pgrep")
+                .args(["-x", pattern])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            if found {
+                return Some(name.to_string());
+            }
+        }
+        None
+    }
+
+    /// Speaks one line at a time, and can cut the line in progress short.
+    pub(super) struct Backend {
+        voice: Voice,
+        reader: Option<String>,
+        rate: Cell<f32>,
+        volume: Cell<f32>,
+        child: Mutex<Option<Child>>,
+    }
+
+    impl Backend {
+        /// Opens the best voice this machine has.
+        pub(super) fn open(rate: f32, volume: f32) -> Result<Self, String> {
+            let voice = Voice::find().ok_or_else(|| "没有找到系统语音程序".to_string())?;
+            Ok(Self {
+                reader: screen_reader(),
+                voice,
+                rate: Cell::new(rate),
+                volume: Cell::new(volume),
+                child: Mutex::new(None),
+            })
+        }
+
+        /// What the voice is called, for the settings page.
+        pub(super) fn name(&self) -> &'static str {
+            self.voice.name()
+        }
+
+        /// The screen reader that was running when this voice was opened.
+        pub(super) fn reader(&self) -> Option<&str> {
+            self.reader.as_deref()
+        }
+
+        /// Whether the voice can tell when it has finished.
+        pub(super) fn reports_speaking(&self) -> bool {
+            self.voice.reports_speaking()
+        }
+
+        /// A rate the voice picks up on the next line; a line in progress keeps
+        /// the speed it started with.
+        pub(super) fn set_rate(&self, rate: f32) -> Result<(), String> {
+            self.rate.set(rate);
+            Ok(())
+        }
+
+        /// The same, for volume.
+        pub(super) fn set_volume(&self, volume: f32) -> Result<(), String> {
+            self.volume.set(volume);
+            Ok(())
+        }
+
+        /// Starts reading `text`, cutting off whatever is being read now.
+        pub(super) fn speak(&self, text: &str, interrupt: bool) -> Result<(), String> {
+            if interrupt {
+                self.stop()?;
+            }
+            let args = self.voice.args(text, self.rate.get(), self.volume.get());
+            let child = Command::new(self.voice.program())
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|error| format!("无法启动语音程序（{error}）"))?;
+            if let Ok(mut slot) = self.child.lock() {
+                *slot = Some(child);
+            }
+            Ok(())
+        }
+
+        /// Stops the line in progress.
+        pub(super) fn stop(&self) -> Result<(), String> {
+            let Ok(mut slot) = self.child.lock() else {
+                return Ok(());
+            };
+            if let Some(mut child) = slot.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Ok(())
+        }
+
+        /// Whether the voice is still reading.
+        pub(super) fn is_speaking(&self) -> Result<bool, String> {
+            let Ok(mut slot) = self.child.lock() else {
+                return Ok(false);
+            };
+            let Some(child) = slot.as_mut() else {
+                return Ok(false);
+            };
+            Ok(child
+                .try_wait()
+                .map(|status| status.is_none())
+                .unwrap_or(false))
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+struct Engine {
+    backend: desktop::Backend,
     name: String,
     screen_reader: bool,
     reports_speaking: bool,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl Engine {
     fn open() -> Result<Self, String> {
-        let prism = prism()?;
-        let backend = prism
-            .create_best()
-            .map_err(|error| format!("没有可用的语音后端（{error:?}）"))?;
-        let features = backend.features();
-        if !has(features, prismer::Features::SPEAK) {
-            return Err("语音后端不支持朗读".to_string());
-        }
+        let backend = desktop::Backend::open(0.5, 1.)?;
         Ok(Self {
-            name: backend.name(),
-            screen_reader: has(features, prismer::Features::IS_SCREEN_READER),
-            reports_speaking: has(features, prismer::Features::IS_SPEAKING),
+            name: backend.name().to_string(),
+            screen_reader: backend.reader().is_some(),
+            reports_speaking: backend.reports_speaking(),
             backend,
         })
     }
 
-    /// Whether the backend is still reading. Backends that cannot answer fall
+    /// Whether the voice is still reading. A voice that cannot answer falls
     /// back to the estimated end of the utterance.
     fn speaking(&self, deadline: Option<Instant>) -> bool {
         if self.reports_speaking {
@@ -521,38 +1054,240 @@ impl Engine {
         deadline.is_some_and(|deadline| Instant::now() < deadline)
     }
 
-    /// prism watches the backends it opened and reports when they change, so
-    /// nothing goes stale behind its back.
+    /// A screen reader can be started or stopped while the game runs, so the
+    /// next line goes to whichever the machine has now.
     fn stale(&self) -> bool {
-        false
+        desktop::screen_reader().as_deref() != self.backend.reader()
     }
 }
 
-/// Whether a backend advertises every capability in `wanted`.
-#[cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))]
-fn has(features: prismer::Features, wanted: prismer::Features) -> bool {
-    (features & wanted) == wanted
-}
-
-/// The prism context, created once per process and kept forever: a second
-/// context would race the first over the same registries and buses.
+/// Android speaks through the game's own bridge: the platform text-to-speech
+/// engine, or a running screen reader, choosing between them the way CPyMO's
+/// Android backend does. Nothing is loaded at run time, and both paths work on
+/// every API level the game supports.
 ///
-/// It lives in a thread local rather than a static because prism's context is
-/// neither `Send` nor `Sync`; only the speech worker ever touches it, and it
-/// outlives the thread's stack because it is leaked on creation.
-#[cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))]
-fn prism() -> Result<&'static prismer::Prism, String> {
-    thread_local! {
-        static PRISM: Cell<Option<&'static prismer::Prism>> = const { Cell::new(None) };
+/// The bridge is a Java class in this package. The speech worker is not a Java
+/// thread, so it attaches to the VM before the first call.
+#[cfg(target_os = "android")]
+mod android {
+    use jni::objects::JValue;
+    use std::time::Instant;
+
+    /// `boolean` with the text and whether to cut the previous line short.
+    const SPEAK: &str = "(Ljava/lang/String;Z)Z";
+    /// `boolean` with no arguments.
+    const ASK: &str = "()Z";
+
+    pub(super) struct Engine {
+        pub(super) backend: Backend,
+        pub(super) name: String,
+        pub(super) screen_reader: bool,
+        reports_speaking: bool,
     }
-    if let Some(prism) = PRISM.get() {
-        return Ok(prism);
+
+    /// Which of the bridge's two paths a backend speaks through.
+    enum Voice {
+        ScreenReader,
+        Engine,
     }
-    let prism = prismer::Prism::new().map_err(|_| "语音引擎初始化失败".to_string())?;
-    let prism: &'static prismer::Prism = Box::leak(Box::new(prism));
-    PRISM.set(Some(prism));
-    Ok(prism)
+
+    pub(super) struct Backend {
+        voice: Voice,
+    }
+
+    impl Backend {
+        pub(super) fn speak(&self, text: &str, interrupt: bool) -> Result<(), ()> {
+            let method = match self.voice {
+                Voice::ScreenReader => "announce",
+                Voice::Engine => "speak",
+            };
+            match call(method, SPEAK, Some((text, interrupt))) {
+                Ok(true) => Ok(()),
+                _ => Err(()),
+            }
+        }
+
+        pub(super) fn stop(&self) -> Result<(), ()> {
+            let method = match self.voice {
+                Voice::ScreenReader => "interrupt",
+                Voice::Engine => "stop",
+            };
+            call_void(method)
+        }
+
+        /// A screen reader has no speed or volume of its own, and says so.
+        pub(super) fn set_rate(&self, rate: f32) -> Result<(), ()> {
+            match self.voice {
+                Voice::ScreenReader => Err(()),
+                Voice::Engine => call_float("setRate", rate),
+            }
+        }
+
+        pub(super) fn set_volume(&self, volume: f32) -> Result<(), ()> {
+            match self.voice {
+                Voice::ScreenReader => Err(()),
+                Voice::Engine => call_float("setVolume", volume),
+            }
+        }
+
+        fn is_speaking(&self) -> Option<bool> {
+            call_ask("isSpeaking").ok()
+        }
+    }
+
+    impl Engine {
+        pub(super) fn open() -> Result<Self, String> {
+            if !crate::android_bridge::attach_thread() {
+                return Err("语音服务初始化失败".to_string());
+            }
+            crate::android_bridge::install_speech()
+                .map_err(|_| "语音服务初始化失败".to_string())?;
+            // A running screen reader hears announcements; with none, the
+            // platform engine speaks. This is the choice CPyMO's Android
+            // backends make when they are asked for the best one.
+            if call_ask("isScreenReader").unwrap_or(false) {
+                return Ok(Self {
+                    name: call_name("screenReaderName").unwrap_or_else(|| "屏幕阅读器".to_string()),
+                    backend: Backend {
+                        voice: Voice::ScreenReader,
+                    },
+                    screen_reader: true,
+                    reports_speaking: false,
+                });
+            }
+            if !call_ask("prepare").unwrap_or(false) {
+                return Err("没有可用的系统语音引擎".to_string());
+            }
+            Ok(Self {
+                name: "系统语音".to_string(),
+                backend: Backend {
+                    voice: Voice::Engine,
+                },
+                screen_reader: false,
+                reports_speaking: true,
+            })
+        }
+
+        /// Whether the backend is still reading. The screen reader path cannot
+        /// answer, so it falls back to the estimated end of the utterance.
+        pub(super) fn speaking(&self, deadline: Option<Instant>) -> bool {
+            if self.reports_speaking {
+                if let Some(speaking) = self.backend.is_speaking() {
+                    return speaking;
+                }
+            }
+            deadline.is_some_and(|deadline| Instant::now() < deadline)
+        }
+
+        /// Whether the device offers something other than what was opened.
+        ///
+        /// Android has no callback for a screen reader being switched on, so
+        /// the question is asked when there is a line to read, which is when
+        /// the answer decides where the line goes.
+        pub(super) fn stale(&self) -> bool {
+            match call_ask("isScreenReader") {
+                Ok(screen_reader) => screen_reader != self.screen_reader,
+                Err(()) => false,
+            }
+        }
+    }
+
+    /// Calls a bridge method that answers yes or no, with text or without.
+    fn call(
+        name: &str,
+        signature: &str,
+        text: Option<(&str, bool)>,
+    ) -> Result<bool, ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        crate::android_bridge::with_env(move |env, _| {
+            let result = match text {
+                Some((text, interrupt)) => {
+                    let text = env.new_string(text)?;
+                    env.call_static_method(
+                        class,
+                        name,
+                        signature,
+                        &[JValue::Object(&text), JValue::Bool(u8::from(interrupt))],
+                    )?
+                }
+                None => env.call_static_method(class, name, signature, &[])?,
+            };
+            Ok(result.z()?)
+        })
+        .map_err(|_| ())
+    }
+
+    fn call_ask(name: &str) -> Result<bool, ()> {
+        call(name, ASK, None)
+    }
+
+    /// Calls a bridge method that takes one string and answers yes or no.
+    fn call_text(name: &str, text: &str) -> Result<bool, ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        let text = text.to_string();
+        crate::android_bridge::with_env(move |env, _| {
+            let text = env.new_string(&text)?;
+            let result = env.call_static_method(
+                class,
+                name,
+                "(Ljava/lang/String;)Z",
+                &[JValue::Object(&text)],
+            )?;
+            Ok(result.z()?)
+        })
+        .map_err(|_| ())
+    }
+
+    /// Puts text on the clipboard through the same bridge class.
+    pub(super) fn copy_clipboard(text: &str) -> bool {
+        call_text("copy", text).unwrap_or(false)
+    }
+
+    fn call_void(name: &str) -> Result<(), ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        crate::android_bridge::with_env(move |env, _| {
+            env.call_static_method(class, name, "()V", &[])?;
+            Ok(())
+        })
+        .map_err(|_| ())
+    }
+
+    fn call_float(name: &str, value: f32) -> Result<(), ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        crate::android_bridge::with_env(move |env, _| {
+            env.call_static_method(class, name, "(F)V", &[JValue::Float(value)])?;
+            Ok(())
+        })
+        .map_err(|_| ())
+    }
+
+    fn call_name(name: &str) -> Option<String> {
+        let class = crate::android_bridge::speech_class()?;
+        crate::android_bridge::with_env(move |env, _| {
+            let value = env
+                .call_static_method(class, name, "()Ljava/lang/String;", &[])?
+                .l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            let value = unsafe { jni::objects::JString::from_raw(value.into_raw()) };
+            Ok(Some(env.get_string(&value)?.into()))
+        })
+        .ok()
+        .flatten()
+    }
 }
+
+#[cfg(target_os = "android")]
+use android::Engine;
 
 /// The engine for platforms that have no speech runtime this crate can reach.
 ///
@@ -560,7 +1295,13 @@ fn prism() -> Result<&'static prismer::Prism, String> {
 /// that would have been used, and whether the backend is a screen reader — so
 /// that one worker serves every platform. Nothing here is ever constructed:
 /// `open` fails and the worker then reports that speech is unsupported.
-#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android",
+    target_os = "ios"
+)))]
 struct Engine {
     name: String,
     screen_reader: bool,
@@ -568,10 +1309,22 @@ struct Engine {
 }
 
 /// A backend that quietly accepts and discards every request.
-#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android",
+    target_os = "ios"
+)))]
 struct Quiet;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android",
+    target_os = "ios"
+)))]
 impl Quiet {
     fn stop(&self) {}
 
@@ -584,7 +1337,13 @@ impl Quiet {
     fn set_volume(&self, _volume: f32) {}
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android",
+    target_os = "ios"
+)))]
 impl Engine {
     fn open() -> Result<Self, String> {
         Err("此平台暂不支持语音播报".to_string())
