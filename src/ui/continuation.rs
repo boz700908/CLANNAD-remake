@@ -217,6 +217,14 @@ fn centered(
 }
 
 impl Ui {
+    /// 继续阅读页的第一项：当前浏览到的第一张卡片。
+    pub(super) fn continue_item(&self) -> Option<String> {
+        let entry = *self.review_entries().first()?;
+        Some(format!("{}，{}", entry.label, entry.detail))
+    }
+}
+
+impl Ui {
     /// Inspection entries must not replace the player's normal continue slot.
     pub fn autosave(&mut self) {
         self.record_read();
