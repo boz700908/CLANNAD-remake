@@ -74,7 +74,7 @@ if system=='linux':
     recipe = base / 'packaging/linux/build-audio-helper.sh'
     helper = base / 'target/linux-audio-helper'
     subprocess.run(['bash', str(recipe), str(helper)], check=True)
-    archive_name = (helper / 'source.name').read_text().strip()
+    archive_name = (helper / 'source.name').read_text(encoding="utf-8").strip()
     linux_files = [
         (helper / 'ffmpeg', 'tools/ffmpeg'),
         (helper / 'COPYING.LGPLv2.1', 'licenses/ffmpeg/COPYING.LGPLv2.1'),
