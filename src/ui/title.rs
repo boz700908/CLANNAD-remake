@@ -664,7 +664,7 @@ impl Ui {
                 };
                 self.title.has_focus = true;
                 self.narrator
-                    .announce(word_label(MENU_ITEMS[self.title.selection].0));
+                    .focus(word_label(MENU_ITEMS[self.title.selection].0));
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {
