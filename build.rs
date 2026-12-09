@@ -104,8 +104,41 @@ impl EmbeddedBytes {
     }
 }
 
+/// Compiles the Objective-C half of the macOS speech bridge and links it in.
+///
+/// AppKit has no Rust binding in this crate, and one small source file keeps a
+/// packaged build to a single executable. Every other target skips this.
+fn build_macos_speech(base: &Path) {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    let source = base.join("packaging/macos/speech.m");
+    println!("cargo:rerun-if-changed={}", source.display());
+    let object = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("speech.o");
+    let mut clang = Command::new("clang");
+    clang.args(["-c", "-fobjc-arc", "-fblocks", "-O2", "-Wall"]);
+    // AppKit lives in the SDK, which recent toolchains no longer keep where
+    // clang looks without being told.
+    if let Ok(output) = Command::new("xcrun").args(["--show-sdk-path"]).output() {
+        let sdk = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if output.status.success() && !sdk.is_empty() {
+            clang.arg("-isysroot").arg(sdk);
+        }
+    }
+    let status = clang
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .status()
+        .expect("clang to build the macOS speech bridge");
+    assert!(status.success(), "failed to build the macOS speech bridge");
+    println!("cargo:rustc-link-arg={}", object.display());
+    println!("cargo:rustc-link-lib=framework=AppKit");
+}
+
 fn main() {
     let base = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    build_macos_speech(&base);
     for input in ["assets/ui/timeline", "assets/story/timeline.json", "assets/story/opening.json",
                   "assets/direction/opening.json", "tools/build_timeline_layout.mjs"] {
         println!("cargo:rerun-if-changed={input}");
