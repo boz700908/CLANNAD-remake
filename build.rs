@@ -199,6 +199,37 @@ fn embed_windows_icon() {
         );
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    // The Tolk runtime rides inside the executable: stage it where the resource
+    // compiler can reach it and point app.rc at that folder.
+    const TOLK_FILES: [&str; 14] = [
+        "byctrl.conf",
+        "byctrl-x64.dll",
+        "dolapi32.dll",
+        "ibmeci.dll",
+        "nvdaControllerClient64.dll",
+        "PCTKUSR.dll",
+        "SAAPI64.dll",
+        "Tolk.dll",
+        "TolkGml.dll",
+        "TTSHelper.dll",
+        "TTSHelperIFly.dll",
+        "ZDCloudAPI.dll",
+        "ZDSRAPI.ini",
+        "ZDSRAPI_x64.dll",
+    ];
+    let tolk_source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("packaging/windows/tolk/x64/Release");
+    let tolk_dir = out.join("tolk");
+    fs::create_dir_all(&tolk_dir).expect("create Tolk runtime folder");
+    for name in TOLK_FILES {
+        let source = tolk_source.join(name);
+        println!("cargo:rerun-if-changed={}", source.display());
+        fs::copy(&source, tolk_dir.join(name))
+            .unwrap_or_else(|error| panic!("copy {}: {error}", source.display()));
+    }
+    // A resource path is a C string: double the separators and end with one.
+    let mut tolk_path = tolk_dir.to_string_lossy().replace('\\', "\\\\");
+    tolk_path.push_str("\\\\");
     let file = fs::File::create(out.join("app-icon.ico")).expect("create Windows icon");
     IcoEncoder::new(file)
         .encode_images(&frames)
@@ -210,7 +241,8 @@ fn embed_windows_icon() {
     let resource = fs::read_to_string(RESOURCE).expect("Windows resource template")
         .replace("@VERSION_NUMBERS@", &numbers)
         .replace("@VERSION@", &version)
-        .replace("@PUBLISHER@", &env::var("CARGO_PKG_AUTHORS").expect("package publisher"));
+        .replace("@PUBLISHER@", &env::var("CARGO_PKG_AUTHORS").expect("package publisher"))
+        .replace("@TOLK_DIR@", &tolk_path);
     let resource_path = out.join("app.rc");
     fs::write(&resource_path, resource).expect("write Windows version resource");
     embed_resource::compile_for(

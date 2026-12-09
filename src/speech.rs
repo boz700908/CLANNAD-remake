@@ -761,6 +761,242 @@ impl Engine {
 /// With a screen reader running the same programs read into its voice —
 /// `spd-say` hands the text to speech-dispatcher, which is what Orca listens to
 /// — so the game never has to know which of the two is speaking.
+/// Tolk, the Windows screen-reader bridge CPyMO speaks through as well: the
+/// reader that is running says the line with its own voice, and Tolk falls
+/// back to SAPI where no reader exists.
+///
+/// The runtime travels inside the executable as resources. The first call
+/// writes it to `%LOCALAPPDATA%\ClannadRemake\tolk` and loads it from there, so
+/// the download stays a single file; a `Tolk.dll` beside the executable is used
+/// instead when the runtime cannot be written.
+#[cfg(target_os = "windows")]
+mod tolk {
+    use std::ffi::c_void;
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+
+    /// The runtime files. `packaging/windows/app.rc` stores them as RCDATA
+    /// resources counting up from [`RESOURCE_ID`], in this order.
+    const FILES: [&str; 14] = [
+        "byctrl.conf",
+        "byctrl-x64.dll",
+        "dolapi32.dll",
+        "ibmeci.dll",
+        "nvdaControllerClient64.dll",
+        "PCTKUSR.dll",
+        "SAAPI64.dll",
+        "Tolk.dll",
+        "TolkGml.dll",
+        "TTSHelper.dll",
+        "TTSHelperIFly.dll",
+        "ZDCloudAPI.dll",
+        "ZDSRAPI.ini",
+        "ZDSRAPI_x64.dll",
+    ];
+
+    /// The id of the first file; `app.rc` counts up from here.
+    const RESOURCE_ID: usize = 1000;
+    /// `RT_RCDATA`, the resource type `app.rc` stores the files under.
+    const RCDATA: usize = 10;
+    const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn FindResourceW(module: *mut c_void, name: *const u16, kind: *const u16) -> *mut c_void;
+        fn LoadResource(module: *mut c_void, resource: *mut c_void) -> *mut c_void;
+        fn SizeofResource(module: *mut c_void, resource: *mut c_void) -> u32;
+        fn LockResource(resource: *mut c_void) -> *mut c_void;
+        fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+        fn FreeLibrary(module: *mut c_void) -> i32;
+    }
+
+    /// `Tolk_Output`: says one line, cutting the previous one short when asked.
+    type Output = unsafe extern "system" fn(*const u16, u8) -> u8;
+    /// `Tolk_Silence`.
+    type Silence = unsafe extern "system" fn() -> u8;
+    /// `Tolk_IsSpeaking`.
+    type Speaking = unsafe extern "system" fn() -> u8;
+    /// `Tolk_DetectScreenReader`.
+    type Reader = unsafe extern "system" fn() -> *const u16;
+    /// `Tolk_Load`.
+    type Load = unsafe extern "system" fn();
+    /// `Tolk_Unload`.
+    type Unload = unsafe extern "system" fn();
+
+    /// The loaded runtime and the entry points the game calls.
+    pub(super) struct Tolk {
+        module: *mut c_void,
+        output: Output,
+        silence: Silence,
+        speaking: Speaking,
+        reader: Reader,
+        unload: Unload,
+    }
+
+    // Every entry point is a plain function inside one DLL; Tolk keeps no state
+    // a second thread could race with.
+    unsafe impl Send for Tolk {}
+    unsafe impl Sync for Tolk {}
+
+    impl Tolk {
+        /// Fills the entry points from a loaded module and starts it up.
+        unsafe fn from_module(module: *mut c_void) -> Option<Self> {
+            let load: Load = unsafe { symbol(module, "Tolk_Load") }?;
+            let output = unsafe { symbol(module, "Tolk_Output") }?;
+            let silence = unsafe { symbol(module, "Tolk_Silence") }?;
+            let speaking = unsafe { symbol(module, "Tolk_IsSpeaking") }?;
+            let reader = unsafe { symbol(module, "Tolk_DetectScreenReader") }?;
+            let unload = unsafe { symbol(module, "Tolk_Unload") }?;
+            unsafe { load() };
+            Some(Self {
+                module,
+                output,
+                silence,
+                speaking,
+                reader,
+                unload,
+            })
+        }
+
+        /// Reads one line; `interrupt` cuts short whatever is being said.
+        /// Tolk speaks at the reader's own rate, so there is nothing to set.
+        pub(super) fn output(&self, text: &str, interrupt: bool) {
+            let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+            unsafe { (self.output)(wide.as_ptr(), u8::from(interrupt)) };
+        }
+
+        /// Stops the line in progress.
+        pub(super) fn silence(&self) {
+            unsafe { (self.silence)() };
+        }
+
+        /// Whether the reader is still speaking.
+        pub(super) fn is_speaking(&self) -> bool {
+            unsafe { (self.speaking)() != 0 }
+        }
+
+        /// The reader running now, by the name Tolk gives it.
+        pub(super) fn reader(&self) -> Option<String> {
+            let name = unsafe { (self.reader)() };
+            if name.is_null() {
+                return None;
+            }
+            let length = (0..)
+                .take_while(|&index| unsafe { *name.add(index) } != 0)
+                .count();
+            let name = unsafe { std::slice::from_raw_parts(name, length) };
+            Some(String::from_utf16_lossy(name))
+        }
+    }
+
+    impl Drop for Tolk {
+        fn drop(&mut self) {
+            unsafe {
+                (self.unload)();
+                FreeLibrary(self.module);
+            }
+        }
+    }
+
+    /// One exported function, by its C name.
+    unsafe fn symbol<T>(module: *mut c_void, name: &str) -> Option<T> {
+        let mut c_name = name.as_bytes().to_vec();
+        c_name.push(0);
+        let address = unsafe { GetProcAddress(module, c_name.as_ptr()) };
+        if address.is_null() {
+            return None;
+        }
+        Some(unsafe { std::mem::transmute_copy(&address) })
+    }
+
+    /// The runtime, loaded once for the life of the process.
+    static RUNTIME: OnceLock<Option<Tolk>> = OnceLock::new();
+
+    /// The runtime, or `None` when this copy of the game carries none and no
+    /// `Tolk.dll` can be found. Only the first call looks.
+    pub(super) fn open() -> Option<&'static Tolk> {
+        RUNTIME.get_or_init(load).as_ref()
+    }
+
+    fn load() -> Option<Tolk> {
+        let mut dirs = Vec::new();
+        if let Some(dir) = unpack() {
+            dirs.push(dir);
+        }
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(Path::to_path_buf));
+        if let Some(dir) = beside {
+            dirs.push(dir);
+        }
+        dirs.into_iter().find_map(|dir| load_from(&dir))
+    }
+
+    /// Loads `Tolk.dll` from `dir`, letting Windows find the rest of the
+    /// runtime beside it.
+    fn load_from(dir: &Path) -> Option<Tolk> {
+        let path = dir.join("Tolk.dll");
+        if !path.is_file() {
+            return None;
+        }
+        let wide: Vec<u16> = path
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let module = unsafe {
+            LoadLibraryExW(
+                wide.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_WITH_ALTERED_SEARCH_PATH,
+            )
+        };
+        if module.is_null() {
+            return None;
+        }
+        let runtime = unsafe { Tolk::from_module(module) };
+        if runtime.is_none() {
+            unsafe { FreeLibrary(module) };
+        }
+        runtime
+    }
+
+    /// Writes the embedded runtime to `%LOCALAPPDATA%` and returns the folder.
+    /// A file already holding the right bytes is left alone, so an earlier run
+    /// keeps its copy.
+    fn unpack() -> Option<PathBuf> {
+        let local = std::env::var_os("LOCALAPPDATA")?;
+        let dir = PathBuf::from(local).join("ClannadRemake").join("tolk");
+        std::fs::create_dir_all(&dir).ok()?;
+        let module = unsafe { GetModuleHandleW(std::ptr::null()) };
+        for (index, name) in FILES.iter().enumerate() {
+            let id = (RESOURCE_ID + index) as *const u16;
+            let resource = unsafe { FindResourceW(module, id, RCDATA as *const u16) };
+            if resource.is_null() {
+                return None;
+            }
+            let size = unsafe { SizeofResource(module, resource) } as usize;
+            let handle = unsafe { LoadResource(module, resource) };
+            if handle.is_null() || size == 0 {
+                return None;
+            }
+            let data = unsafe { LockResource(handle) } as *const u8;
+            if data.is_null() {
+                return None;
+            }
+            let bytes = unsafe { std::slice::from_raw_parts(data, size) };
+            let path = dir.join(name);
+            if std::fs::read(&path).is_ok_and(|old| old == bytes) {
+                continue;
+            }
+            std::fs::write(&path, bytes).ok()?;
+        }
+        Some(dir)
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop {
     use std::cell::Cell;
@@ -898,6 +1134,10 @@ mod desktop {
     /// The name of a screen reader that is running, if one is. Read afresh so a
     /// reader started or stopped mid-game is noticed.
     pub(super) fn screen_reader() -> Option<String> {
+        #[cfg(target_os = "windows")]
+        if let Some(tolk) = super::tolk::open() {
+            return tolk.reader();
+        }
         if cfg!(target_os = "windows") {
             let script = "Get-Process nvda,jaws,Narrator -ErrorAction SilentlyContinue | \
                           Select-Object -First 1 -ExpandProperty Name";
@@ -933,33 +1173,58 @@ mod desktop {
         rate: Cell<f32>,
         volume: Cell<f32>,
         child: Mutex<Option<Child>>,
+        /// Tolk, when its runtime loaded: the screen reader says the line.
+        #[cfg(target_os = "windows")]
+        tolk: Option<&'static super::tolk::Tolk>,
     }
 
     impl Backend {
         /// Opens the best voice this machine has.
         pub(super) fn open(rate: f32, volume: f32) -> Result<Self, String> {
-            let voice = Voice::find().ok_or_else(|| "没有找到系统语音程序".to_string())?;
+            #[cfg(target_os = "windows")]
+            let tolk = super::tolk::open();
+            let voice = match Voice::find() {
+                Some(voice) => voice,
+                #[cfg(target_os = "windows")]
+                None if tolk.is_some() => Voice::PowerShell,
+                None => return Err("没有找到系统语音程序".to_string()),
+            };
             Ok(Self {
                 reader: screen_reader(),
                 voice,
                 rate: Cell::new(rate),
                 volume: Cell::new(volume),
                 child: Mutex::new(None),
+                #[cfg(target_os = "windows")]
+                tolk,
             })
         }
 
         /// What the voice is called, for the settings page.
         pub(super) fn name(&self) -> &'static str {
+            #[cfg(target_os = "windows")]
+            if self.tolk.is_some() {
+                return "Tolk";
+            }
             self.voice.name()
         }
 
-        /// The screen reader that was running when this voice was opened.
-        pub(super) fn reader(&self) -> Option<&str> {
-            self.reader.as_deref()
+        /// The screen reader running now: Tolk asks again every time, so a
+        /// reader started or stopped mid-game is noticed.
+        pub(super) fn reader(&self) -> Option<String> {
+            #[cfg(target_os = "windows")]
+            if let Some(tolk) = self.tolk {
+                return tolk.reader();
+            }
+            self.reader.clone()
         }
 
         /// Whether the voice can tell when it has finished.
         pub(super) fn reports_speaking(&self) -> bool {
+            #[cfg(target_os = "windows")]
+            if self.tolk.is_some() {
+                return true;
+            }
             self.voice.reports_speaking()
         }
 
@@ -978,6 +1243,11 @@ mod desktop {
 
         /// Starts reading `text`, cutting off whatever is being read now.
         pub(super) fn speak(&self, text: &str, interrupt: bool) -> Result<(), String> {
+            #[cfg(target_os = "windows")]
+            if let Some(tolk) = self.tolk {
+                tolk.output(text, interrupt);
+                return Ok(());
+            }
             if interrupt {
                 self.stop()?;
             }
@@ -997,6 +1267,11 @@ mod desktop {
 
         /// Stops the line in progress.
         pub(super) fn stop(&self) -> Result<(), String> {
+            #[cfg(target_os = "windows")]
+            if let Some(tolk) = self.tolk {
+                tolk.silence();
+                return Ok(());
+            }
             let Ok(mut slot) = self.child.lock() else {
                 return Ok(());
             };
@@ -1009,6 +1284,10 @@ mod desktop {
 
         /// Whether the voice is still reading.
         pub(super) fn is_speaking(&self) -> Result<bool, String> {
+            #[cfg(target_os = "windows")]
+            if let Some(tolk) = self.tolk {
+                return Ok(tolk.is_speaking());
+            }
             let Ok(mut slot) = self.child.lock() else {
                 return Ok(false);
             };
@@ -1057,7 +1336,7 @@ impl Engine {
     /// A screen reader can be started or stopped while the game runs, so the
     /// next line goes to whichever the machine has now.
     fn stale(&self) -> bool {
-        desktop::screen_reader().as_deref() != self.backend.reader()
+        desktop::screen_reader() != self.backend.reader()
     }
 }
 

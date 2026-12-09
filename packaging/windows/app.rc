@@ -28,3 +28,21 @@ BEGIN
         VALUE "Translation", 0x0409, 1200
     END
 END
+
+// The Tolk runtime: speech.dll chooses the screen reader, the rest are the
+// readers it can drive. Stored as resources and unpacked on first launch;
+// build.rs fills @TOLK_DIR@ in with the staged folder.
+1000 RCDATA "@TOLK_DIR@byctrl.conf"
+1001 RCDATA "@TOLK_DIR@byctrl-x64.dll"
+1002 RCDATA "@TOLK_DIR@dolapi32.dll"
+1003 RCDATA "@TOLK_DIR@ibmeci.dll"
+1004 RCDATA "@TOLK_DIR@nvdaControllerClient64.dll"
+1005 RCDATA "@TOLK_DIR@PCTKUSR.dll"
+1006 RCDATA "@TOLK_DIR@SAAPI64.dll"
+1007 RCDATA "@TOLK_DIR@Tolk.dll"
+1008 RCDATA "@TOLK_DIR@TolkGml.dll"
+1009 RCDATA "@TOLK_DIR@TTSHelper.dll"
+1010 RCDATA "@TOLK_DIR@TTSHelperIFly.dll"
+1011 RCDATA "@TOLK_DIR@ZDCloudAPI.dll"
+1012 RCDATA "@TOLK_DIR@ZDSRAPI.ini"
+1013 RCDATA "@TOLK_DIR@ZDSRAPI_x64.dll"
