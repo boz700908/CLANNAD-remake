@@ -117,8 +117,17 @@ fn build_macos_speech(base: &Path) {
     let source = base.join("packaging/macos/speech.m");
     println!("cargo:rerun-if-changed={}", source.display());
     let object = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("speech.o");
-    let status = Command::new("clang")
-        .args(["-c", "-fobjc-arc", "-fblocks", "-O2", "-Wall"])
+    let mut clang = Command::new("clang");
+    clang.args(["-c", "-fobjc-arc", "-fblocks", "-O2", "-Wall"]);
+    // AppKit lives in the SDK, which recent toolchains no longer keep where
+    // clang looks without being told.
+    if let Ok(output) = Command::new("xcrun").args(["--show-sdk-path"]).output() {
+        let sdk = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if output.status.success() && !sdk.is_empty() {
+            clang.arg("-isysroot").arg(sdk);
+        }
+    }
+    let status = clang
         .arg("-o")
         .arg(&object)
         .arg(&source)

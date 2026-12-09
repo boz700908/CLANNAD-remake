@@ -626,13 +626,16 @@ fn apply_settings(shared: &'static Shared, engine: &mut Engine) {
     shared.lock().applied = Some(wanted);
 }
 
-/// iOS speech: the system synthesiser, through the bridge in `main.m`.
+/// iOS speech: VoiceOver when it is on, the system synthesiser when it is off.
 ///
-/// AVFoundation is Objective-C, and this crate deliberately has no Objective-C
-/// toolchain of its own, so the app's own entry point (which every iOS build
-/// already links) exposes four C functions over `AVSpeechSynthesizer`. Asking
-/// VoiceOver's state comes through the same bridge, which is what lets the game
-/// announce into a reader that is actually running.
+/// AVFoundation and UIKit are Objective-C, and this crate deliberately has no
+/// Objective-C toolchain of its own, so `packaging/ios/speech.m` (which the iOS
+/// build already compiles) exposes four C functions. With VoiceOver running
+/// they post an accessibility announcement, so the line is read with the voice
+/// and speed chosen in the system; with it off they drive
+/// `AVSpeechSynthesizer`. Asking VoiceOver's state comes through the same
+/// bridge, which is what lets the game announce into a reader that is actually
+/// running.
 #[cfg(target_os = "ios")]
 mod ios {
     use std::cell::Cell;
@@ -822,6 +825,8 @@ mod desktop {
                     percent(rate).to_string(),
                     "-i".to_string(),
                     percent(volume).to_string(),
+                    // `--` so a line that begins with `-` is read, not parsed.
+                    "--".to_string(),
                     text.to_string(),
                 ],
                 Self::EspeakNg | Self::Espeak => vec![
