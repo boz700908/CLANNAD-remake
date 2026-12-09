@@ -1,13 +1,16 @@
 //! Screen reader and speech synthesis output.
 //!
 //! Every platform speaks through what it already has, the way CPyMO does, and
-//! nothing is linked in or loaded at run time. On the desktop that is a program
-//! the machine already ships: speech-dispatcher (which is also how Orca speaks)
-//! or eSpeak on Linux, `say` on macOS, `System.Speech` on Windows. Android talks
-//! to the platform's own text-to-speech engine and screen reader, iOS to
-//! `AVSpeechSynthesizer`, and the Switch to its own reader. The game never talks
-//! to a backend directly, so a missing or broken one costs the announcements and
-//! nothing else.
+//! nothing third-party is linked in or loaded at run time. On Linux that is a
+//! program the machine already ships: speech-dispatcher (which is also how Orca
+//! speaks) or eSpeak. On Windows it is Tolk, loaded at run time, which hands the
+//! line to whichever reader is running and falls back to `System.Speech`. On
+//! Apple platforms it is the system itself: macOS drives `NSSpeechSynthesizer`
+//! in the process, iOS posts to VoiceOver when it is on and falls back to
+//! `AVSpeechSynthesizer` when it is off. Android talks to the platform's own
+//! text-to-speech engine and screen reader, the Switch to its own reader. The
+//! game never talks to a backend directly, so a missing or broken one costs the
+//! announcements and nothing else.
 //!
 //! # Why a worker thread
 //!
@@ -626,13 +629,16 @@ fn apply_settings(shared: &'static Shared, engine: &mut Engine) {
     shared.lock().applied = Some(wanted);
 }
 
-/// iOS speech: the system synthesiser, through the bridge in `main.m`.
+/// iOS speech: VoiceOver when it is on, the system synthesiser when it is off.
 ///
-/// AVFoundation is Objective-C, and this crate deliberately has no Objective-C
-/// toolchain of its own, so the app's own entry point (which every iOS build
-/// already links) exposes four C functions over `AVSpeechSynthesizer`. Asking
-/// VoiceOver's state comes through the same bridge, which is what lets the game
-/// announce into a reader that is actually running.
+/// AVFoundation and UIKit are Objective-C, and this crate deliberately has no
+/// Objective-C toolchain of its own, so `packaging/ios/speech.m` (which the iOS
+/// build already compiles) exposes four C functions. With VoiceOver running
+/// they post an accessibility announcement, so the line is read with the voice
+/// and speed chosen in the system; with it off they drive
+/// `AVSpeechSynthesizer`. Asking VoiceOver's state comes through the same
+/// bridge, which is what lets the game announce into a reader that is actually
+/// running.
 #[cfg(target_os = "ios")]
 mod ios {
     use std::cell::Cell;
@@ -751,19 +757,11 @@ impl Engine {
     }
 }
 
-/// Desktop speech: one program per utterance, run from the worker thread.
+/// Speaking through Tolk, the Windows screen-reader bridge CPyMO uses too.
 ///
-/// Nothing is linked in and nothing is loaded at run time, which keeps a
-/// packaged build to the one executable: the voice is whichever program the
-/// machine already has, and a machine with none reports speech as unavailable
-/// instead of failing to start.
-///
-/// With a screen reader running the same programs read into its voice —
-/// `spd-say` hands the text to speech-dispatcher, which is what Orca listens to
-/// — so the game never has to know which of the two is speaking.
-/// Tolk, the Windows screen-reader bridge CPyMO speaks through as well: the
-/// reader that is running says the line with its own voice, and Tolk falls
-/// back to SAPI where no reader exists.
+/// Tolk is loaded at run time rather than linked, so one executable reaches
+/// whichever reader is running: NVDA, JAWS, Window-Eyes, ZDSR, or SAPI where
+/// there is no reader at all.
 ///
 /// The runtime travels inside the executable as resources. The first call
 /// writes it to `%LOCALAPPDATA%\ClannadRemake\tolk` and loads it from there, so
@@ -997,7 +995,17 @@ mod tolk {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+/// Linux and Windows speech: one program per utterance, run from the worker
+/// thread.
+///
+/// Nothing is linked in; the voice is whichever program the machine already
+/// has, and a machine with none reports speech as unavailable instead of
+/// failing to start. On Windows the voice is used only when Tolk cannot load.
+///
+/// With a screen reader running the same programs read into its voice —
+/// `spd-say` hands the text to speech-dispatcher, which is what Orca listens to
+/// — so the game never has to know which of the two is speaking.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod desktop {
     use std::cell::Cell;
     use std::process::{Child, Command, Stdio};
@@ -1012,9 +1020,7 @@ mod desktop {
         EspeakNg,
         /// The older name of the same synthesiser.
         Espeak,
-        /// macOS' own voice.
-        Say,
-        /// Windows' `System.Speech`, the voice NVDA and Narrator speak through.
+        /// Windows' `System.Speech`, when Tolk cannot load.
         PowerShell,
     }
 
@@ -1023,8 +1029,6 @@ mod desktop {
         fn find() -> Option<Self> {
             let candidates: &[Self] = if cfg!(target_os = "linux") {
                 &[Self::SpdSay, Self::EspeakNg, Self::Espeak]
-            } else if cfg!(target_os = "macos") {
-                &[Self::Say]
             } else {
                 &[Self::PowerShell]
             };
@@ -1036,7 +1040,6 @@ mod desktop {
                 Self::SpdSay => "spd-say",
                 Self::EspeakNg => "espeak-ng",
                 Self::Espeak => "espeak",
-                Self::Say => "say",
                 Self::PowerShell => "powershell",
             }
         }
@@ -1061,6 +1064,8 @@ mod desktop {
                     percent(rate).to_string(),
                     "-i".to_string(),
                     percent(volume).to_string(),
+                    // `--` so a line that begins with `-` is read, not parsed.
+                    "--".to_string(),
                     text.to_string(),
                 ],
                 Self::EspeakNg | Self::Espeak => vec![
@@ -1068,11 +1073,6 @@ mod desktop {
                     words_per_minute(rate).to_string(),
                     "-a".to_string(),
                     level(volume).to_string(),
-                    text.to_string(),
-                ],
-                Self::Say => vec![
-                    "-r".to_string(),
-                    words_per_minute(rate).to_string(),
                     text.to_string(),
                 ],
                 Self::PowerShell => vec![
@@ -1090,16 +1090,15 @@ mod desktop {
                 Self::SpdSay => "speech-dispatcher",
                 Self::EspeakNg => "eSpeak NG",
                 Self::Espeak => "eSpeak",
-                Self::Say => "macOS 语音",
                 Self::PowerShell => "Windows 语音",
             }
         }
 
         /// Whether the voice can tell when it has finished. `spd-say` and the
-        /// eSpeak clients hand the line over and exit, so only `say` and
-        /// PowerShell keep a process alive for as long as they are reading.
+        /// eSpeak clients hand the line over and exit, so only PowerShell keeps
+        /// a process alive for as long as it is reading.
         fn reports_speaking(self) -> bool {
-            matches!(self, Self::Say | Self::PowerShell)
+            matches!(self, Self::PowerShell)
         }
     }
 
@@ -1169,7 +1168,6 @@ mod desktop {
     /// Speaks one line at a time, and can cut the line in progress short.
     pub(super) struct Backend {
         voice: Voice,
-        reader: Option<String>,
         rate: Cell<f32>,
         volume: Cell<f32>,
         child: Mutex<Option<Child>>,
@@ -1190,7 +1188,6 @@ mod desktop {
                 None => return Err("没有找到系统语音程序".to_string()),
             };
             Ok(Self {
-                reader: screen_reader(),
                 voice,
                 rate: Cell::new(rate),
                 volume: Cell::new(volume),
@@ -1207,16 +1204,6 @@ mod desktop {
                 return "Tolk";
             }
             self.voice.name()
-        }
-
-        /// The screen reader running now: Tolk asks again every time, so a
-        /// reader started or stopped mid-game is noticed.
-        pub(super) fn reader(&self) -> Option<String> {
-            #[cfg(target_os = "windows")]
-            if let Some(tolk) = self.tolk {
-                return tolk.reader();
-            }
-            self.reader.clone()
         }
 
         /// Whether the voice can tell when it has finished.
@@ -1302,23 +1289,154 @@ mod desktop {
     }
 }
 
+/// macOS speaks through its own synthesiser, inside the process.
+///
+/// AppKit is Objective-C and this crate carries no Objective-C toolchain of its
+/// own, so `packaging/macos/speech.m` — compiled by `build.rs` — exposes one
+/// `NSSpeechSynthesizer` over three C functions. Announcements and stops share
+/// that one instance on the main queue, which is what lets a new line cut the
+/// old one short instead of talking over it.
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::cell::Cell;
+    use std::ffi::{CString, c_char};
+    use std::process::{Command, Stdio};
+
+    unsafe extern "C" {
+        /// Reads `text`, cutting off the line in progress.
+        fn clannad_macos_speech_speak(text: *const c_char, words_per_minute: f32, volume: f32);
+        /// Stops the line in progress.
+        fn clannad_macos_speech_stop();
+        /// Non-zero while the synthesiser is still reading.
+        fn clannad_macos_speech_speaking() -> i32;
+    }
+
+    /// The name of the screen reader that is running, if one is. Read afresh so
+    /// VoiceOver switched on mid-game is noticed.
+    pub(super) fn screen_reader() -> Option<String> {
+        let found = Command::new("pgrep")
+            .args(["-x", "VoiceOver"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        found.then(|| "VoiceOver".to_string())
+    }
+
+    /// Our rate, where 0.5 is neutral, as the synthesiser's words per minute.
+    fn words_per_minute(rate: f32) -> f32 {
+        (350. * rate.clamp(0.1, 1.)).clamp(80., 700.)
+    }
+
+    /// Speaks one line at a time through the system synthesiser.
+    pub(super) struct Backend {
+        rate: Cell<f32>,
+        volume: Cell<f32>,
+    }
+
+    impl Backend {
+        pub(super) fn open(rate: f32, volume: f32) -> Result<Self, String> {
+            Ok(Self {
+                rate: Cell::new(rate),
+                volume: Cell::new(volume),
+            })
+        }
+
+        /// What the settings page calls this voice.
+        pub(super) fn name(&self) -> &'static str {
+            "macOS 语音"
+        }
+
+        /// Whether the voice can tell when it has finished.
+        pub(super) fn reports_speaking(&self) -> bool {
+            true
+        }
+
+        /// A rate the synthesiser picks up on the next line; a line in progress
+        /// keeps the speed it started with.
+        pub(super) fn set_rate(&self, rate: f32) -> Result<(), String> {
+            self.rate.set(rate);
+            Ok(())
+        }
+
+        /// The same, for volume.
+        pub(super) fn set_volume(&self, volume: f32) -> Result<(), String> {
+            self.volume.set(volume);
+            Ok(())
+        }
+
+        /// Starts reading `text`, cutting off whatever is being read now.
+        pub(super) fn speak(&self, text: &str, interrupt: bool) -> Result<(), String> {
+            if interrupt {
+                self.stop()?;
+            }
+            let text = CString::new(text).map_err(|error| error.to_string())?;
+            // SAFETY: the pointer is a NUL-terminated string that outlives the
+            // call, and the bridge copies it before it returns.
+            unsafe {
+                clannad_macos_speech_speak(
+                    text.as_ptr(),
+                    words_per_minute(self.rate.get()),
+                    self.volume.get(),
+                );
+            }
+            Ok(())
+        }
+
+        /// Stops the line in progress.
+        pub(super) fn stop(&self) -> Result<(), String> {
+            // SAFETY: the bridge only touches the process's own synthesiser.
+            unsafe { clannad_macos_speech_stop() };
+            Ok(())
+        }
+
+        /// Whether the voice is still reading.
+        pub(super) fn is_speaking(&self) -> Result<bool, String> {
+            // SAFETY: the same, read on the main queue.
+            Ok(unsafe { clannad_macos_speech_speaking() } != 0)
+        }
+    }
+}
+
+/// What the desktop platforms speak through: a program on Linux and Windows,
+/// the process's own synthesiser on macOS.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+type Platform = desktop::Backend;
+#[cfg(target_os = "macos")]
+type Platform = macos::Backend;
+
+/// The name of a screen reader that is running, if one is. Asked afresh every
+/// time, so a reader started or stopped mid-game is noticed.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn running_screen_reader() -> Option<String> {
+    desktop::screen_reader()
+}
+#[cfg(target_os = "macos")]
+fn running_screen_reader() -> Option<String> {
+    macos::screen_reader()
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 struct Engine {
-    backend: desktop::Backend,
+    backend: Platform,
     name: String,
     screen_reader: bool,
+    reader: Option<String>,
     reports_speaking: bool,
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl Engine {
     fn open() -> Result<Self, String> {
-        let backend = desktop::Backend::open(0.5, 1.)?;
+        let backend = Platform::open(0.5, 1.)?;
+        let reader = running_screen_reader();
         Ok(Self {
             name: backend.name().to_string(),
-            screen_reader: backend.reader().is_some(),
+            screen_reader: reader.is_some(),
             reports_speaking: backend.reports_speaking(),
             backend,
+            reader,
         })
     }
 
@@ -1336,7 +1454,7 @@ impl Engine {
     /// A screen reader can be started or stopped while the game runs, so the
     /// next line goes to whichever the machine has now.
     fn stale(&self) -> bool {
-        desktop::screen_reader() != self.backend.reader()
+        running_screen_reader() != self.reader
     }
 }
 
