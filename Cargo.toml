@@ -33,18 +33,6 @@ rodio = { version = "0.23", default-features = false, features = ["vorbis", "wav
 # GLES through switch-mesa's EGL only (no Vulkan/NVK).
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "gles", "wgsl"] }
 
-# Screen reader and speech output. prismer is prism's official Rust binding;
-# prism itself is linked by prism-sys from a prebuilt library the build
-# workflow downloads, so a Linux, Windows, or macOS machine needs no toolchain
-# beyond cargo. Platforms prism has no Rust-side glue for get no announcements
-# at all rather than a broken link.
-#
-# Windows is narrowed to the MSVC toolchain because prism's release ships an
-# MSVC import library only; the mingw cross build of windows-x64 keeps working
-# without speech instead of failing to link.
-[target.'cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))'.dependencies]
-prismer = "0.1.7"
-
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.13"
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }

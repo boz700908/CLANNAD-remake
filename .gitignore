@@ -36,7 +36,6 @@
 !/tools/export_timeline.py
 !/tools/chapter_dates.py
 !/tools/package.py
-!/tools/fetch_prism.py
 !/tools/verify_audio_policy.py
 !/tools/release_metadata.py
 !/tools/sign_windows_release.py
