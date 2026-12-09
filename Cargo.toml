@@ -21,18 +21,6 @@ unicode-segmentation = "1"
 wgpu = "30"
 winit = "0.30.13"
 
-# Screen reader and speech output. prismer is prism's official Rust binding;
-# prism itself is linked by prism-sys from a prebuilt library the build
-# workflow downloads, so a Linux, Windows, or macOS machine needs no toolchain
-# beyond cargo. Platforms prism has no Rust-side glue for get no announcements
-# at all rather than a broken link.
-#
-# Windows is narrowed to the MSVC toolchain because prism's release ships an
-# MSVC import library only; the mingw cross build of windows-x64 keeps working
-# without speech instead of failing to link.
-[target.'cfg(any(target_os = "linux", target_os = "macos", all(target_os = "windows", target_env = "msvc")))'.dependencies]
-prismer = "0.1.7"
-
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rodio = "0.23"
 

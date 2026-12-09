@@ -165,9 +165,11 @@ def bundle(app, library, native, simulator, version, build, audio):
     host = [flag for name in HOST_FRAMEWORKS for flag in ("-framework", name)]
     run("xcrun", "--sdk", sdk, "clang", *flags,
         str(PACKAGING / "main.m"), str(PACKAGING / "setup.m"), str(PACKAGING / "opening.c"),
+        str(PACKAGING / "speech.m"),
         "-I" + str(av / "include"), str(library),
         *[str(av / "lib" / f"lib{name}.a") for name in ("avformat", "avcodec", "avutil")],
-        "-o", str(app / EXECUTABLE), *link_flags(native), *host, "-Wl,-dead_strip")
+        "-o", str(app / EXECUTABLE), *link_flags(native), *host,
+        "-framework", "AVFoundation", "-Wl,-dead_strip")
     license_dir = app / "Licenses" / "FFmpeg"
     license_dir.mkdir(parents=True)
     shutil.copy2(audio / "ffmpeg-8.1.4.tar.xz", license_dir)
