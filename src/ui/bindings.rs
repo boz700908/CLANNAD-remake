@@ -178,27 +178,27 @@ impl Ui {
             Shortcut::Fullscreen => Action::Fullscreen,
         })
     }
-    /// 无障碍快捷键：F1 说明，Shift+C / Shift+D 复制当前台词。
+    /// 无障碍快捷键：F1 说明，Shift+C 复制，Shift+D 追加复制，Shift+R 重读。
     /// 正在改写按键绑定时不拦截，避免抢占输入。
     fn a11y_key(&mut self, key: &Key) -> bool {
         if self.inputs.edit.is_some() {
             return false;
         }
-        match key {
-            Key::Named(NamedKey::F1) => {
-                self.a11y_help();
-                true
-            }
+        let intent = match key {
+            Key::Named(NamedKey::F1) => super::Intent::Help,
             Key::Character(c) if self.shift_held() && c.eq_ignore_ascii_case("c") => {
-                self.copy_line(false);
-                true
+                super::Intent::Copy
             }
             Key::Character(c) if self.shift_held() && c.eq_ignore_ascii_case("d") => {
-                self.copy_line(true);
-                true
+                super::Intent::AppendCopy
             }
-            _ => false,
-        }
+            Key::Character(c) if self.shift_held() && c.eq_ignore_ascii_case("r") => {
+                super::Intent::Repeat
+            }
+            _ => return false,
+        };
+        self.intent(intent);
+        true
     }
     /// 朗读按键说明并显示提示条。F1 与触屏的双指长按共用这一条路径。
     pub(crate) fn a11y_help(&mut self) {
@@ -225,6 +225,7 @@ impl Ui {
         parts.push("F1：朗读按键说明".into());
         parts.push("Shift+C：复制当前台词".into());
         parts.push("Shift+D：追加复制当前台词".into());
+        parts.push("Shift+R：重读刚才的朗读".into());
         parts.join("；")
     }
     pub fn key_pressed(&mut self, key: &Key) -> Signal {
