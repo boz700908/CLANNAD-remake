@@ -292,6 +292,11 @@ impl Ui {
         }
     }
 
+    /// 字体设置页的第一项：字幕模式的当前取值。
+    pub(super) fn fonts_item(&self) -> String {
+        format!("字幕模式，{}", self.settings.text_mode.label())
+    }
+
     pub(super) fn draw_font_settings(&mut self, frame: &mut Frame) {
         let animated = !self.settings.no_window_animation;
         let open = self.font_dropdown.is_some();
