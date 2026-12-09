@@ -538,6 +538,12 @@ fn canonical_entry(source: &Director, node: &catalog::Node) -> Option<(Director,
 }
 
 impl Ui {
+    /// 时间线页的第一项：焦点所在剧情节点的标题，没有焦点时报当前节点。
+    pub(super) fn timeline_item(&self) -> Option<String> {
+        let index = self.timeline.selected.unwrap_or(self.timeline.current);
+        MAP.nodes.get(index).map(|node| node.title.clone())
+    }
+
     pub fn timeline_header_hit(&self, point: (f32, f32)) -> bool {
         self.view == View::Timeline
             && self

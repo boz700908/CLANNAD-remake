@@ -217,6 +217,12 @@ fn centered(
 }
 
 impl Ui {
+    /// 继续阅读页的第一项：当前浏览到的第一张卡片。
+    pub(super) fn continue_item(&self) -> Option<String> {
+        let entry = *self.review_entries().first()?;
+        Some(format!("{}，{}", entry.label, entry.detail))
+    }
+
     /// Do not replace progress when leaving the title screen.
     pub fn autosave_on_exit(&mut self) {
         if self.view != View::Title {
