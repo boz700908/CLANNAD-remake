@@ -430,3 +430,17 @@ mod tests {
         fs::remove_dir_all(path).unwrap();
     }
 }
+
+impl Ui {
+    /// CG 鉴赏页当前这一组的标题与张数。
+    pub(super) fn gallery_item(&self) -> Option<String> {
+        let state = &self.cg_gallery;
+        let group = ALBUM.groups.get(state.group)?;
+        Some(format!(
+            "{}，第{}张，共{}张",
+            group.title,
+            state.frame + 1,
+            group.frames.len().max(1)
+        ))
+    }
+}
