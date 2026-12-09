@@ -391,6 +391,12 @@ impl Ui {
                 self.narrator.repeat();
                 Signal::None
             }
+            // Two taps with two fingers turn fast-forward on or off, so a
+            // player who cannot hold a key down can still read ahead.
+            Intent::Skip => {
+                self.set_skip_held(!self.skip_held);
+                Signal::None
+            }
             other => match other.key() {
                 Some(key) => self.key_pressed(&key),
                 None => Signal::None,

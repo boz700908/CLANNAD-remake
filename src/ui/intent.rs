@@ -16,6 +16,8 @@ pub(crate) enum Intent {
     Right,
     Ok,
     Cancel,
+    /// Fast-forward: on or off, whichever comes next.
+    Skip,
     /// Copy the line being read.
     Copy,
     /// Add the line being read to what is already copied.
@@ -39,7 +41,8 @@ impl Intent {
             Key::Named(NamedKey::ArrowLeft) => Self::Left,
             Key::Named(NamedKey::ArrowRight) => Self::Right,
             Key::Named(NamedKey::Enter) => Self::Ok,
-            Key::Named(NamedKey::Escape) => Self::Cancel,
+            // CPyMO answers to every key an Android device sends for "back".
+            Key::Named(NamedKey::Escape | NamedKey::Cancel | NamedKey::ContextMenu) => Self::Cancel,
             _ => return None,
         })
     }
@@ -56,7 +59,7 @@ impl Intent {
             Self::Right => NamedKey::ArrowRight,
             Self::Ok => NamedKey::Enter,
             Self::Cancel => NamedKey::Escape,
-            Self::Copy | Self::AppendCopy | Self::Help | Self::Repeat => {
+            Self::Skip | Self::Copy | Self::AppendCopy | Self::Help | Self::Repeat => {
                 return None;
             }
         }))
