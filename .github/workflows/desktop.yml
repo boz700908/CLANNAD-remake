@@ -128,7 +128,7 @@ jobs:
       - name: Build the portable opening-audio helper
         shell: msys2 {0}
         run: bash packaging/windows/build-audio-helper.sh
-      - run: python tools/package.py --target x86_64-pc-windows-msvc
+      - run: python tools/package.py --profile debug --target x86_64-pc-windows-msvc
       - name: Verify the unpacked game in a Unicode directory
         shell: python
         run: |
