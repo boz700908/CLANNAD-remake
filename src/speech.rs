@@ -376,6 +376,14 @@ fn run(shared: &'static Shared) {
                 inner.started = None;
             }
             Step::Speak(text) => {
+                if engine.as_ref().is_some_and(Engine::stale) {
+                    // The screen reader can be switched on or off while the game
+                    // runs. The next line goes to whichever is there now, and the
+                    // status line follows it.
+                    if let Some(old) = engine.take() {
+                        let _ = old.backend.stop();
+                    }
+                }
                 if engine.is_none() {
                     match Engine::open() {
                         Ok(opened) => {
@@ -512,6 +520,12 @@ impl Engine {
         }
         deadline.is_some_and(|deadline| Instant::now() < deadline)
     }
+
+    /// prism watches the backends it opened and reports when they change, so
+    /// nothing goes stale behind its back.
+    fn stale(&self) -> bool {
+        false
+    }
 }
 
 /// Whether a backend advertises every capability in `wanted`.
@@ -577,6 +591,11 @@ impl Engine {
     }
 
     fn speaking(&self, _deadline: Option<Instant>) -> bool {
+        false
+    }
+
+    /// There is no backend here to go stale.
+    fn stale(&self) -> bool {
         false
     }
 }
