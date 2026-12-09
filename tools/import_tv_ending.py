@@ -55,7 +55,7 @@ def main():
                 signature.update(block)
     stamp = dest / "complete.json"
     if stamp.is_file():
-        record = json.loads(stamp.read_text())
+        record = json.loads(stamp.read_text(encoding="utf-8"))
         if record["hash"] == signature.hexdigest() and all(
             (dest / name).is_file() and (dest / name).stat().st_size == size
             for name, size in record["files"].items()

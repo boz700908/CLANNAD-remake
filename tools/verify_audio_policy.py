@@ -14,7 +14,7 @@ MEDIA = {".ogg", ".wav", ".mp3", ".flac", ".nwa", ".ovk", ".mp4", ".wmv"}
 
 def check_source(source):
     source = Path(source).resolve()
-    policy = json.loads((source / "packaging/audio-policy.json").read_text())
+    policy = json.loads((source / "packaging/audio-policy.json").read_text(encoding="utf-8"))
     if policy.get("schema") != 1 or policy.get("original_audio_embedded") is not False or policy.get("original_audio_distributed") is not False:
         raise ValueError("Source branch has not adopted the external-original-audio policy; synchronize it before releasing")
     result = subprocess.run(["git", "-C", str(source), "ls-files", "-z", "assets/audio"], check=True, capture_output=True)
@@ -25,7 +25,7 @@ def check_source(source):
     # Catch literal Rust includes even in tests: clean checkouts must compile without these files.
     import re
     for file in (source / "src").rglob("*.rs"):
-        for value in re.findall(r'include_bytes!\s*\(\s*"([^"]*assets/audio/[^\"]+)"', file.read_text()):
+        for value in re.findall(r'include_bytes!\s*\(\s*"([^"]*assets/audio/[^\"]+)"', file.read_text(encoding="utf-8")):
             if not value.endswith("/menu-hover.wav"):
                 raise ValueError(f"Original audio include remains in {file.relative_to(source)}: {value}")
 

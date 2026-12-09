@@ -44,7 +44,7 @@ class SigningIdentity:
 
 def signing_identity(config=None):
     config = Path(config or Path.home() / ".android/clannad-remake-signing/signing.json")
-    values = json.loads(config.read_text())
+    values = json.loads(config.read_text(encoding="utf-8"))
     identity = SigningIdentity(
         (config.parent / values["keystore"]).resolve(),
         (config.parent / values["password_file"]).resolve(), values["alias"])
