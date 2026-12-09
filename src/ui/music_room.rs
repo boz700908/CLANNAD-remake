@@ -220,7 +220,15 @@ impl Ui {
             }
             _ => return None,
         };
-        Some(self.perform(Action::Music(control)))
+        // Step/Track 会换曲目，Toggle 只是播放与暂停，所以只在换曲时报名字。
+        let changed = matches!(control, Control::Step(_) | Control::Track(_));
+        let signal = self.perform(Action::Music(control));
+        if changed {
+            if let Some(title) = self.music_item() {
+                self.narrator.announce(&title);
+            }
+        }
+        Some(signal)
     }
     pub(super) fn start_music_drag(&mut self) -> bool {
         if self.view != View::MusicRoom {

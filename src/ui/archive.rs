@@ -467,6 +467,12 @@ impl Ui {
             _ => return None,
         }
         self.archive.cancel_double_click();
+        // 换格与换页要报现在这一格；Enter 的动作自己会报结果，不重叠。
+        if !matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) {
+            if let Some(item) = self.archive_item() {
+                self.narrator.announce(&item);
+            }
+        }
         Some(Signal::None)
     }
 
@@ -836,5 +842,35 @@ mod tests {
         ui.perform(Action::PickArchive(8));
         assert_eq!(ui.engine.node().id, "chapter1.01100");
         std::fs::remove_dir_all(path).unwrap();
+    }
+}
+
+impl Ui {
+    /// 存档页某一格的文字：槽号、场景标题、台词开头。
+    fn archive_line(&self, index: usize) -> String {
+        let slot = self.archive.visible_slots().start + index;
+        match &self.archive.slots[index] {
+            Slot::Saved(card) => {
+                let line: String = card.line.trim().chars().take(40).collect();
+                if line.is_empty() {
+                    format!("第{slot}格，{}", card.title)
+                } else {
+                    format!("第{slot}格，{}，{line}", card.title)
+                }
+            }
+            Slot::Empty => format!("第{slot}格，空"),
+            Slot::Unavailable => format!("第{slot}格，不可用"),
+        }
+    }
+
+    /// 存档页当前格的播报文本；没有焦点时是第一格。
+    pub(super) fn archive_item(&self) -> Option<String> {
+        let visible = self.archive.visible_slots();
+        let index = self
+            .archive
+            .selection
+            .filter(|slot| visible.contains(slot))
+            .map_or(0, |slot| slot - visible.start);
+        Some(self.archive_line(index))
     }
 }

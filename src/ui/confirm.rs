@@ -364,6 +364,10 @@ impl Ui {
                     _ if confirming => cancel,
                     _ => accept,
                 });
+                // 焦点换到哪个按钮就报哪个，玩家不必靠猜。
+                let focused = self.panel.focus == Some(accept);
+                self.narrator
+                    .announce(if focused { dialog.accept } else { "取消" });
                 return Some(Signal::None);
             }
             _ if crate::bindings::keyboard(key)

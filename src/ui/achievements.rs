@@ -305,6 +305,17 @@ impl State {
             .iter()
             .find(|item| Some(item.id) == self.browser.selected)
     }
+
+    /// 当前选中成就的一句话：标题与解锁状态。
+    fn selected_line(&self) -> Option<String> {
+        let item = self.selected()?;
+        let status = if self.is_unlocked(item.id) {
+            "已解锁"
+        } else {
+            "未解锁"
+        };
+        Some(format!("{}，{status}", item.title))
+    }
 }
 
 impl Ui {
@@ -393,6 +404,11 @@ impl Ui {
             _ => return None,
         };
         state.browse(step);
+        // 上下移动就报刚落到的那一条。
+        let line = state.selected_line();
+        if let Some(line) = line {
+            self.narrator.announce(&line);
+        }
         Some(Signal::None)
     }
 
@@ -425,5 +441,12 @@ fn lock_records(file: &fs::File) -> std::io::Result<()> {
             let error = std::io::Error::last_os_error();
             if error.kind() != std::io::ErrorKind::Interrupted { return Err(error); }
         }
+    }
+}
+
+impl Ui {
+    /// 成就页当前选中的成就。
+    pub(super) fn achievements_item(&self) -> Option<String> {
+        self.achievements.selected_line()
     }
 }

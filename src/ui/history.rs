@@ -254,12 +254,19 @@ impl Ui {
         if !self.history.languages_open && !self.history.rows.is_empty() {
             match key {
                 Key::Named(NamedKey::Tab) => {
-                    let h = &mut self.history;
-                    let index = h.focus.map_or_else(|| h.first_visible(), |i| (i + 1) % h.rows.len());
-                    h.focus = Some(index);
-                    let row = &h.rows[index];
-                    if row.start < h.scroll_y || row.start + row.height > h.scroll_y + LIST[3] {
-                        h.scroll_y = row.start.min(h.max_scroll());
+                    let index = {
+                        let h = &mut self.history;
+                        let index = h.focus.map_or_else(|| h.first_visible(), |i| (i + 1) % h.rows.len());
+                        h.focus = Some(index);
+                        let row = &h.rows[index];
+                        if row.start < h.scroll_y || row.start + row.height > h.scroll_y + LIST[3] {
+                            h.scroll_y = row.start.min(h.max_scroll());
+                        }
+                        index
+                    };
+                    // Tab 换行就是焦点移动，报出刚选中的那一行。
+                    if let Some(line) = self.history_row(index) {
+                        self.narrator.announce(&line);
                     }
                     return Some(Signal::None);
                 }
@@ -277,7 +284,12 @@ impl Ui {
             Key::Named(NamedKey::End) => i32::MAX,
             _ => return None,
         };
-        Some(self.perform(Action::Scroll(delta)))
+        let signal = self.perform(Action::Scroll(delta));
+        // 滚动换的是屏幕上第一条，报它等于报了玩家现在看的位置。
+        if let Some(line) = self.history_item() {
+            self.narrator.announce(&line);
+        }
+        Some(signal)
     }
 
     pub(super) fn draw_history(&mut self, f: &mut Frame) {
@@ -569,5 +581,25 @@ impl Ui {
             rect: CLOSE,
             action: Action::CloseHistory,
         });
+    }
+}
+
+impl Ui {
+    /// 历史记录某一行的整句：说话人加台词。
+    fn history_row(&self, index: usize) -> Option<String> {
+        let row = self.history.rows.get(index)?;
+        let primary = primary_index(self.history.mode);
+        let name = row.names[primary].trim();
+        let line: String = row.lines[primary].trim().chars().take(120).collect();
+        Some(if name.is_empty() {
+            line
+        } else {
+            format!("{name}，{line}")
+        })
+    }
+
+    /// 历史记录页屏幕上第一条，进页与滚动后都用它。
+    pub(super) fn history_item(&self) -> Option<String> {
+        self.history_row(self.history.first_visible())
     }
 }
