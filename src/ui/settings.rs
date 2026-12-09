@@ -117,6 +117,17 @@ pub(super) const SETTINGS_TABS: [(usize, &str); 7] = [
 ];
 
 impl Ui {
+    /// 环境设置页当前所在的标签页，作为进页面时要报的第一项。
+    pub(super) fn settings_item(&self) -> String {
+        SETTINGS_TABS
+            .iter()
+            .find(|&&(tab, _)| tab == self.settings_tab)
+            .map_or_else(
+                || "设置标签页".to_string(),
+                |&(_, title)| format!("{title}，标签页"),
+            )
+    }
+
     pub(super) fn draw_settings(&mut self, f: &mut Frame) {
         self.draw_settings_tabs(f);
         self.settings_footer(f);
