@@ -1,17 +1,21 @@
-//! Touch gestures: turns touch-screen input into the mouse and key paths the
-//! rest of the UI already understands.
+//! Touch gestures: turns touch-screen input into the requests the rest of the
+//! UI already understands.
 //!
 //! Nothing here runs unless the window actually reports touch events, so a
 //! desktop mouse or trackpad keeps its existing behaviour. The mapping follows
-//! the accessibility spec: a finger tap is an ordinary click (which is the
-//! confirm / advance action itself), a swipe sends an arrow key, a long press
-//! sends Escape, a two-finger swipe copies the current line (down: copy, up:
-//! append) and a two-finger long press reads the key help (same as F1).
+//! the accessibility spec: one finger explores, so a tap only moves the pointer
+//! and a double tap is what confirms; a swipe asks for a direction; a long
+//! press asks to cancel. Two fingers copy the line when they go left, append it
+//! when they go right, cancel when they go down, read the key help when they
+//! stay down, and turn fast-forward on or off when they tap twice.
+//!
+//! No gesture names a key. Each one produces an [`Intent`], the same kind of
+//! request a key press produces, so a page answers both through one entry.
 use std::time::{Duration, Instant};
-use winit::{
-    event::TouchPhase,
-    keyboard::{Key, NamedKey},
-};
+
+use winit::event::TouchPhase;
+
+use super::Intent;
 
 /// A finger movement shorter than this is not forwarded as a pointer move.
 const MOVE_STEP: f32 = 6.;
@@ -19,22 +23,20 @@ const MOVE_STEP: f32 = 6.;
 const SWIPE: f32 = 90.;
 /// How long a still finger has to stay down to count as a long press.
 const LONG_PRESS: Duration = Duration::from_millis(600);
+/// Two taps count as a double tap when they are at most this far apart in time.
+const DOUBLE_TAP: Duration = Duration::from_millis(400);
+/// ...and at most this far apart on screen.
+const TAP_SLOP: f32 = 60.;
 
 /// What a finished touch gesture asks the application to do.
-///
-/// Not `Copy`: a `Key` owns its character payload.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Gesture {
     /// Move the pointer so hover highlights and announcements follow the finger.
     Pointer((f32, f32)),
     /// A complete click at the given logical position.
     Click((f32, f32)),
-    /// A key press, used for swipes and long presses.
-    Key(Key),
-    /// Copy the current line; `true` appends instead of replacing.
-    Copy(bool),
-    /// Read the key help, exactly like F1.
-    Help,
+    /// A request, whichever key or gesture would have made it.
+    Intent(Intent),
 }
 
 /// Tracks one gesture from the first finger down to the last finger up.
@@ -46,6 +48,10 @@ pub(crate) struct State {
     announced: (f32, f32),
     started: Option<Instant>,
     second: Option<(Instant, (f32, f32), (f32, f32))>,
+    /// When the last one-finger tap ended, and where it landed.
+    tap: Option<(Instant, (f32, f32))>,
+    /// When the last two-finger tap ended.
+    two_finger_tap: Option<Instant>,
 }
 
 impl State {
@@ -108,45 +114,81 @@ impl State {
         }
     }
 
-    fn classify(&self, at: (f32, f32), now: Instant) -> Option<Gesture> {
+    fn classify(&mut self, at: (f32, f32), now: Instant) -> Option<Gesture> {
         if let Some((when, origin, end)) = self.second {
-            let (dx, dy) = (end.0 - origin.0, end.1 - origin.1);
-            if dy >= SWIPE {
-                return Some(Gesture::Copy(false));
-            }
-            if dy <= -SWIPE {
-                return Some(Gesture::Copy(true));
-            }
-            if dx.abs() >= SWIPE {
-                return None;
-            }
-            if now.saturating_duration_since(when) >= LONG_PRESS {
-                return Some(Gesture::Help);
-            }
-            return None;
+            return self.classify_two_fingers(when, origin, end, now);
         }
         let (dx, dy) = (at.0 - self.origin.0, at.1 - self.origin.1);
         if dx.abs().max(dy.abs()) >= SWIPE {
-            let key = if dx.abs() >= dy.abs() {
+            self.tap = None;
+            let intent = if dx.abs() >= dy.abs() {
                 if dx > 0. {
-                    NamedKey::ArrowRight
+                    Intent::Right
                 } else {
-                    NamedKey::ArrowLeft
+                    Intent::Left
                 }
             } else if dy > 0. {
-                NamedKey::ArrowDown
+                Intent::Down
             } else {
-                NamedKey::ArrowUp
+                Intent::Up
             };
-            return Some(Gesture::Key(Key::Named(key)));
+            return Some(Gesture::Intent(intent));
         }
         let held = self
             .started
             .map_or(Duration::ZERO, |started| now.saturating_duration_since(started));
         if held >= LONG_PRESS {
-            return Some(Gesture::Key(Key::Named(NamedKey::Escape)));
+            self.tap = None;
+            return Some(Gesture::Intent(Intent::Cancel));
         }
-        Some(Gesture::Click(at))
+        // One tap only moves the pointer, so a screen reader user can explore
+        // what is on screen without activating it; the second tap of a double
+        // tap is the one that confirms.
+        let repeated = self.tap.is_some_and(|(ended, landed)| {
+            now.saturating_duration_since(ended) <= DOUBLE_TAP && distance(landed, at) <= TAP_SLOP
+        });
+        if repeated {
+            self.tap = None;
+            return Some(Gesture::Click(at));
+        }
+        self.tap = Some((now, at));
+        Some(Gesture::Pointer(at))
+    }
+
+    fn classify_two_fingers(
+        &mut self,
+        when: Instant,
+        origin: (f32, f32),
+        end: (f32, f32),
+        now: Instant,
+    ) -> Option<Gesture> {
+        let (dx, dy) = (end.0 - origin.0, end.1 - origin.1);
+        if dx.abs().max(dy.abs()) >= SWIPE {
+            self.two_finger_tap = None;
+            let intent = if dx.abs() >= dy.abs() {
+                if dx > 0. {
+                    Intent::AppendCopy
+                } else {
+                    Intent::Copy
+                }
+            } else {
+                Intent::Cancel
+            };
+            return Some(Gesture::Intent(intent));
+        }
+        if now.saturating_duration_since(when) >= LONG_PRESS {
+            self.two_finger_tap = None;
+            return Some(Gesture::Intent(Intent::Help));
+        }
+        let repeated = self
+            .two_finger_tap
+            .is_some_and(|ended| now.saturating_duration_since(ended) <= DOUBLE_TAP);
+        if repeated {
+            self.two_finger_tap = None;
+            return Some(Gesture::Intent(Intent::Skip));
+        }
+        self.two_finger_tap = Some(now);
+        None
     }
 }
 
@@ -170,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tap_clicks_where_the_finger_left() {
+    fn a_tap_only_moves_the_pointer() {
         let start = Instant::now();
         let mut state = State::default();
         assert_eq!(
@@ -178,42 +220,90 @@ mod tests {
             Some(Gesture::Pointer((100., 200.)))
         );
         let gesture = release(&mut state, ONE, (104., 202.), start + Duration::from_millis(80));
-        assert_eq!(gesture, Some(Gesture::Click((104., 202.))));
+        assert_eq!(gesture, Some(Gesture::Pointer((104., 202.))));
     }
 
     #[test]
-    fn a_swipe_sends_an_arrow_key() {
+    fn a_double_tap_clicks_where_the_second_tap_lands() {
+        let start = Instant::now();
+        let mut state = State::default();
+        press(&mut state, ONE, (100., 200.), start);
+        release(&mut state, ONE, (100., 200.), start + Duration::from_millis(60));
+        let second = start + Duration::from_millis(200);
+        press(&mut state, ONE, (102., 200.), second);
+        let gesture = release(&mut state, ONE, (102., 200.), second + Duration::from_millis(60));
+        assert_eq!(gesture, Some(Gesture::Click((102., 200.))));
+    }
+
+    #[test]
+    fn a_second_tap_far_away_starts_a_new_one() {
+        let start = Instant::now();
+        let mut state = State::default();
+        press(&mut state, ONE, (100., 200.), start);
+        release(&mut state, ONE, (100., 200.), start + Duration::from_millis(60));
+        let second = start + Duration::from_millis(200);
+        press(&mut state, ONE, (400., 500.), second);
+        let gesture = release(&mut state, ONE, (400., 500.), second + Duration::from_millis(60));
+        assert_eq!(gesture, Some(Gesture::Pointer((400., 500.))));
+    }
+
+    #[test]
+    fn a_swipe_asks_for_a_direction() {
         let start = Instant::now();
         let mut state = State::default();
         press(&mut state, ONE, (100., 200.), start);
         let gesture = release(&mut state, ONE, (100., 400.), start + Duration::from_millis(150));
-        assert_eq!(gesture, Some(Gesture::Key(Key::Named(NamedKey::ArrowDown))));
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::Down)));
     }
 
     #[test]
-    fn a_long_press_sends_escape() {
+    fn a_long_press_asks_to_cancel() {
         let start = Instant::now();
         let mut state = State::default();
         press(&mut state, ONE, (150., 180.), start);
         let gesture = release(&mut state, ONE, (152., 181.), start + Duration::from_millis(900));
-        assert_eq!(gesture, Some(Gesture::Key(Key::Named(NamedKey::Escape))));
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::Cancel)));
+    }
+
+    fn two_fingers(
+        state: &mut State,
+        from: (f32, f32),
+        to: (f32, f32),
+        start: Instant,
+    ) -> Option<Gesture> {
+        press(state, ONE, from, start);
+        press(state, TWO, (from.0 + 100., from.1), start);
+        release(state, ONE, from, start + Duration::from_millis(100));
+        release(
+            state,
+            TWO,
+            (to.0 + 100., to.1),
+            start + Duration::from_millis(200),
+        )
     }
 
     #[test]
-    fn a_two_finger_swipe_copies() {
+    fn a_two_finger_swipe_left_copies() {
         let start = Instant::now();
         let mut state = State::default();
-        press(&mut state, ONE, (100., 100.), start);
-        assert_eq!(
-            press(&mut state, TWO, (200., 100.), start),
-            Some(Gesture::Pointer((200., 100.)))
-        );
-        assert_eq!(
-            release(&mut state, ONE, (100., 100.), start + Duration::from_millis(100)),
-            None
-        );
-        let gesture = release(&mut state, TWO, (200., 400.), start + Duration::from_millis(200));
-        assert_eq!(gesture, Some(Gesture::Copy(false)));
+        let gesture = two_fingers(&mut state, (300., 100.), (100., 100.), start);
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::Copy)));
+    }
+
+    #[test]
+    fn a_two_finger_swipe_right_appends() {
+        let start = Instant::now();
+        let mut state = State::default();
+        let gesture = two_fingers(&mut state, (100., 100.), (300., 100.), start);
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::AppendCopy)));
+    }
+
+    #[test]
+    fn a_two_finger_swipe_down_cancels() {
+        let start = Instant::now();
+        let mut state = State::default();
+        let gesture = two_fingers(&mut state, (100., 100.), (100., 300.), start);
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::Cancel)));
     }
 
     #[test]
@@ -224,7 +314,20 @@ mod tests {
         press(&mut state, TWO, (200., 100.), start);
         release(&mut state, ONE, (100., 100.), start + Duration::from_millis(100));
         let gesture = release(&mut state, TWO, (201., 101.), start + Duration::from_millis(1200));
-        assert_eq!(gesture, Some(Gesture::Help));
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::Help)));
+    }
+
+    #[test]
+    fn a_two_finger_double_tap_skips() {
+        let start = Instant::now();
+        let mut state = State::default();
+        assert_eq!(
+            two_fingers(&mut state, (100., 100.), (102., 101.), start),
+            None
+        );
+        let again = start + Duration::from_millis(300);
+        let gesture = two_fingers(&mut state, (101., 100.), (103., 101.), again);
+        assert_eq!(gesture, Some(Gesture::Intent(Intent::Skip)));
     }
 
     #[test]

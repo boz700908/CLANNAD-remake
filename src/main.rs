@@ -719,12 +719,10 @@ impl App {
                 let signal = self.ui.mouse_released(MouseButton::Left, artwork);
                 self.signal(signal, events);
             }
-            ui::touch::Gesture::Key(key) => {
-                let signal = self.ui.key_pressed(&key);
+            ui::touch::Gesture::Intent(intent) => {
+                let signal = self.ui.intent(intent);
                 self.signal(signal, events);
             }
-            ui::touch::Gesture::Copy(append) => self.ui.copy_line(append),
-            ui::touch::Gesture::Help => self.ui.a11y_help(),
         }
     }
 }
