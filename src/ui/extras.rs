@@ -369,3 +369,11 @@ impl Ui {
         }
     }
 }
+
+impl Ui {
+    /// 鉴赏页当前选中的入口。
+    pub(super) fn extras_item(&self) -> String {
+        let index = self.extras.focus.unwrap_or(0).min(ENTRIES.len() - 1);
+        ENTRIES[index].1.to_string()
+    }
+}

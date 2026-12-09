@@ -2,6 +2,7 @@ mod progress;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod audio_setup;
 pub(crate) mod touch;
+mod intent;
 use crate::{
     audio::{Audio, MusicContext},
     fonts::{DEFAULT_FAMILY, FontColor, FontPreferences, FontTarget, TextMode},
@@ -19,6 +20,7 @@ mod achievements;
 mod bindings;
 use bindings::BindingAction;
 pub use bindings::HeldInput;
+pub(crate) use intent::Intent;
 mod calendar;
 mod choices;
 mod confirm;
@@ -373,18 +375,54 @@ impl Ui {
             read_dirty: false,
         })
     }
+    /// Carries out one request from the player, whatever produced it.
+    ///
+    /// A key and a finger both land here, so every page sees the same handful
+    /// of requests. The ones that are more than a key press — copy, help,
+    /// repeat — are done here; the rest are handed to the page as the key it
+    /// already understands.
+    pub(crate) fn intent(&mut self, intent: Intent) -> Signal {
+        match intent {
+            Intent::Copy => {
+                self.copy_line(false);
+                Signal::None
+            }
+            Intent::AppendCopy => {
+                self.copy_line(true);
+                Signal::None
+            }
+            Intent::Help => {
+                self.a11y_help();
+                Signal::None
+            }
+            Intent::Repeat => {
+                self.narrator.repeat();
+                Signal::None
+            }
+            // Two taps with two fingers turn fast-forward on or off, so a
+            // player who cannot hold a key down can still read ahead.
+            Intent::Skip => {
+                self.set_skip_held(!self.skip_held);
+                Signal::None
+            }
+            other => match other.key() {
+                Some(key) => self.key_pressed(&key),
+                None => Signal::None,
+            },
+        }
+    }
     /// 进入一个界面时朗读界面名和第一项，遵循“进页报第一项”的约定。
     /// 界面切换本身是事件，因此这里不做任何轮询。
     fn announce_view(&mut self) {
         if !self.narrator.enabled() {
             return;
         }
-        let text = match self.view {
+        let title = match self.view {
             View::Title => "标题画面",
             View::Pause => "暂停片刻，继续阅读",
-            View::TitleConfirm => "返回标题确认",
-            View::AfterStoryConfirm => "进入 After Story 确认",
-            View::QuitConfirm => "退出游戏确认",
+            View::TitleConfirm => "返回标题画面？",
+            View::AfterStoryConfirm => "直接进入 After Story？",
+            View::QuitConfirm => "确定退出游戏吗？",
             View::Save => "保存存档",
             View::Load => "读取存档",
             View::History => "历史记录",
@@ -400,7 +438,31 @@ impl Ui {
             View::Continue => "继续阅读",
             View::End | View::Play => return,
         };
-        self.narrator.announce(text);
+        // 界面名与第一项合成一句：分两次朗读时后一次会打断前一次，
+        // 玩家就只能听到其中一半。
+        // 确认框报的是它问的问题，其余页面报页面名加焦点上的那一项。
+        if matches!(self.view, View::TitleConfirm | View::AfterStoryConfirm | View::QuitConfirm) {
+            self.narrator.confirm(title);
+        } else {
+            let item = self.first_item();
+            self.narrator.page(title, item.as_deref());
+        }
+    }
+
+    /// 当前界面第一项的文字，各页从自己的焦点状态回答。
+    /// 没有实现这一项的页面只报界面名，等玩家自己移动过去再报。
+    fn first_item(&self) -> Option<String> {
+        match self.view {
+            View::Title => Some(self.title_item()),
+            View::Pause => Some(self.pause_item()),
+            View::Save | View::Load => self.archive_item(),
+            View::History => self.history_item(),
+            View::CgGallery => self.gallery_item(),
+            View::Achievements => self.achievements_item(),
+            View::Extras => Some(self.extras_item()),
+            View::MusicRoom => self.music_item(),
+            _ => None,
+        }
     }
 
     /// 当前台词的完整文本（含说话人），供复制快捷键使用。

@@ -568,7 +568,13 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                let signal = self.ui.key_pressed(&event.logical_key);
+                // A key is one way of asking a page for something; a
+                // keyboard attached to an iPad is the same request as a key
+                // on a desktop, so both land in one place.
+                let signal = match crate::ui::Intent::from_key(&event.logical_key) {
+                    Some(intent) => self.ui.intent(intent),
+                    None => self.ui.key_pressed(&event.logical_key),
+                };
                 self.signal(signal, events);
             }
             WindowEvent::RedrawRequested => {
