@@ -407,3 +407,23 @@ impl Ui {
         }
     }
 }
+
+impl Ui {
+    /// 成就页当前选中的成就。
+    pub(super) fn achievements_item(&self) -> Option<String> {
+        self.achievements.selected_line()
+    }
+}
+
+impl State {
+    /// 当前选中成就的一句话：标题与解锁状态。
+    fn selected_line(&self) -> Option<String> {
+        let item = self.selected()?;
+        let status = if self.is_unlocked(item.id) {
+            "已解锁"
+        } else {
+            "未解锁"
+        };
+        Some(format!("{}，{status}", item.title))
+    }
+}

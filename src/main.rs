@@ -533,7 +533,13 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                let signal = self.ui.key_pressed(&event.logical_key);
+                // A key is one way of asking; a finger is another. Both go
+                // through the same entry, so a page never had to tell them
+                // apart.
+                let signal = match ui::Intent::from_key(&event.logical_key) {
+                    Some(intent) => self.ui.intent(intent),
+                    None => self.ui.key_pressed(&event.logical_key),
+                };
                 self.signal(signal, events);
             }
             WindowEvent::RedrawRequested => {

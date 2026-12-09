@@ -556,7 +556,7 @@ impl Ui {
         self.title.selection = index;
         self.title.has_focus = true;
         self.title.finish();
-        self.narrator.announce(word_label(MENU_ITEMS[index].0));
+        self.narrator.focus(word_label(MENU_ITEMS[index].0));
     }
     pub(super) fn activate_title(&mut self) -> Signal {
         if !self.title.ready() {
@@ -569,7 +569,7 @@ impl Ui {
     pub(super) fn select_title(&mut self, index: usize) {
         if self.title.ready() && index < MENU_ITEMS.len() {
             self.title.selection = index;
-            self.narrator.announce(word_label(MENU_ITEMS[index].0));
+            self.narrator.focus(word_label(MENU_ITEMS[index].0));
             self.audio.play_title_select();
             if matches!(MENU_ITEMS[index].1, Action::Open(View::Extras)) {
                 self.title.has_focus = true;
@@ -663,8 +663,7 @@ impl Ui {
                     (None, false) => 0,
                 };
                 self.title.has_focus = true;
-                self.narrator
-                    .announce(word_label(MENU_ITEMS[self.title.selection].0));
+                self.narrator.focus(word_label(MENU_ITEMS[self.title.selection].0));
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {
@@ -887,5 +886,12 @@ impl Ui {
             );
             frame.quads.last_mut().unwrap().shape = 17.;
         }
+    }
+}
+
+impl Ui {
+    /// 标题画面当前选中的菜单项。
+    pub(super) fn title_item(&self) -> String {
+        word_label(MENU_ITEMS[self.title.selection].0).to_string()
     }
 }

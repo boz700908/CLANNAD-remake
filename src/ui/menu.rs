@@ -767,7 +767,7 @@ impl Ui {
                 if self.menu.select(index) {
                     self.audio.play_menu_hover();
                 }
-                self.narrator.announce(PAUSE_ITEMS[index]);
+                self.narrator.focus(PAUSE_ITEMS[index]);
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {
@@ -1318,5 +1318,12 @@ mod tests {
             DEFAULT_FAMILY
         );
         std::fs::remove_dir_all(path).ok();
+    }
+}
+
+impl Ui {
+    /// 暂停菜单当前选中的项。
+    pub(super) fn pause_item(&self) -> String {
+        PAUSE_ITEMS[self.menu.selection].to_string()
     }
 }
