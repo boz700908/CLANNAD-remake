@@ -117,7 +117,7 @@ impl Ui {
             _ => None,
         };
         if let Some(text) = text {
-            self.narrator.announce(&text);
+            self.narrator.focus(&text);
         }
     }
 
@@ -267,7 +267,7 @@ impl Ui {
                     if let Action::Setting(change) = &action
                         && let Some(text) = change.announced(&self.settings)
                     {
-                        self.narrator.announce(&text);
+                        self.narrator.focus(&text);
                     }
                     return Some(signal);
                 }
@@ -290,7 +290,7 @@ impl Ui {
                     .clamp(min, max);
                     let signal = self.change_setting(Self::slider_change(target, next - old));
                     let text = self.slider_announcement(target);
-                    self.narrator.announce(&text);
+                    self.narrator.focus(&text);
                     return Some(signal);
                 }
                 self.move_settings_focus(&controls, key);
