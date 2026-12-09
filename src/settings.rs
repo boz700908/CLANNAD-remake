@@ -60,9 +60,9 @@ pub const WINDOW_SIZES: [(u32, u32); 4] = [(960, 540), (1280, 720), (1600, 900),
 
 /// Announcements for screen reader and speech synthesis players.
 ///
-/// Kept apart from [`AudioSettings`]: prism speaks through the player's own
-/// screen reader when there is one, which is a different pipeline from the
-/// game's mixer and voices.
+/// Kept apart from [`AudioSettings`]: the desktop builds speak through the
+/// player's own screen reader when there is one, which is a different pipeline
+/// from the game's mixer and voices.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Speech {

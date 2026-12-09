@@ -203,14 +203,10 @@ fn build_tone_texture(base: &Path) {
 /// links against a shared library instead of the bindings' vendored copy. The
 /// search path below makes the packaged build self-contained: `libprism.so` or
 /// `libprism.dylib` sits in the same directory as the executable.
+///
+/// Android reaches speech through the platform alone, so it links nothing here.
 fn link_prism() {
     println!("cargo:rerun-if-env-changed=PRISM_LIB_DIR");
-    // Android links nothing here: its speech layer opens prism at run time so
-    // that releases without Android 8.0 still start, and only needs libdl for
-    // the symbol lookup itself.
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
-        println!("cargo:rustc-link-lib=dl");
-    }
     if env::var_os("PRISM_LIB_DIR").is_none() {
         return;
     }

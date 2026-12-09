@@ -2,7 +2,7 @@
 use anyhow::{Context, Result};
 use jni::{
     JNIEnv, JavaVM,
-    objects::{GlobalRef, JObject, JValue},
+    objects::{GlobalRef, JClass, JObject, JValue},
 };
 use std::sync::OnceLock;
 
@@ -11,6 +11,13 @@ struct Bridge {
     activity: GlobalRef,
 }
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
+
+/// The game's own speech bridge, kept alive for the whole process.
+///
+/// A worker thread that attaches itself to the VM cannot look application
+/// classes up with `FindClass`, so the class is resolved once, while the
+/// activity is being created, and held here.
+static SPEECH: OnceLock<GlobalRef> = OnceLock::new();
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_org_springhill_clannadremake_GameActivity_openingPortrait(
@@ -40,23 +47,34 @@ pub(crate) fn init(app: &android_activity::AndroidApp) -> Result<()> {
         let object = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
         env.new_global_ref(object)?
     };
+    {
+        let mut env = vm.attach_current_thread()?;
+        // Resolved on the thread that created the activity, where the
+        // application class loader is the one in effect.
+        if let Ok(class) = env.find_class("org/springhill/clannadremake/SpeechBridge") {
+            if let Ok(class) = env.new_global_ref(class) {
+                let _ = SPEECH.set(class);
+            }
+        }
+    }
     let _ = BRIDGE.set(Bridge { vm, activity });
     Ok(())
 }
 
-/// The device's API level, or `None` before the activity bridge exists.
-pub(crate) fn api_level() -> Option<i32> {
-    with_env(|env, _| {
-        let level = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?;
-        Ok(level.i()?)
-    })
-    .ok()
+/// The speech bridge class, or `None` when it could not be resolved.
+///
+/// The global reference keeps the class loaded for the life of the process,
+/// which is what makes handing out a `'static` handle sound.
+pub(crate) fn speech_class() -> Option<JClass<'static>> {
+    SPEECH
+        .get()
+        .map(|class| unsafe { JClass::from_raw(class.as_obj().as_raw()) })
 }
 
 /// Attaches the calling thread to the Java VM for the rest of its life.
 ///
-/// prism asks native threads to attach themselves before any backend call, and
-/// the speech worker is not a Java thread.
+/// The speech worker is not a Java thread, and every call it makes into the
+/// bridge needs an attached thread.
 pub(crate) fn attach_thread() -> bool {
     BRIDGE.get().is_some_and(|bridge| {
         bridge
@@ -66,11 +84,10 @@ pub(crate) fn attach_thread() -> bool {
     })
 }
 
-/// Hands prism the application context that its merged manifest provider would
-/// otherwise supply. This build does not merge the AAR manifest, so the library
-/// would throw from every backend until this runs.
-pub(crate) fn set_prism_context() -> Result<()> {
-    with_env(|env, activity| {
+/// Hands the speech bridge the application context it cannot get on its own.
+pub(crate) fn install_speech() -> Result<()> {
+    let class = speech_class().context("Speech bridge is unavailable")?;
+    with_env(move |env, activity| {
         let context = env
             .call_method(
                 activity.as_obj(),
@@ -80,8 +97,8 @@ pub(crate) fn set_prism_context() -> Result<()> {
             )?
             .l()?;
         env.call_static_method(
-            "com/github/ethindp/prism/PrismContext",
-            "set",
+            class,
+            "install",
             "(Landroid/content/Context;)V",
             &[JValue::Object(&context)],
         )?;

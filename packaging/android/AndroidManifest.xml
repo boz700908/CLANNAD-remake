@@ -2,8 +2,8 @@
     package="org.springhill.clannadremake">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
-    <!-- prism talks to the system speech engines; without this, Android 11 and
-         later hide them from the app and narration would stay silent. -->
+    <!-- The game talks to the system speech engines. Without this, Android 11
+         and later hide them from the app and narration would stay silent. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>

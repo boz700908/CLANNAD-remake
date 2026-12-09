@@ -167,14 +167,6 @@ jobs:
           else
             echo "LD_LIBRARY_PATH=$PRISM_RUNTIME_LIB_DIR" >> "$GITHUB_ENV"
           fi
-      # The Android archive carries Java classes and an arm64 libprism.so rather
-      # than a shared library for the build host, so it is fetched on its own and
-      # not from the desktop cache: the two trees differ under the same key.
-      # `build.py` reads PRISM_ANDROID_AAR from the environment.
-      - name: Fetch the prism speech runtime for Android
-        if: matrix.platform == 'android-arm64'
-        working-directory: game
-        run: python3 tools/fetch_prism.py --platform android-aarch64 --env-file "$GITHUB_ENV"
       - name: Install Linux tools
         if: runner.os == 'Linux'
         run: |

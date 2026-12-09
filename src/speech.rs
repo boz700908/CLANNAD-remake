@@ -1,14 +1,17 @@
 //! Screen reader and speech synthesis output.
 //!
-//! Everything goes through [prism](https://github.com/ethindp/prism), which
-//! picks whichever backend the machine actually has: a running screen reader
-//! on Windows, macOS, or the desktop Linux buses, and a plain synthesizer when
-//! there is no reader. The game never talks to a backend directly, so a missing
-//! or broken one costs the announcements and nothing else.
+//! On the desktop everything goes through
+//! [prism](https://github.com/ethindp/prism), which picks whichever backend the
+//! machine actually has: a running screen reader on Windows, macOS, or the
+//! desktop Linux buses, and a plain synthesizer when there is no reader. Android
+//! talks to the platform's own text-to-speech engine and screen reader instead,
+//! choosing between them the way prism's Android backends do. The game never
+//! talks to a backend directly, so a missing or broken one costs the
+//! announcements and nothing else.
 //!
 //! # Why a worker thread
 //!
-//! prism may bring up a screen reader client, an IPC connection, or a COM
+//! A backend may bring up a screen reader client, an IPC connection, or a COM
 //! object on first use, and speaking blocks until the backend has accepted the
 //! text. None of that may happen on the render thread of a 60 fps visual novel,
 //! so a single long-lived worker owns the backend and every call into it.
@@ -540,190 +543,22 @@ fn prism() -> Result<&'static prismer::Prism, String> {
     Ok(prism)
 }
 
-/// Android reaches prism through the library's own Java bridge: the release is
-/// an AAR whose native half only loads on API level 26 and later. Every symbol
-/// is therefore resolved at run time, and a device below that level — or one
-/// whose library fails to load — keeps quiet instead of failing to start.
+/// Android speaks through the game's own bridge: the platform text-to-speech
+/// engine, or a running screen reader, chosen the way prism's Android backends
+/// choose between them. Nothing is loaded at run time, and both paths work on
+/// every API level the game supports.
 ///
-/// The backends are Java objects. prism asks native threads to attach
-/// themselves to the VM, and the speech worker is one of those, so it attaches
-/// before the library is touched.
+/// The bridge is a Java class in this package. The speech worker is not a Java
+/// thread, so it attaches to the VM before the first call.
 #[cfg(target_os = "android")]
 mod android {
-    use std::ffi::{CStr, CString, c_char, c_int, c_void};
-    use std::sync::OnceLock;
+    use jni::objects::JValue;
     use std::time::Instant;
 
-    /// The native half of prism's AAR, extracted next to the game library.
-    const LIBRARY: &str = "libprism.so\0";
-    const RTLD_NOW: c_int = 2;
-    /// `PRISM_OK`, the only error value this module compares against.
-    const OK: c_int = 0;
-    /// The first Android release prism supports.
-    const MIN_API_LEVEL: i32 = 26;
-    /// `PRISM_BACKEND_SUPPORTS_SPEAK`.
-    const SUPPORTS_SPEAK: u64 = 1 << 2;
-    /// `PRISM_BACKEND_SUPPORTS_IS_SPEAKING`.
-    const SUPPORTS_IS_SPEAKING: u64 = 1 << 6;
-    /// `PRISM_BACKEND_IS_SCREEN_READER`.
-    const IS_SCREEN_READER: u64 = 1 << 56;
-
-    unsafe extern "C" {
-        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    }
-
-    /// Room for the `PrismConfig` that `prism_config_init` returns by value.
-    ///
-    /// The struct stays opaque here: only prism reads its fields, so a buffer
-    /// larger than the real struct keeps the copy the C ABI performs safe.
-    #[repr(C, align(8))]
-    struct Config([u8; 256]);
-
-    type ConfigInit = unsafe extern "C" fn() -> Config;
-    type Init = unsafe extern "C" fn(*mut Config) -> *mut c_void;
-    type CreateBest = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
-    type Name = unsafe extern "C" fn(*mut c_void) -> *const c_char;
-    type Features = unsafe extern "C" fn(*mut c_void) -> u64;
-    type Speak = unsafe extern "C" fn(*mut c_void, *const c_char, bool) -> c_int;
-    type Stop = unsafe extern "C" fn(*mut c_void) -> c_int;
-    type IsSpeaking = unsafe extern "C" fn(*mut c_void, *mut bool) -> c_int;
-    type SetFloat = unsafe extern "C" fn(*mut c_void, f32) -> c_int;
-    type Free = unsafe extern "C" fn(*mut c_void);
-
-    /// The prism entry points this module uses, resolved once per process,
-    /// together with the one context they are used with.
-    ///
-    /// The context is built here, with the symbols, and not with the backend:
-    /// prism cannot reuse a context after shutdown and the backend registry
-    /// belongs to it, so a second context would race the first over the same
-    /// registries. A backend that fails to open must not build another one.
-    struct Api {
-        /// The `PrismContext`, held as an address because the table lives in a
-        /// static and a raw pointer would make it unsendable.
-        context: usize,
-        config_init: ConfigInit,
-        init: Init,
-        create_best: CreateBest,
-        name: Name,
-        features: Features,
-        speak: Speak,
-        stop: Stop,
-        is_speaking: IsSpeaking,
-        set_volume: SetFloat,
-        set_rate: SetFloat,
-        free: Free,
-    }
-
-    macro_rules! symbols {
-        ($handle:expr, $($field:ident: $name:literal as $type:ty),+ $(,)?) => {
-            Api {
-                // Filled in once every symbol is in place.
-                context: 0,
-                $($field: unsafe {
-                    let raw = dlsym($handle, concat!($name, "\0").as_ptr().cast());
-                    if raw.is_null() {
-                        return Err(format!("语音库缺少符号 {}", $name));
-                    }
-                    std::mem::transmute::<*mut c_void, $type>(raw)
-                }),+
-            }
-        };
-    }
-
-    fn load() -> Result<Api, String> {
-        let level = crate::android_bridge::api_level().unwrap_or(0);
-        if level < MIN_API_LEVEL {
-            return Err("Android 8.0 以下的系统不支持语音播报".to_string());
-        }
-        if !crate::android_bridge::attach_thread() {
-            return Err("语音服务初始化失败".to_string());
-        }
-        crate::android_bridge::set_prism_context()
-            .map_err(|_| "语音服务初始化失败".to_string())?;
-        let handle = unsafe { dlopen(LIBRARY.as_ptr().cast(), RTLD_NOW) };
-        if handle.is_null() {
-            return Err("语音库加载失败".to_string());
-        }
-        // The handle is never closed: the cached pointers point into it.
-        let mut api = symbols!(
-            handle,
-            config_init: "prism_config_init" as ConfigInit,
-            init: "prism_init" as Init,
-            create_best: "prism_registry_create_best" as CreateBest,
-            name: "prism_backend_name" as Name,
-            features: "prism_backend_get_features" as Features,
-            speak: "prism_backend_speak" as Speak,
-            stop: "prism_backend_stop" as Stop,
-            is_speaking: "prism_backend_is_speaking" as IsSpeaking,
-            set_volume: "prism_backend_set_volume" as SetFloat,
-            set_rate: "prism_backend_set_rate" as SetFloat,
-            free: "prism_backend_free" as Free,
-        );
-        let mut config = unsafe { (api.config_init)() };
-        let context = unsafe { (api.init)(&mut config) };
-        if context.is_null() {
-            return Err("语音扩展初始化失败".to_string());
-        }
-        api.context = context as usize;
-        Ok(api)
-    }
-
-    fn api() -> Result<&'static Api, String> {
-        static API: OnceLock<Result<Api, String>> = OnceLock::new();
-        API.get_or_init(load).as_ref().map_err(Clone::clone)
-    }
-
-    pub(super) struct Backend {
-        api: &'static Api,
-        raw: *mut c_void,
-    }
-
-    impl Backend {
-        fn name(&self) -> String {
-            let name = unsafe { (self.api.name)(self.raw) };
-            if name.is_null() {
-                return "语音合成".to_string();
-            }
-            unsafe { CStr::from_ptr(name) }
-                .to_string_lossy()
-                .into_owned()
-        }
-
-        pub(super) fn speak(&self, text: &str, interrupt: bool) -> c_int {
-            // Announcements are stripped of control characters before they get
-            // here, so a string that cannot be handed over means the caller
-            // skipped that step; saying nothing is still the right answer.
-            let Ok(text) = CString::new(text) else {
-                return OK;
-            };
-            unsafe { (self.api.speak)(self.raw, text.as_ptr(), interrupt) }
-        }
-
-        pub(super) fn stop(&self) {
-            unsafe { (self.api.stop)(self.raw) };
-        }
-
-        pub(super) fn set_rate(&self, rate: f32) {
-            unsafe { (self.api.set_rate)(self.raw, rate) };
-        }
-
-        pub(super) fn set_volume(&self, volume: f32) {
-            unsafe { (self.api.set_volume)(self.raw, volume) };
-        }
-
-        fn is_speaking(&self) -> Option<bool> {
-            let mut speaking = false;
-            let result = unsafe { (self.api.is_speaking)(self.raw, &mut speaking) };
-            (result == OK).then_some(speaking)
-        }
-    }
-
-    impl Drop for Backend {
-        fn drop(&mut self) {
-            unsafe { (self.api.free)(self.raw) };
-        }
-    }
+    /// `boolean` with the text and whether to cut the previous line short.
+    const SPEAK: &str = "(Ljava/lang/String;Z)Z";
+    /// `boolean` with no arguments.
+    const ASK: &str = "()Z";
 
     pub(super) struct Engine {
         pub(super) backend: Backend,
@@ -732,30 +567,91 @@ mod android {
         reports_speaking: bool,
     }
 
+    /// Which of the bridge's two paths a backend speaks through.
+    enum Voice {
+        ScreenReader,
+        Engine,
+    }
+
+    pub(super) struct Backend {
+        voice: Voice,
+    }
+
+    impl Backend {
+        pub(super) fn speak(&self, text: &str, interrupt: bool) -> Result<(), ()> {
+            let method = match self.voice {
+                Voice::ScreenReader => "announce",
+                Voice::Engine => "speak",
+            };
+            match call(method, SPEAK, Some((text, interrupt))) {
+                Ok(1) => Ok(()),
+                _ => Err(()),
+            }
+        }
+
+        pub(super) fn stop(&self) -> Result<(), ()> {
+            let method = match self.voice {
+                Voice::ScreenReader => "interrupt",
+                Voice::Engine => "stop",
+            };
+            call_void(method)
+        }
+
+        /// A screen reader has no speed or volume of its own, and says so.
+        pub(super) fn set_rate(&self, rate: f32) -> Result<(), ()> {
+            match self.voice {
+                Voice::ScreenReader => Err(()),
+                Voice::Engine => call_float("setRate", rate),
+            }
+        }
+
+        pub(super) fn set_volume(&self, volume: f32) -> Result<(), ()> {
+            match self.voice {
+                Voice::ScreenReader => Err(()),
+                Voice::Engine => call_float("setVolume", volume),
+            }
+        }
+
+        fn is_speaking(&self) -> Option<bool> {
+            call_ask("isSpeaking").ok()
+        }
+    }
+
     impl Engine {
         pub(super) fn open() -> Result<Self, String> {
-            let api = api()?;
-            let raw = unsafe { (api.create_best)(api.context as *mut c_void) };
-            if raw.is_null() {
-                return Err("没有可用的语音后端".to_string());
+            if !crate::android_bridge::attach_thread() {
+                return Err("语音服务初始化失败".to_string());
             }
-            let backend = Backend { api, raw };
-            let features = unsafe { (api.features)(raw) };
-            // `create_best` may settle on a backend that carries other kinds of
-            // access instead of speech, including the one that reads to nobody.
-            if features & SUPPORTS_SPEAK == 0 {
-                return Err("语音后端不支持朗读".to_string());
+            crate::android_bridge::install_speech()
+                .map_err(|_| "语音服务初始化失败".to_string())?;
+            // A running screen reader hears announcements; with none, the
+            // platform engine speaks. This is the choice prism's Android
+            // backends make when they are asked for the best one.
+            if call_ask("isScreenReader").unwrap_or(false) {
+                return Ok(Self {
+                    name: call_name("screenReaderName").unwrap_or_else(|| "屏幕阅读器".to_string()),
+                    backend: Backend {
+                        voice: Voice::ScreenReader,
+                    },
+                    screen_reader: true,
+                    reports_speaking: false,
+                });
+            }
+            if !call_ask("prepare").unwrap_or(false) {
+                return Err("没有可用的系统语音引擎".to_string());
             }
             Ok(Self {
-                name: backend.name(),
-                backend,
-                screen_reader: features & IS_SCREEN_READER != 0,
-                reports_speaking: features & SUPPORTS_IS_SPEAKING != 0,
+                name: "系统语音".to_string(),
+                backend: Backend {
+                    voice: Voice::Engine,
+                },
+                screen_reader: false,
+                reports_speaking: true,
             })
         }
 
-        /// Whether the backend is still reading. Backends that cannot answer
-        /// fall back to the estimated end of the utterance.
+        /// Whether the backend is still reading. The screen reader path cannot
+        /// answer, so it falls back to the estimated end of the utterance.
         pub(super) fn speaking(&self, deadline: Option<Instant>) -> bool {
             if self.reports_speaking {
                 if let Some(speaking) = self.backend.is_speaking() {
@@ -764,6 +660,75 @@ mod android {
             }
             deadline.is_some_and(|deadline| Instant::now() < deadline)
         }
+    }
+
+    /// Calls a bridge method that answers yes or no, with text or without.
+    fn call(
+        name: &str,
+        signature: &str,
+        text: Option<(&str, bool)>,
+    ) -> Result<jni::sys::jboolean, ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        crate::android_bridge::with_env(move |env, _| {
+            let result = match text {
+                Some((text, interrupt)) => {
+                    let text = env.new_string(text)?;
+                    env.call_static_method(
+                        class,
+                        name,
+                        signature,
+                        &[JValue::Object(&text), JValue::Bool(u8::from(interrupt))],
+                    )?
+                }
+                None => env.call_static_method(class, name, signature, &[])?,
+            };
+            Ok(result.z()?)
+        })
+        .map_err(|_| ())
+    }
+
+    fn call_ask(name: &str) -> Result<bool, ()> {
+        call(name, ASK, None).map(|value| value == 1)
+    }
+
+    fn call_void(name: &str) -> Result<(), ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        crate::android_bridge::with_env(move |env, _| {
+            env.call_static_method(class, name, "()V", &[])?;
+            Ok(())
+        })
+        .map_err(|_| ())
+    }
+
+    fn call_float(name: &str, value: f32) -> Result<(), ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        crate::android_bridge::with_env(move |env, _| {
+            env.call_static_method(class, name, "(F)V", &[JValue::Float(value)])?;
+            Ok(())
+        })
+        .map_err(|_| ())
+    }
+
+    fn call_name(name: &str) -> Option<String> {
+        let class = crate::android_bridge::speech_class()?;
+        crate::android_bridge::with_env(move |env, _| {
+            let value = env
+                .call_static_method(class, name, "()Ljava/lang/String;", &[])?
+                .l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            let value = unsafe { jni::objects::JString::from_raw(value.into_raw()) };
+            Ok(Some(env.get_string(&value)?.into()))
+        })
+        .ok()
+        .flatten()
     }
 }
 
