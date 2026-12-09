@@ -51,10 +51,10 @@ if system == 'windows' or args.target:
     if system == 'linux':
         subprocess.run(['bash', str(recipe), str(helper)], check=True)
     if (not (helper/'recipe.sha256').is_file() or
-            (helper/'recipe.sha256').read_text().strip() != hashlib.sha256(recipe.read_bytes()).hexdigest()):
+            (helper/'recipe.sha256').read_text(encoding="utf-8").strip() != hashlib.sha256(recipe.read_bytes()).hexdigest()):
         raise SystemExit('Prepare the audio helper in MSYS2 MINGW64: bash packaging/windows/build-audio-helper.sh')
     # Include the exact upstream source and build recipe used for this standalone program.
-    source_archive = helper / (helper/'source.name').read_text().strip()
+    source_archive = helper / (helper/'source.name').read_text(encoding="utf-8").strip()
     helper_files = [
         (helper / 'ffmpeg.exe', 'tools/ffmpeg.exe'),
         (helper / 'COPYING.LGPLv2.1', 'licenses/ffmpeg/COPYING.LGPLv2.1'),
