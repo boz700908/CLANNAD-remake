@@ -584,7 +584,7 @@ mod android {
                 Voice::Engine => "speak",
             };
             match call(method, SPEAK, Some((text, interrupt))) {
-                Ok(1) => Ok(()),
+                Ok(true) => Ok(()),
                 _ => Err(()),
             }
         }
@@ -667,7 +667,7 @@ mod android {
         name: &str,
         signature: &str,
         text: Option<(&str, bool)>,
-    ) -> Result<jni::sys::jboolean, ()> {
+    ) -> Result<bool, ()> {
         let Some(class) = crate::android_bridge::speech_class() else {
             return Err(());
         };
@@ -690,7 +690,7 @@ mod android {
     }
 
     fn call_ask(name: &str) -> Result<bool, ()> {
-        call(name, ASK, None).map(|value| value == 1)
+        call(name, ASK, None)
     }
 
     fn call_void(name: &str) -> Result<(), ()> {
