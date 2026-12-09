@@ -1,13 +1,15 @@
 //! Screen reader and speech synthesis output.
 //!
 //! Every platform speaks through what it already has, the way CPyMO does, and
-//! nothing is linked in or loaded at run time. On the desktop that is a program
-//! the machine already ships: speech-dispatcher (which is also how Orca speaks)
-//! or eSpeak on Linux, `say` on macOS, `System.Speech` on Windows. Android talks
-//! to the platform's own text-to-speech engine and screen reader, iOS to
-//! `AVSpeechSynthesizer`, and the Switch to its own reader. The game never talks
-//! to a backend directly, so a missing or broken one costs the announcements and
-//! nothing else.
+//! nothing third-party is linked in or loaded at run time. On Linux and Windows
+//! that is a program the machine already ships: speech-dispatcher (which is
+//! also how Orca speaks) or eSpeak on Linux, `System.Speech` on Windows. On
+//! Apple platforms it is the system itself: macOS drives `NSSpeechSynthesizer`
+//! in the process, iOS posts to VoiceOver when it is on and falls back to
+//! `AVSpeechSynthesizer` when it is off. Android talks to the platform's own
+//! text-to-speech engine and screen reader, the Switch to its own reader. The
+//! game never talks to a backend directly, so a missing or broken one costs the
+//! announcements and nothing else.
 //!
 //! # Why a worker thread
 //!
@@ -626,13 +628,16 @@ fn apply_settings(shared: &'static Shared, engine: &mut Engine) {
     shared.lock().applied = Some(wanted);
 }
 
-/// iOS speech: the system synthesiser, through the bridge in `main.m`.
+/// iOS speech: VoiceOver when it is on, the system synthesiser when it is off.
 ///
-/// AVFoundation is Objective-C, and this crate deliberately has no Objective-C
-/// toolchain of its own, so the app's own entry point (which every iOS build
-/// already links) exposes four C functions over `AVSpeechSynthesizer`. Asking
-/// VoiceOver's state comes through the same bridge, which is what lets the game
-/// announce into a reader that is actually running.
+/// AVFoundation and UIKit are Objective-C, and this crate deliberately has no
+/// Objective-C toolchain of its own, so `packaging/ios/speech.m` (which the iOS
+/// build already compiles) exposes four C functions. With VoiceOver running
+/// they post an accessibility announcement, so the line is read with the voice
+/// and speed chosen in the system; with it off they drive
+/// `AVSpeechSynthesizer`. Asking VoiceOver's state comes through the same
+/// bridge, which is what lets the game announce into a reader that is actually
+/// running.
 #[cfg(target_os = "ios")]
 mod ios {
     use std::cell::Cell;
