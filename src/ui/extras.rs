@@ -170,6 +170,9 @@ impl Ui {
                     (Some(i), false) => (i + 1) % len,
                     (Some(i), true) => (i + len - 1) % len,
                 });
+                // 焦点换到哪个入口就报哪个。
+                let index = self.extras.focus.unwrap_or(0).min(len - 1);
+                self.narrator.announce(ENTRIES[index].1);
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Space | NamedKey::Enter) => {

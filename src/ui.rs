@@ -371,8 +371,8 @@ impl Ui {
         let title = match self.view {
             View::Title => "标题画面",
             View::Pause => "暂停片刻，继续阅读",
-            View::TitleConfirm => "返回标题确认",
-            View::QuitConfirm => "退出游戏确认",
+            View::TitleConfirm => "返回标题画面？",
+            View::QuitConfirm => "确定退出游戏吗？",
             View::Save => "保存存档",
             View::Load => "读取存档",
             View::History => "历史记录",
@@ -402,6 +402,10 @@ impl Ui {
         match self.view {
             View::Title => Some(self.title_item()),
             View::Pause => Some(self.pause_item()),
+            View::Save | View::Load => self.archive_item(),
+            View::History => self.history_item(),
+            View::CgGallery => self.gallery_item(),
+            View::Achievements => self.achievements_item(),
             View::Extras => Some(self.extras_item()),
             View::MusicRoom => self.music_item(),
             _ => None,

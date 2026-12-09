@@ -287,6 +287,8 @@ impl Ui {
         if self.view != View::CgGallery {
             return;
         }
+        // 换组或换张要报位置；放大、旋转不动画面内容，不插话。
+        let moved = matches!(c, Control::Group(_) | Control::Step(_) | Control::Frame(_));
         let s = &mut self.cg_gallery;
         match c {
             Control::Group(i) => s.select(i),
@@ -315,6 +317,11 @@ impl Ui {
             Control::Clean => {
                 s.clean = !s.clean;
                 s.clear_compare();
+            }
+        }
+        if moved {
+            if let Some(item) = self.gallery_item() {
+                self.narrator.announce(&item);
             }
         }
     }
@@ -431,5 +438,19 @@ mod tests {
         let restored = State::load(&path);
         assert_eq!(restored.seen, HashSet::from(["FGNG01B"]));
         fs::remove_dir_all(path).unwrap();
+    }
+}
+
+impl Ui {
+    /// CG 鉴赏页当前这一组的标题与张数。
+    pub(super) fn gallery_item(&self) -> Option<String> {
+        let state = &self.cg_gallery;
+        let group = ALBUM.groups.get(state.group)?;
+        Some(format!(
+            "{}，第{}张，共{}张",
+            group.title,
+            state.frame + 1,
+            group.frames.len().max(1)
+        ))
     }
 }
