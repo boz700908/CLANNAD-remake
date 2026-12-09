@@ -652,3 +652,10 @@ fn transport(f: &mut Frame, x: f32, y: f32, kind: Transport, rgb: [u8; 3]) {
         }
     }
 }
+
+impl Ui {
+    /// 音乐鉴赏室当前曲目；没有曲目时静默。
+    pub(super) fn music_item(&self) -> Option<String> {
+        TRACKS.get(self.music_room.current).map(|track| track.title.clone())
+    }
+}

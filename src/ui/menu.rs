@@ -1322,3 +1322,10 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
 }
+
+impl Ui {
+    /// 暂停菜单当前选中的项。
+    pub(super) fn pause_item(&self) -> String {
+        PAUSE_ITEMS[self.menu.selection].to_string()
+    }
+}

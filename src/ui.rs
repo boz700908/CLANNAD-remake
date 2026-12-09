@@ -368,7 +368,7 @@ impl Ui {
         if !self.narrator.enabled() {
             return;
         }
-        let text = match self.view {
+        let title = match self.view {
             View::Title => "标题画面",
             View::Pause => "暂停片刻，继续阅读",
             View::TitleConfirm => "返回标题确认",
@@ -388,7 +388,24 @@ impl Ui {
             View::Continue => "继续阅读",
             View::End | View::Play => return,
         };
-        self.narrator.announce(text);
+        // 界面名与第一项合成一句：分两次朗读时后一次会打断前一次，
+        // 玩家就只能听到其中一半。
+        match self.first_item() {
+            Some(item) => self.narrator.announce(&format!("{title}，{item}")),
+            None => self.narrator.announce(title),
+        }
+    }
+
+    /// 当前界面第一项的文字，各页从自己的焦点状态回答。
+    /// 没有实现这一项的页面只报界面名，等玩家自己移动过去再报。
+    fn first_item(&self) -> Option<String> {
+        match self.view {
+            View::Title => Some(self.title_item()),
+            View::Pause => Some(self.pause_item()),
+            View::Extras => Some(self.extras_item()),
+            View::MusicRoom => self.music_item(),
+            _ => None,
+        }
     }
 
     /// 当前台词的完整文本（含说话人），供复制快捷键使用。

@@ -895,3 +895,10 @@ impl Ui {
         }
     }
 }
+
+impl Ui {
+    /// 标题画面当前选中的菜单项。
+    pub(super) fn title_item(&self) -> String {
+        word_label(MENU_ITEMS[self.title.selection].0).to_string()
+    }
+}
