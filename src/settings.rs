@@ -74,7 +74,8 @@ pub struct Speech {
     pub dialogue: bool,
     pub choices: bool,
     pub notices: bool,
-    /// prism normalizes rate and volume to 0.0-1.0, 0.5 being neutral.
+    /// The speech layer normalizes rate and volume to 0.0-1.0, 0.5 being
+    /// neutral; each backend maps that onto its own scale.
     pub rate: f32,
     pub volume: f32,
 }
