@@ -544,7 +544,13 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                let signal = self.ui.key_pressed(&event.logical_key);
+                // A key is one way of asking; a finger is another. Both go
+                // through the same entry, so a page never had to tell them
+                // apart.
+                let signal = match ui::Intent::from_key(&event.logical_key) {
+                    Some(intent) => self.ui.intent(intent),
+                    None => self.ui.key_pressed(&event.logical_key),
+                };
                 self.signal(signal, events);
             }
             WindowEvent::RedrawRequested => {
@@ -724,12 +730,10 @@ impl App {
                 let signal = self.ui.mouse_released(MouseButton::Left, artwork);
                 self.signal(signal, events);
             }
-            ui::touch::Gesture::Key(key) => {
-                let signal = self.ui.key_pressed(&key);
+            ui::touch::Gesture::Intent(intent) => {
+                let signal = self.ui.intent(intent);
                 self.signal(signal, events);
             }
-            ui::touch::Gesture::Copy(append) => self.ui.copy_line(append),
-            ui::touch::Gesture::Help => self.ui.a11y_help(),
         }
     }
 }

@@ -566,3 +566,23 @@ impl Ui {
         });
     }
 }
+
+impl Ui {
+    /// 历史记录某一行的整句：说话人加台词。
+    fn history_row(&self, index: usize) -> Option<String> {
+        let row = self.history.rows.get(index)?;
+        let primary = primary_index(self.history.mode);
+        let name = row.names[primary].trim();
+        let line: String = row.lines[primary].trim().chars().take(120).collect();
+        Some(if name.is_empty() {
+            line
+        } else {
+            format!("{name}，{line}")
+        })
+    }
+
+    /// 历史记录页屏幕上第一条，进页与滚动后都用它。
+    pub(super) fn history_item(&self) -> Option<String> {
+        self.history_row(self.history.first_visible())
+    }
+}
