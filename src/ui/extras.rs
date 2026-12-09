@@ -172,7 +172,7 @@ impl Ui {
                 });
                 // 焦点换到哪个入口就报哪个。
                 let index = self.extras.focus.unwrap_or(0).min(len - 1);
-                self.narrator.announce(ENTRIES[index].1);
+                self.narrator.focus(ENTRIES[index].1);
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Space | NamedKey::Enter) => {

@@ -225,7 +225,7 @@ impl Ui {
         let signal = self.perform(Action::Music(control));
         if changed {
             if let Some(title) = self.music_item() {
-                self.narrator.announce(&title);
+                self.narrator.focus(&title);
             }
         }
         Some(signal)

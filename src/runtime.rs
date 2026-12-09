@@ -523,7 +523,13 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                let signal = self.ui.key_pressed(&event.logical_key);
+                // A key is one way of asking; a finger is another. Both go
+                // through the same entry, so a page never had to tell them
+                // apart.
+                let signal = match ui::Intent::from_key(&event.logical_key) {
+                    Some(intent) => self.ui.intent(intent),
+                    None => self.ui.key_pressed(&event.logical_key),
+                };
                 self.signal(signal, events);
             }
             WindowEvent::RedrawRequested => {
@@ -757,22 +763,26 @@ impl App {
             self.ui.cancel_touch();
         }
         // The accessibility gestures sit next to the pointer path rather than
-        // replacing it: a swipe sends the arrow key a keyboard would send, and
-        // a drag that already scrolled the page keeps its scrolling meaning.
+        // replacing it: a swipe asks for the direction a keyboard would ask
+        // for, and a drag that already scrolled the page keeps its scrolling
+        // meaning.
         if let Some(nav) = nav {
             let scrolled = self.touch.as_ref().is_some_and(|press| press.scrolled);
             let mut signal = None;
             let acted = match nav {
-                crate::ui::touch::Gesture::Key(key) if !scrolled && inside => {
-                    signal = Some(self.ui.key_pressed(&key));
+                crate::ui::touch::Gesture::Intent(intent) if !scrolled && inside => {
+                    signal = Some(self.ui.intent(intent));
                     true
                 }
-                crate::ui::touch::Gesture::Copy(append) => {
-                    self.ui.copy_line(append);
-                    true
-                }
-                crate::ui::touch::Gesture::Help => {
-                    self.ui.a11y_help();
+                // Copy, help and repeat are not about where the fingers were,
+                // so a drag that already scrolled must not swallow them.
+                crate::ui::touch::Gesture::Intent(
+                    intent @ (crate::ui::Intent::Copy
+                    | crate::ui::Intent::AppendCopy
+                    | crate::ui::Intent::Help
+                    | crate::ui::Intent::Repeat),
+                ) => {
+                    signal = Some(self.ui.intent(intent));
                     true
                 }
                 _ => false,

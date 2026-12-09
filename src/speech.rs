@@ -121,6 +121,7 @@ impl Speech {
             }
             inner.queue.clear();
             inner.stop_requested = inner.current.is_some();
+            inner.last = Some(text.clone());
             inner.queue.push_back(text);
         }
         shared.wake();
@@ -146,6 +147,77 @@ impl Speech {
             while inner.queue.len() >= MAX_QUEUED {
                 inner.queue.pop_front();
             }
+            inner.last = Some(text.clone());
+            inner.queue.push_back(text);
+        }
+        shared.wake();
+    }
+
+    // ---- The named ways in ---------------------------------------------
+
+    /// A page opened, with the item it puts the focus on.
+    ///
+    /// Said as one sentence: two announcements would cut each other off and
+    /// the player would hear only the second.
+    pub(crate) fn page(&self, name: &str, item: Option<&str>) {
+        match item.map(str::trim).filter(|item| !item.is_empty()) {
+            Some(item) => self.announce(&format!("{name}，{item}")),
+            None => self.announce(name),
+        }
+    }
+
+    /// The focus moved onto another item: a menu entry, a save slot, a track.
+    pub(crate) fn focus(&self, item: &str) {
+        self.announce(item);
+    }
+
+    /// A line of dialogue or narration, said whole rather than piecemeal.
+    pub(crate) fn say(&self, line: &str) {
+        self.announce(line);
+    }
+
+    /// A question the player has to answer.
+    pub(crate) fn confirm(&self, question: &str) {
+        self.announce(question);
+    }
+
+    /// Says the last thing again because the player asked for it.
+    pub(crate) fn repeat(&self) {
+        let last = shared().lock().last.clone();
+        if let Some(last) = last {
+            self.say_again(&last);
+        }
+    }
+
+    /// What a copy gesture should put on the clipboard: the last thing said,
+    /// or what was copied before followed by it when appending.
+    pub(crate) fn copy_text(&self, append: bool) -> Option<String> {
+        let inner = shared().lock();
+        let last = inner.last.as_ref()?;
+        Some(match inner.copied.as_ref() {
+            Some(before) if append => format!("{before}\n{last}"),
+            _ => last.clone(),
+        })
+    }
+
+    /// Remembers what the clipboard now holds, so a later append grows it.
+    pub(crate) fn note_copied(&self, text: Option<String>) {
+        shared().lock().copied = text;
+    }
+
+    /// Speaks `text` even though it may be the same as the last thing said:
+    /// a repeat is an answer to a key, not a state change.
+    fn say_again(&self, text: &str) {
+        let Some(text) = sanitize(text) else { return };
+        let shared = shared();
+        {
+            let mut inner = shared.lock();
+            inner.recover();
+            if !inner.active() {
+                return;
+            }
+            inner.queue.clear();
+            inner.stop_requested = inner.current.is_some();
             inner.queue.push_back(text);
         }
         shared.wake();
@@ -218,6 +290,10 @@ struct Inner {
     queue: VecDeque<String>,
     /// Text the backend is reading now.
     current: Option<String>,
+    /// The last text handed to the queue, for the repeat and copy gestures.
+    last: Option<String>,
+    /// What a copy gesture put on the clipboard, for a later append.
+    copied: Option<String>,
     /// When [`Self::current`] is estimated to end, for backends that cannot
     /// report whether they are still speaking.
     deadline: Option<Instant>,
@@ -243,6 +319,8 @@ impl Default for Inner {
             status: Status::Pending,
             queue: VecDeque::new(),
             current: None,
+            last: None,
+            copied: None,
             deadline: None,
             started: None,
             stop_requested: false,
@@ -317,6 +395,69 @@ fn shared() -> &'static Shared {
         inner: Mutex::new(Inner::default()),
         worker: OnceLock::new(),
     })
+}
+
+/// Puts `text` on the system clipboard.
+///
+/// Android goes through the bridge class that already owns the platform's
+/// speech services; a desktop hands the text to a tool the platform ships
+/// (`wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip`); iOS and Switch have no
+/// clipboard the game can reach and say so.
+pub(crate) fn copy_to_clipboard(text: &str) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        android::copy_clipboard(text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        clipboard::set(text)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+mod clipboard {
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(super) fn set(text: &str) -> bool {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        #[cfg(target_os = "windows")]
+        const TOOLS: &[(&str, &[&str])] = &[("clip", &[])];
+        #[cfg(target_os = "macos")]
+        const TOOLS: &[(&str, &[&str])] = &[("pbcopy", &[])];
+        #[cfg(target_os = "linux")]
+        const TOOLS: &[(&str, &[&str])] = &[
+            ("wl-copy", &[]),
+            ("xclip", &["-selection", "clipboard"]),
+            ("xsel", &["--clipboard", "--input"]),
+        ];
+
+        TOOLS.iter().any(|(program, args)| {
+            let Ok(mut child) = Command::new(program)
+                .args(*args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                return false;
+            };
+            let Some(mut stdin) = child.stdin.take() else {
+                return false;
+            };
+            if stdin.write_all(text.as_bytes()).is_err() {
+                let _ = child.kill();
+                return false;
+            }
+            drop(stdin);
+            child.wait().is_ok_and(|status| status.success())
+        })
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    pub(super) fn set(_text: &str) -> bool {
+        false
+    }
 }
 
 /// Trims and flattens text into something a synthesizer reads as one sentence:
@@ -717,6 +858,30 @@ mod android {
 
     fn call_ask(name: &str) -> Result<bool, ()> {
         call(name, ASK, None)
+    }
+
+    /// Calls a bridge method that takes one string and answers yes or no.
+    fn call_text(name: &str, text: &str) -> Result<bool, ()> {
+        let Some(class) = crate::android_bridge::speech_class() else {
+            return Err(());
+        };
+        let text = text.to_string();
+        crate::android_bridge::with_env(move |env, _| {
+            let text = env.new_string(&text)?;
+            let result = env.call_static_method(
+                class,
+                name,
+                "(Ljava/lang/String;)Z",
+                &[JValue::Object(&text)],
+            )?;
+            Ok(result.z()?)
+        })
+        .map_err(|_| ())
+    }
+
+    /// Puts text on the clipboard through the same bridge class.
+    pub(super) fn copy_clipboard(text: &str) -> bool {
+        call_text("copy", text).unwrap_or(false)
     }
 
     fn call_void(name: &str) -> Result<(), ()> {

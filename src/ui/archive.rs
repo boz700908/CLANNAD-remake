@@ -470,7 +470,7 @@ impl Ui {
         // 换格与换页要报现在这一格；Enter 的动作自己会报结果，不重叠。
         if !matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) {
             if let Some(item) = self.archive_item() {
-                self.narrator.announce(&item);
+                self.narrator.focus(&item);
             }
         }
         Some(Signal::None)
