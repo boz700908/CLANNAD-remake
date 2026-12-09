@@ -421,6 +421,18 @@ impl Ui {
         }
     }
 
+    /// 场景选择页的第一项：开场场景列表的第一张。
+    fn scenes_item(&self) -> Option<String> {
+        OPENING_SHOTS
+            .first()
+            .map(|(_, label, _)| format!("{label}，开场场景"))
+    }
+
+    /// 制作人员页的第一项：最先出现的署名。
+    fn credits_item(&self) -> Option<String> {
+        Some("原作，Key".to_string())
+    }
+
     /// 当前界面第一项的文字，各页从自己的焦点状态回答。
     /// 没有实现这一项的页面只报界面名，等玩家自己移动过去再报。
     fn first_item(&self) -> Option<String> {
@@ -433,6 +445,12 @@ impl Ui {
             View::Achievements => self.achievements_item(),
             View::Extras => Some(self.extras_item()),
             View::MusicRoom => self.music_item(),
+            View::Settings => Some(self.settings_item()),
+            View::Fonts => Some(self.fonts_item()),
+            View::Scenes => self.scenes_item(),
+            View::Credits => self.credits_item(),
+            View::Timeline => self.timeline_item(),
+            View::Continue => self.continue_item(),
             _ => None,
         }
     }
