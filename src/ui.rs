@@ -28,6 +28,7 @@ mod music_room;
 mod diagnostics;
 mod fonts;
 mod history;
+mod intent;
 mod menu;
 mod original_art;
 mod preferences;
@@ -37,6 +38,8 @@ mod settings_input;
 mod stage;
 mod true_credits;
 mod after_captions;
+
+pub(crate) use intent::Intent;
 mod text;
 mod title;
 mod toast;
@@ -364,6 +367,36 @@ impl Ui {
     }
     /// 进入一个界面时朗读界面名和第一项，遵循“进页报第一项”的约定。
     /// 界面切换本身是事件，因此这里不做任何轮询。
+    /// Carries out one request from the player, whatever produced it.
+    ///
+    /// A key and a finger both land here, so every page sees the same handful
+    /// of requests. The ones that are more than a key press — copy, help,
+    /// repeat — are done here; the rest are handed to the page as the key it
+    /// already understands.
+    pub(crate) fn intent(&mut self, intent: Intent) -> Signal {
+        match intent {
+            Intent::Copy => {
+                self.copy_line(false);
+                Signal::None
+            }
+            Intent::AppendCopy => {
+                self.copy_line(true);
+                Signal::None
+            }
+            Intent::Help => {
+                self.a11y_help();
+                Signal::None
+            }
+            Intent::Repeat => {
+                self.narrator.repeat();
+                Signal::None
+            }
+            other => match other.key() {
+                Some(key) => self.key_pressed(&key),
+                None => Signal::None,
+            },
+        }
+    }
     fn announce_view(&mut self) {
         if !self.narrator.enabled() {
             return;
@@ -390,9 +423,12 @@ impl Ui {
         };
         // 界面名与第一项合成一句：分两次朗读时后一次会打断前一次，
         // 玩家就只能听到其中一半。
-        match self.first_item() {
-            Some(item) => self.narrator.announce(&format!("{title}，{item}")),
-            None => self.narrator.announce(title),
+        // 确认框报的是它问的问题，其余页面报页面名加焦点上的那一项。
+        if matches!(self.view, View::TitleConfirm | View::QuitConfirm) {
+            self.narrator.confirm(title);
+        } else {
+            let item = self.first_item();
+            self.narrator.page(title, item.as_deref());
         }
     }
 
@@ -433,12 +469,21 @@ impl Ui {
     ///
     /// 安卓分支没有引入剪贴板依赖，这里如实说明，而不是静默失败。
     pub(super) fn copy_line(&mut self, append: bool) {
-        let _ = append;
-        if self.current_line().is_none() {
+        let Some(text) = self.narrator.copy_text(append) else {
             self.notify("当前没有可复制的台词。");
             return;
+        };
+        if !crate::speech::copy_to_clipboard(&text) {
+            self.notify("当前平台的剪贴板尚未接入。");
+            return;
         }
-        self.notify("当前平台的剪贴板尚未接入。");
+        self.narrator.note_copied(Some(text));
+        // 反馈排队排在原文之后：它回答的是这次按键，但不能盖掉刚复制的那句。
+        self.notify(if append {
+            "已追加到剪贴板。"
+        } else {
+            "已复制到剪贴板。"
+        });
     }
     pub(crate) fn notify(&mut self, text: impl Into<String>) {
         let text = text.into();

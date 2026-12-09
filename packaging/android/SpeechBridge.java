@@ -1,6 +1,8 @@
 package org.springhill.clannadremake;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.icu.text.BreakIterator;
 import android.media.AudioAttributes;
@@ -261,6 +263,37 @@ final class SpeechBridge {
     }
 
     /** Stops whatever the screen reader is reading. */
+    /**
+     * Puts text on the clipboard, for the copy and append gestures.
+     *
+     * <p>The caller decides what goes there; this only hands it to the
+     * platform. A refusal is reported instead of thrown, like everything else
+     * here, so a copy that cannot happen never interrupts the game.
+     */
+    static boolean copy(String text) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        final Context value;
+        synchronized (LOCK) {
+            value = context;
+        }
+        if (value == null) {
+            return false;
+        }
+        try {
+            ClipboardManager manager =
+                    (ClipboardManager) value.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) {
+                return false;
+            }
+            manager.setPrimaryClip(ClipData.newPlainText("CLANNAD", text));
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     static void interrupt() {
         final Context ctx = installed();
         if (ctx == null) {

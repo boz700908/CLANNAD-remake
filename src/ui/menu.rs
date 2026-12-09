@@ -769,7 +769,7 @@ impl Ui {
                 if self.menu.select(index) {
                     self.audio.play_menu_hover();
                 }
-                self.narrator.announce(PAUSE_ITEMS[index]);
+                self.narrator.focus(PAUSE_ITEMS[index]);
                 Some(Signal::None)
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) => {

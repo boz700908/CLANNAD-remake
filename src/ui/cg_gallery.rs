@@ -321,7 +321,7 @@ impl Ui {
         }
         if moved {
             if let Some(item) = self.gallery_item() {
-                self.narrator.announce(&item);
+                self.narrator.focus(&item);
             }
         }
     }

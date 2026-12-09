@@ -407,7 +407,7 @@ impl Ui {
         // 上下移动就报刚落到的那一条。
         let line = state.selected_line();
         if let Some(line) = line {
-            self.narrator.announce(&line);
+            self.narrator.focus(&line);
         }
         Some(Signal::None)
     }

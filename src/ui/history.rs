@@ -266,7 +266,7 @@ impl Ui {
                     };
                     // Tab 换行就是焦点移动，报出刚选中的那一行。
                     if let Some(line) = self.history_row(index) {
-                        self.narrator.announce(&line);
+                        self.narrator.focus(&line);
                     }
                     return Some(Signal::None);
                 }
@@ -287,7 +287,7 @@ impl Ui {
         let signal = self.perform(Action::Scroll(delta));
         // 滚动换的是屏幕上第一条，报它等于报了玩家现在看的位置。
         if let Some(line) = self.history_item() {
-            self.narrator.announce(&line);
+            self.narrator.focus(&line);
         }
         Some(signal)
     }
