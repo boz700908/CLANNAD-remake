@@ -2467,10 +2467,6 @@ impl Director {
     fn seek_entry(&mut self, id: &str, calendar: Option<&str>, day: Option<i32>) -> Result<()> {
         self.replay_entry(id, calendar, day, &|| false)
     }
-    /// Replay only on a private director; cancellation leaves the live scene intact.
-    pub fn seek_cancellable(&mut self, id: &str, cancelled: &dyn Fn() -> bool) -> Result<()> {
-        self.replay_entry(id, None, None, cancelled)
-    }
     fn replay_entry(
         &mut self,
         id: &str,
