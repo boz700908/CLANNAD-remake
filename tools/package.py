@@ -33,8 +33,10 @@ if system == 'windows' or args.target:
     # Cargo identifies the matching binary and pack even with custom target dirs
     # or multiple profiles/toolchains in the same checkout.
     target = args.target or 'x86_64-pc-windows-msvc'
-    command = ['cargo', 'build', '--locked', '--bin', 'clannad-remake', '--target', target,
+    command = ['cargo', 'build', '--locked', '--bin', 'clannad-remake',
                '--message-format=json-render-diagnostics']
+    if args.target:
+        command.extend(['--target', target])
     if args.profile == 'release':
         command.append('--release')
     if args.accessibility:
