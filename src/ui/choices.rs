@@ -304,8 +304,20 @@ impl Ui {
                 text.style.centered = true;
                 text.style.tracking = 0.04;
             }
+            let chosen = self.settings.mark_choices
+                && self.timeline.journal.was_chosen(&self.director, index);
+            if chosen {
+                let size = (h * 0.38).clamp(10., 14.);
+                frame.text(
+                    format!("choice_mark{index}"),
+                    "已选",
+                    [x + w - 72., y + (h - size * 1.5) * 0.5, 40., h],
+                    size,
+                    [157, 62, 91, (255. * alpha) as u8],
+                );
+            }
             // Geometry is stable throughout the entrance and hover transition.
-            let spoken = super::text::speech_languages(self.settings.text_mode)
+            let mut spoken = super::text::speech_languages(self.settings.text_mode)
                 .iter()
                 .map(|target| {
                     if *target == FontTarget::Japanese {
@@ -316,6 +328,9 @@ impl Ui {
                 })
                 .collect::<Vec<_>>()
                 .join("，");
+            if chosen {
+                spoken.push_str("，已选过");
+            }
             self.buttons.push(Button::named(
                 format!("choice/{index}"),
                 spoken,

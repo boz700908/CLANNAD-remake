@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 120
     env:
       CARGO_BUILD_JOBS: '2'
+      CLANNAD_RESOURCE_ROOT: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v7
         with:

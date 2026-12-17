@@ -1275,8 +1275,8 @@ impl Ui {
                 if self.view == View::Play {
                     self.save_before_choice(i);
                     if let Ok(cues) = self.director.choose(i) {
-                        if let Some(cursor) = &mut self.timeline.journal.cursor {
-                            cursor.1 = Some(i);
+                        if !self.review_mode && !self.timeline.journal.choose(i) {
+                            self.notify("已选记录保存失败，本次游戏仍可查看");
                         }
 
                         if !self.director.state.effects.preserve_scene_voice {
