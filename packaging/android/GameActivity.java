@@ -97,6 +97,7 @@ public final class GameActivity extends NativeActivity {
             if (isFinishing() || isDestroyed() || timelineSearch != null) return;
             android.widget.EditText input = new android.widget.EditText(this);
             input.setSingleLine(true);
+            input.setContentDescription("搜索场景、人物或台词");
             input.setHint("搜索场景、人物或台词");
             input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
                     | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -106,6 +107,7 @@ public final class GameActivity extends NativeActivity {
             else input.setSelection(input.length());
 
             android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle("搜索时间线")
                     .setView(input)
                     .setNegativeButton("取消", null)
                     .setPositiveButton("搜索", (d, which) -> submitTimelineSearch(input.getText().toString()))
@@ -121,11 +123,11 @@ public final class GameActivity extends NativeActivity {
                 return true;
             });
             dialog.setOnDismissListener(d -> {timelineSearch=null;a11yNativeWindow(false);});
+            timelineSearch = dialog;
+            dialog.show();
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
             input.requestFocus();
             a11yNativeWindow(true);
-            timelineSearch = dialog;
-            dialog.show();
         });
     }
 
