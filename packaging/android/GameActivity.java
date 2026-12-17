@@ -21,6 +21,30 @@ import android.view.WindowManager;
 public final class GameActivity extends NativeActivity {
     static { System.loadLibrary("clannad_remake"); }
     private static native void gamepadRemoved();
+    private static native boolean accessibilityEnabled();
+    static native void accessibilitySubscreenTouch(long id,int phase,float x,float y,long target);
+    private AccessibilityBridge accessibility;
+    private boolean accessibilitySetup=true;
+    public synchronized boolean a11ySpeak(String text,long id){return accessibility!=null && accessibility.speak(text,id);}
+    public synchronized int a11yStatus(long id){return accessibility==null?AccessibilityBridge.FAILED:accessibility.status(id);}
+    public synchronized void a11yStop(){if(accessibility!=null)accessibility.stop();}
+    public String a11yClipboard(){
+        android.content.ClipData clip=getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+        return clip==null||clip.getItemCount()==0?"":clip.getItemAt(0).coerceToText(this).toString();
+    }
+    public void a11ySetClipboard(String text){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("CLANNAD",text));}
+    public void a11yVibrate(int ms){runOnUiThread(()->{
+        android.os.Vibrator vibrator=(android.os.Vibrator)getSystemService(VIBRATOR_SERVICE);
+        if(vibrator==null||!vibrator.hasVibrator())return;
+        if(Build.VERSION.SDK_INT>=26)vibrator.vibrate(android.os.VibrationEffect.createOneShot(ms,android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+        else vibrator.vibrate(ms);
+    });}
+    public void a11yNativeWindow(boolean open){if(accessibility!=null){if(open)accessibility.beginNativeWindow();else accessibility.endNativeWindow();}}
+    @Override public void startActivityForResult(Intent intent,int request){
+        a11yNativeWindow(true);
+        try{super.startActivityForResult(intent,request);}catch(RuntimeException error){a11yNativeWindow(false);throw error;}
+    }
+
     private final SparseBooleanArray controllers = new SparseBooleanArray();
     private final InputManager.InputDeviceListener controllerListener = new InputManager.InputDeviceListener() {
         public void onInputDeviceAdded(int id) {
@@ -95,9 +119,10 @@ public final class GameActivity extends NativeActivity {
                 }
                 return true;
             });
-            dialog.setOnDismissListener(d -> timelineSearch = null);
+            dialog.setOnDismissListener(d -> {timelineSearch=null;a11yNativeWindow(false);});
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
             input.requestFocus();
+            a11yNativeWindow(true);
             timelineSearch = dialog;
             dialog.show();
         });
@@ -120,6 +145,7 @@ public final class GameActivity extends NativeActivity {
     public int openOriginalResource(String uri) throws java.io.IOException { return originalAudio.open(uri); }
     public void originalAudioStatus(String state, String detail) {
         originalAudio.status(state, detail);
+        if(accessibility!=null && "done".equals(state) && accessibilitySetup){accessibilitySetup=false;a11yNativeWindow(false);}
         if (!"checking".equals(state)) runOnUiThread(() -> subscreen.gameReady("done".equals(state)));
     }
     private final HdArtwork hdArtwork = new HdArtwork(this);
@@ -133,6 +159,7 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        a11yNativeWindow(false);
         if (request == SAVE_REQUEST) {
             android.net.Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
             saveDirectoryPicked(uri == null ? "" : uri.toString(), "");
@@ -145,6 +172,7 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if(accessibilityEnabled()){accessibility=new AccessibilityBridge(this);a11yNativeWindow(true);}
         InputManager inputs = getSystemService(InputManager.class);
         inputs.registerInputDeviceListener(controllerListener, null);
         for (int id : inputs.getInputDeviceIds()) controllerListener.onInputDeviceAdded(id);
@@ -216,6 +244,7 @@ public final class GameActivity extends NativeActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if(accessibility!=null)accessibility.focused(hasFocus);
         if (hasFocus) enterFullscreen();
     }
 
@@ -264,6 +293,7 @@ public final class GameActivity extends NativeActivity {
 
     @Override
     protected void onPause() {
+        if(accessibility!=null){accessibility.resumed(false);accessibility.stop();}
         getWindow().getDecorView().removeCallbacks(refreshBudget);
         subscreen.suspend();
         super.onPause();
@@ -272,6 +302,7 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if(accessibility!=null)accessibility.resumed(true);
         refreshBudget.run();
         subscreen.resume();
     }
@@ -280,6 +311,7 @@ public final class GameActivity extends NativeActivity {
     protected void onDestroy() {
         // Wake winit before NativeActivity waits for the Rust thread to return.
         requestExit();
+        if(accessibility!=null)accessibility.close();
         if (timelineSearch != null) timelineSearch.dismiss();
         subscreen.stop();
         getSystemService(InputManager.class).unregisterInputDeviceListener(controllerListener);

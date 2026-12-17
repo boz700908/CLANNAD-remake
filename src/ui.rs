@@ -47,6 +47,7 @@ mod text;
 mod title;
 mod toast;
 mod timeline;
+mod accessibility;
 pub(crate) use timeline::navigator::texture as timeline_navigation_texture;
 
 const INK: [u8; 4] = [35, 51, 57, 255];
@@ -132,6 +133,7 @@ pub enum Action {
     ReplayPreview,
     Skip,
     HistoryVoice(String),
+    HistoryRead(usize),
     HistoryJump(usize),
     FavoriteLine(usize),
     FinishHistoryJump,
@@ -165,8 +167,19 @@ pub enum Signal {
 pub struct Button {
     pub rect: Rect,
     pub action: Action,
+    semantic: Option<(String, String)>,
+}
+impl Button {
+    fn new(rect: Rect, action: Action) -> Self {
+        let semantic = accessibility::action_semantic(&action);
+        Self { rect, action, semantic }
+    }
+    fn named(id: impl Into<String>, name: impl Into<String>, rect: Rect, action: Action) -> Self {
+        Self { rect, action, semantic: Some((id.into(), name.into())) }
+    }
 }
 pub struct Ui {
+    accessibility: accessibility::State,
     pub engine: Engine,
     pub audio: Audio,
     pub view: View,
@@ -323,6 +336,7 @@ impl Ui {
         audio.apply_settings(&settings.audio);
         let music_room = music_room::State::load(&save_dir);
         Ok(Self {
+            accessibility: Default::default(),
             cg_gallery: cg_gallery::State::load(&save_dir),
             achievements: achievements::State::load(&save_dir, &story_progress),
             legacy_import: Default::default(),
@@ -406,7 +420,9 @@ impl Ui {
         })
     }
     pub(crate) fn notify(&mut self, text: impl Into<String>) {
-        self.toast = Some((text.into(), Instant::now()));
+        let text = text.into();
+        self.accessibility_notify(&text);
+        self.toast = Some((text, Instant::now()));
     }
     pub fn start_audio(&mut self) {
         self.audio = Audio::new();
@@ -443,6 +459,7 @@ impl Ui {
             / 1000.
     }
     fn line_changed(&mut self) {
+        self.accessibility_new_line();
         self.line_started = Instant::now();
         self.reveal_all = false;
         self.line_completed_ms = None;
@@ -667,6 +684,7 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
+        self.accessibility_before_action(&action);
         if self.loader.busy() {
             match action {
                 Action::Back => {
@@ -1185,6 +1203,7 @@ impl Ui {
             Action::FavoriteLine(index) => self.toggle_history_favorite(index),
             Action::HistoryJump(index) => self.begin_history_jump(index),
             Action::FinishHistoryJump => {}
+            Action::HistoryRead(index) => self.accessibility_read_history(index),
             Action::HistoryVoice(id) => {
                 if self.audio.previewing_clip(&id) {
                     self.audio.stop_preview();
@@ -1327,6 +1346,7 @@ impl Ui {
     }
 
     pub fn update(&mut self) {
+        self.accessibility_tick();
         if self.poll_load() {
             return;
         }
@@ -1436,6 +1456,7 @@ impl Ui {
             && self.director.is_message()
             && self.complete()
             && !self.audio.speaking()
+            && self.accessibility_auto_ready()
             && self.line_completed_ms.is_some_and(|completed| {
                 self.director.now_ms.saturating_sub(completed) >= self.settings.auto_wait_ms(self.displayed_character_count())
             })
@@ -1535,7 +1556,7 @@ impl Ui {
             f.text.last_mut().unwrap().style.weight = glyphon::Weight::MEDIUM;
         }
         if enabled {
-            self.buttons.push(Button { rect, action });
+            self.buttons.push(Button::named(id, label, rect, action));
         }
     }
     fn reading_button(&mut self, f: &mut Frame, id: &str, label: &str, rect: Rect, action: Action) {
@@ -1561,7 +1582,7 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button { rect, action });
+        self.buttons.push(Button::named(id, label, rect, action));
     }
 
     fn draw_direction_layers(&self, f: &mut Frame, state: &StageState, now: u64, text_fade: f32) {
@@ -1826,6 +1847,11 @@ impl Ui {
     }
 
     pub fn frame(&mut self) -> Frame {
+        let mut frame = self.visual_frame();
+        self.accessibility_frame(&mut frame);
+        frame
+    }
+    fn visual_frame(&mut self) -> Frame {
         self.controller_leave_page();
         if self.menu.needs_sync(self.view) {
             self.menu_view_changed();
@@ -2125,10 +2151,7 @@ impl Ui {
                                 24.,
                                 INK,
                             );
-                            self.buttons.push(Button {
-                                rect,
-                                action: Action::Jump((*id).into()),
-                            });
+                            self.buttons.push(Button::new(rect, Action::Jump((*id).into())));
                         }
                     }
                     View::Settings => self.draw_settings(&mut f),

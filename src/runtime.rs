@@ -382,10 +382,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                self.ui.accessibility_suspend(value);
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.ui.audio.set_focused(focused);
+                self.ui.accessibility_suspend(!focused || self.occluded);
                 #[cfg(target_os = "android")]
                 if self.renderer.is_some() {
                     self.set_android_active(focused);
@@ -578,6 +580,7 @@ impl ApplicationHandler for App {
                 #[cfg(not(target_os = "android"))]
                 let advance = true;
                 if advance { self.ui.update(); }
+                if let Some(signal)=self.ui.take_accessibility_signal(){self.signal(signal,events);}
                 let ignore_safe_area = self.ui.ignores_safe_area();
                 if let Some(renderer) = &self.renderer {
                     self.ui.set_display_bounds(
@@ -685,6 +688,16 @@ impl App {
         for command in crate::dualscreen::android::take() {
             if !self.active || !self.original_audio.ready || !self.ui.subscreen_reading() {
                 break;
+            }
+            if cfg!(feature="accessibility"){
+                if let Some(key)=command.arrow(){
+                    let signal=self.ui.key_pressed(&key);self.signal(signal,events);continue;
+                }
+                match command{
+                    Cmd::Advance=>{let signal=self.ui.key_pressed(&Key::Named(NamedKey::Enter));self.signal(signal,events);continue;}
+                    Cmd::History(true)=>{let signal=self.ui.perform(Action::Open(View::History));self.signal(signal,events);continue;}
+                    _=>{}
+                }
             }
             if self.ui.view != View::Play && !matches!(command, Cmd::Back | Cmd::Theme(_) | Cmd::Up | Cmd::Down | Cmd::Left | Cmd::Right) {
                 continue;
@@ -853,6 +866,7 @@ impl App {
             return;
         }
         self.active = active;
+        self.ui.accessibility_suspend(!active);
         #[cfg(target_os = "android")]
         if !active {
             self.pad.suspend();
@@ -893,6 +907,11 @@ impl App {
         let ignore_safe_area = self.ui.ignores_safe_area();
         let p = renderer.logical_pointer(touch.location.x as f32, touch.location.y as f32, ignore_safe_area);
         let inside = renderer.touch_in_bounds(touch.location.x as f32, touch.location.y as f32, ignore_safe_area);
+        if cfg!(feature="accessibility"){
+            use clannad_remake::accessibility::gesture::Phase as P;
+            let phase=match touch.phase{TouchPhase::Started=>P::Start,TouchPhase::Moved=>P::Move,TouchPhase::Ended=>P::End,TouchPhase::Cancelled=>P::Cancel};
+            let signal=self.ui.accessibility_touch(touch.id,phase,p.0,p.1);self.signal(signal,events);return;
+        }
         if touch.phase == TouchPhase::Started { self.ui.mouse_activity(); }
         let phase = match touch.phase {
             TouchPhase::Started => Phase::Start,
@@ -1186,7 +1205,7 @@ impl App {
         let y = touch.location.y as f32;
         // 菜单类页面（暂停 / 存档 / 设置 / 标题）和选项界面里，方向就是「移动光标」。
         // 这时再用「下 = 推进」会直接把玩家的选择吞掉，所以先按方向键走。
-        let navigating = self.ui.view != View::Play
+        let navigating = cfg!(feature="accessibility") || self.ui.view != View::Play
             || !self.ui.director.choice_options().is_empty();
         let command = if navigating {
             if x <= -0.55 {

@@ -108,6 +108,7 @@ impl Ui {
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
+        self.accessibility_note_input();
         if self.is_fast_forwarding() {
             self.stop_skipping();
             self.inputs.skip_clicks.insert(button);

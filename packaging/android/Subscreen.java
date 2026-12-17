@@ -320,6 +320,10 @@ final class Subscreen implements DisplayManager.DisplayListener {
         private final List<String> choices = new ArrayList<>();
         private final Path path = new Path();
 
+        private boolean accessible;
+        private final List<String> accessibleNames=new ArrayList<>();
+        private final List<Long> accessibleIds=new ArrayList<>();
+        private final List<Boolean> accessibleFocus=new ArrayList<>();
         private String mode = "idle";
         /** 纸面主题：`auto` 色相染纸 / `classic` 固定雾蓝 / `night` 深色页。 */
         private String theme = "auto";
@@ -435,6 +439,14 @@ final class Subscreen implements DisplayManager.DisplayListener {
         void apply(String json) {
             try {
                 JSONObject panel = new JSONObject(json);
+                accessible=panel.optBoolean("a11yEnabled",false);
+                accessibleNames.clear();accessibleIds.clear();accessibleFocus.clear();
+                JSONArray rows=panel.optJSONArray("a11y");
+                if(rows!=null)for(int i=0;i<rows.length();i++){
+                    JSONObject node=rows.getJSONObject(i);accessibleNames.add(node.getString("text"));
+                    accessibleIds.add(node.getLong("id"));accessibleFocus.add(node.optBoolean("focused",false));
+                }
+                if(accessible)setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 mode = panel.getString("m");
                 speaker = panel.optString("spk", "");
                 content = panel.optString("txt", "");
@@ -838,6 +850,7 @@ final class Subscreen implements DisplayManager.DisplayListener {
         protected void onDraw(Canvas canvas) {
             if (owner.view != this) return;
             try {
+                if(accessible){drawAccessiblePanel(canvas);owner.publish("choice".equals(mode)?CHOICES:READING);return;}
                 drawPanel(canvas);
                 boolean visible = isShown() && getWindowVisibility() == VISIBLE
                     && getWidth() > 0 && getHeight() > 0;
@@ -853,6 +866,35 @@ final class Subscreen implements DisplayManager.DisplayListener {
             }
         }
 
+        private float accessibleRowHeight(){return(getHeight()-48f*unit())/6f;}
+        private void drawAccessiblePanel(Canvas canvas){
+            canvas.drawColor(cPaper);ink.setColor(cInk);ink.setTextSize(16f*unit());
+            canvas.drawText("CLANNAD",16f*unit(),28f*unit(),ink);
+            float height=accessibleRowHeight(),top=48f*unit();
+            for(int i=0;i<accessibleNames.size();i++){
+                float y=top+i*height;
+                if(accessibleFocus.get(i)){fill.setColor(cSelected);canvas.drawRect(0,y,getWidth(),y+height,fill);
+                    fill.setColor(cAccent);canvas.drawRect(0,y,3f*unit(),y+height,fill);}
+                ink.setTextSize(17f*unit());String name=accessibleNames.get(i);
+                StaticLayout text=StaticLayout.Builder.obtain(name,0,name.length(),ink,Math.max(1,getWidth()-(int)(32f*unit())))
+                    .setMaxLines(3).setIncludePad(false).build();
+                canvas.save();canvas.translate(16f*unit(),y+8f*unit());text.draw(canvas);canvas.restore();
+            }
+        }
+        private boolean accessibleTouch(MotionEvent event){
+            int action=event.getActionMasked(),changed=event.getActionIndex();
+            for(int i=0;i<event.getPointerCount();i++){
+                if(action!=MotionEvent.ACTION_MOVE&&action!=MotionEvent.ACTION_CANCEL&&i!=changed)continue;
+                int phase=action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN?0
+                    :action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP?2
+                    :action==MotionEvent.ACTION_CANCEL?3:1;
+                int row=(int)Math.floor((event.getY(i)-48f*unit())/accessibleRowHeight());
+                long target=row>=0&&row<accessibleIds.size()?accessibleIds.get(row):0;
+                GameActivity.accessibilitySubscreenTouch(event.getPointerId(i),phase,event.getX(i)*1280f/Math.max(1,getWidth()),
+                    event.getY(i)*720f/Math.max(1,getHeight()),target);
+            }
+            return true;
+        }
         private void drawPanel(Canvas canvas) {
             int width = getWidth();
             int height = getHeight();
@@ -1529,6 +1571,7 @@ final class Subscreen implements DisplayManager.DisplayListener {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if(accessible&&owner.view==this)return accessibleTouch(event);
             if (owner.view != this || owner.state < READING || !validPanel) return false;
             int action = event.getActionMasked();
             if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_DOWN

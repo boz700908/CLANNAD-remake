@@ -5,6 +5,16 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const LANGUAGE_GAP: f32 = 6.;
 
+/// Display stacks the secondary block first. Speech always starts with the
+/// selected primary language, independently of visual block order.
+pub(super) fn speech_languages(mode:TextMode)->&'static [FontTarget] {
+    match mode {
+        TextMode::Chinese=>&[FontTarget::Game],TextMode::Japanese=>&[FontTarget::Japanese],
+        TextMode::BilingualChinese=>&[FontTarget::Game,FontTarget::Japanese],
+        TextMode::BilingualJapanese=>&[FontTarget::Japanese,FontTarget::Game],
+    }
+}
+
 pub(super) struct LanguageBlock {
     pub target: FontTarget,
     pub text: String,

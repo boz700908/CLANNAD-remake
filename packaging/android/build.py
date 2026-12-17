@@ -74,7 +74,7 @@ def clang_exec(base):
     return str(base)
 
 
-def native_library(sdk):
+def native_library(sdk, accessibility=False, profile="android"):
     if os.environ.get("ANDROID_NDK_HOME"):
         ndk = Path(os.environ["ANDROID_NDK_HOME"])
     else:
@@ -93,10 +93,11 @@ def native_library(sdk):
                CXX_aarch64_linux_android=clangxx,
                AR_aarch64_linux_android=str(llvm_ar),
                CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=clang)
-    cmd = ["cargo", "rustc", "--lib", "--crate-type", "cdylib", "--profile", "android",
+    cmd = ["cargo", "rustc", "--lib", "--crate-type", "cdylib", "--profile", profile,
            "--locked", "--target", TARGET, "--message-format=json-render-diagnostics",
            "--", "-C", "link-arg=-Wl,-z,max-page-size=16384,-z,defs",
            "-C", "link-arg=-l:libc++.a"]
+    if accessibility:cmd[cmd.index("--"):cmd.index("--")]=["--features","accessibility"]
     result = run(*cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
     manifest = library = None
     for line in result.stdout.splitlines():
@@ -150,6 +151,8 @@ def main():
                       help="explicitly build a development APK with the debug key")
     parser.set_defaults(release_key=True)
     parser.add_argument("--signing-config", type=Path, help="local publisher signing.json (never packaged)")
+    parser.add_argument("--accessibility",action="store_true",help="build separate accessibility edition")
+    parser.add_argument("--profile",choices=["android","dev"],default="android")
     args = parser.parse_args()
     check_source(ROOT)
     release = metadata()
@@ -159,7 +162,7 @@ def main():
     work = ROOT / "target/android-packaging"
     work.mkdir(parents=True, exist_ok=True)
     signing = signing_key(args.release_key, work, identity)
-    library, paths, ndk = native_library(sdk)
+    library, paths, ndk = native_library(sdk,args.accessibility,args.profile)
     check_binary_marker(library)
     check_asset_paths(paths)
     helper = ROOT / "target/android-audio-helper"
@@ -179,7 +182,7 @@ def main():
 
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    kind = "" if args.release_key else "-debug"
+    kind=("-accessibility" if args.accessibility else "")+("" if args.release_key else "-debug")
     output = dist / f"clannad-remake-v{release.version}-android-arm64{kind}.apk"
     # The APK ZIP32 fields are unsigned. Python's conservative ZIP64 switch is 2 GiB.
     zipfile.ZIP64_LIMIT = (1 << 32) - 1
@@ -188,7 +191,7 @@ def main():
         payloads = build_banks(paths, stage, ROOT / "target/android-art-cache")
         unsigned, aligned, signed = [stage / (name + ".apk") for name in ("unsigned", "aligned", "signed")]
         android_jar = sdk / "platforms/android-35/android.jar"
-        run("javac", "--release", "8", "-classpath", android_jar, "-d", stage,
+        run("javac", "--release", "8", "-encoding", "UTF-8", "-classpath", android_jar, "-d", stage,
             *sorted(Path(__file__).parent.glob("*.java")))
         run(tools / "d8", "--min-api", "24", "--lib", android_jar, "--output", stage,
             *sorted(stage.rglob("*.class")))
@@ -211,6 +214,10 @@ def main():
             apk.write(ROOT / "packaging/android/build-audio-helper.sh", "assets/licenses/ffmpeg/build-audio-helper.sh")
             apk.write(ROOT / "assets/fonts/OFL.txt", "assets/licenses/OFL.txt", zipfile.ZIP_DEFLATED)
             apk.write(ROOT / "vendor/glyphon/LICENSE-MIT", "assets/licenses/glyphon-MIT.txt", zipfile.ZIP_DEFLATED)
+            if args.accessibility:
+                apk.write(ROOT/"packaging/accessibility/README.zh-CN.txt","assets/accessibility-readme.txt")
+                apk.write(ROOT/"assets/accessibility/NOTICE.txt","assets/licenses/CPyMO-FEEDBACK-NOTICE.txt")
+                apk.write(ROOT/"assets/accessibility/LICENSE.txt","assets/licenses/CPyMO-LICENSE.txt")
             for path in RUNTIME_TEXT:
                 apk.write(ROOT / path, path, zipfile.ZIP_DEFLATED, compresslevel=6)
             for path in payloads:

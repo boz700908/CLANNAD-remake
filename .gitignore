@@ -74,3 +74,5 @@ __pycache__/
 /assets/branding/clannad-ruby.png
 /assets/branding/clannad-wordmark.png
 /assets/branding/key-presented.png
+
+!/tools/test_android_accessibility.py

@@ -13,6 +13,8 @@ use unicode_segmentation::UnicodeSegmentation;
 const HISTORY_LINES: usize = 16;
 
 impl Ui {
+    #[cfg(not(target_os="android"))]
+    pub(crate) fn accessibility_panel(&self)->Vec<crate::dualscreen::AccessibleNode>{vec![]}
     pub(crate) fn dualscreen_panel(&self) -> Panel {
         let node = self.engine.node();
         let japanese = self.settings.text_mode.primary() == FontTarget::Japanese;
@@ -28,6 +30,8 @@ impl Ui {
         // 主题与色相在**所有**模式都要带上：标题、面板、甚至读盘期，
         // 下屏都该保持同一张纸，不能因为切了个 View 就闪回默认蓝。
         let mut panel = Panel {
+            accessible:cfg!(feature="accessibility"),
+            a11y:self.accessibility_panel(),
             mode,
             theme: self.settings.subscreen_theme.key().to_owned(),
             hue: tint.map(|tint| tint.hue),

@@ -400,7 +400,7 @@ impl Timeline {
         self.details = true;
         self.focus(hit.node);
         self.scroll_results(0.);
-        if hit.line.is_none() {
+        if hit.line.is_none() && !cfg!(feature="accessibility") {
             self.prepare_entry(hit.node, director);
         }
     }

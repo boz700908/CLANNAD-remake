@@ -9,6 +9,13 @@
 
 use serde::Serialize;
 
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct AccessibleNode {
+    pub id: u64,
+    pub text: String,
+    pub focused: bool,
+}
+
 /// 副屏当前该显示什么。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -34,6 +41,10 @@ impl Mode {
 /// 字段名刻意写短：这份结构每秒要跨 JNI 复制 20 次，键名也算在拷贝开销里。
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
 pub struct Panel {
+    #[serde(rename = "a11yEnabled")]
+    pub accessible: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub a11y: Vec<AccessibleNode>,
     /// 模式
     #[serde(rename = "m")]
     pub mode: Mode,
@@ -167,7 +178,10 @@ fn has_duplicate_keys(json: &str) -> bool {
                     }
                 }
                 // 第一层里「字符串后面紧跟冒号」就是键。
-                if depth == 1 && bytes.get(end + 1) == Some(&b':') && !seen.insert(&json[start..end]) {
+                if depth == 1
+                    && bytes.get(end + 1) == Some(&b':')
+                    && !seen.insert(&json[start..end])
+                {
                     return true;
                 }
                 i = end + 1;
@@ -278,14 +292,24 @@ const CHOICES: i32 = 3;
 
 fn state() -> i32 {
     #[cfg(target_os = "android")]
-    { android::STATE.load(std::sync::atomic::Ordering::Acquire) }
+    {
+        android::STATE.load(std::sync::atomic::Ordering::Acquire)
+    }
     #[cfg(not(target_os = "android"))]
-    { OFF }
+    {
+        OFF
+    }
 }
 
-pub fn attached() -> bool { state() != OFF }
-pub fn ready() -> bool { matches!(state(), READING | CHOICES) }
-pub fn choices_drawn() -> bool { state() == CHOICES }
+pub fn attached() -> bool {
+    state() != OFF
+}
+pub fn ready() -> bool {
+    matches!(state(), READING | CHOICES)
+}
+pub fn choices_drawn() -> bool {
+    state() == CHOICES
+}
 
 #[cfg(target_os = "android")]
 pub(crate) mod android {

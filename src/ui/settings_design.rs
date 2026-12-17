@@ -546,6 +546,10 @@ impl State {
             self.control_hover.clear();
         }
     }
+    pub(super) fn scroll_voice_to(&mut self,index:usize){
+        self.voice_scroll_target=if index>=16{38.}else{0.};
+        self.voice_scroll=self.voice_scroll_target;
+    }
     pub fn tick(&mut self, delta: u64, animated: bool) {
         self.voice_scroll += (self.voice_scroll_target - self.voice_scroll)
             * if animated {
@@ -728,10 +732,7 @@ impl Ui {
         let tint = color([36, 75, 64], 0.85);
         line(f, [125., 111.], [113., 123.], tint);
         line(f, [113., 123.], [125., 135.], tint);
-        self.buttons.push(Button {
-            rect: [100., 97., 40., 48.],
-            action: Action::Back,
-        });
+        self.buttons.push(Button::named("settings/back", "返回", [100., 97., 40., 48.], Action::Back));
         f.rect([110., 165., 1050., 1.], color([32, 105, 81], 0.18));
     }
     pub(super) fn draw_settings_tabs(&mut self, f: &mut Frame) {
@@ -841,10 +842,7 @@ impl Ui {
                     ..Default::default()
                 },
             );
-            self.buttons.push(Button {
-                rect,
-                action: Action::SettingsTab(index),
-            });
+            self.buttons.push(Button::named(format!("settings/tab/{index}"), title, rect, Action::SettingsTab(index)));
         }
     }
 
@@ -904,7 +902,7 @@ impl Ui {
             if matches!(action, Action::Ignore) {
                 frame.text.last_mut().unwrap().color[3] = 128;
             } else {
-                self.buttons.push(Button { rect, action });
+                self.buttons.push(Button::named(format!("{id}/{index}"), caption, rect, action));
             }
         }
     }
@@ -959,7 +957,7 @@ impl Ui {
             },
         );
         if enabled {
-            self.buttons.push(Button { rect, action });
+            self.buttons.push(Button::named(id, text, rect, action));
         }
     }
     pub(super) fn settings_slider_presented(
@@ -1085,10 +1083,7 @@ impl Ui {
                 },
             );
             if step_enabled {
-                self.buttons.push(Button {
-                    rect: hit,
-                    action: Action::Setting(Self::slider_change(target, delta)),
-                });
+                self.buttons.push(Button::new(hit, Action::Setting(Self::slider_change(target, delta))));
             }
         }
         let label = match target {
@@ -1105,7 +1100,7 @@ impl Ui {
         };
         f.styled_text(
             format!("{id}_value"),
-            label,
+            &label,
             [x + width - value_width, center_y - if compact { 8. } else { 11. }, value_width, if compact { 18. } else { 27. }],
             if compact { 12. } else { 18. },
             if !enabled {
@@ -1126,10 +1121,7 @@ impl Ui {
                 rect: track,
                 target,
             });
-            self.buttons.push(Button {
-                rect: track,
-                action: Action::Slider(target),
-            });
+            self.buttons.push(Button::named(id, format!("{}，{label}",Self::accessibility_slider_name(target)), track, Action::Slider(target)));
         }
     }
 
@@ -1192,7 +1184,7 @@ impl Ui {
             },
         );
         if let Some(action) = action {
-            self.buttons.push(Button { rect, action });
+            self.buttons.push(Button::named(id, name, rect, action));
         }
     }
 
@@ -1320,10 +1312,7 @@ impl Ui {
                     MUTED
                 },
             );
-            self.buttons.push(Button {
-                rect,
-                action: Action::RequestReset(scope),
-            });
+            self.buttons.push(Button::new(rect, Action::RequestReset(scope)));
         }
         let rect = [1006., 620., 154., 44.];
         let [x, y, width, height] = rect;
@@ -1399,10 +1388,7 @@ impl Ui {
             },
         );
         }
-        self.buttons.push(Button {
-            rect,
-            action: Action::ReturnFromSettings,
-        });
+        self.buttons.push(Button::new(rect, Action::ReturnFromSettings));
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
@@ -1585,10 +1571,7 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button {
-            rect: restore_rect,
-            action: Action::RequestReset(ResetScope::Character(i)),
-        });
+        self.buttons.push(Button::new(restore_rect, Action::RequestReset(ResetScope::Character(i))));
         let note = if !self.settings.audio.enabled[0] || self.settings.audio.volumes[0] <= 0. {
             "总音量已静音，请在声音页面开启。"
         } else if self
@@ -1685,10 +1668,7 @@ impl Ui {
                 },
             );
             f.text.last_mut().unwrap().clip = Some(viewport);
-            self.buttons.push(Button {
-                rect,
-                action: Action::SelectVoice(i),
-            });
+            self.buttons.push(Button::new(rect, Action::SelectVoice(i)));
         }
         f.rect([1153., 281., 3., 146.], color([32, 105, 81], 0.15));
         f.rect(
@@ -1754,10 +1734,7 @@ impl Ui {
             if contains(reset, self.menu.local_point(false, self.cursor)) {
                 f.rect([1040., 262., 86., 1.], color(INPUT_SELECTED, 0.8));
             }
-            self.buttons.push(Button {
-                rect: reset,
-                action: Action::RequestReset(ResetScope::Bindings),
-            });
+            self.buttons.push(Button::new(reset, Action::RequestReset(ResetScope::Bindings)));
         }
         let mut keys = Vec::new();
         keys.push(("Esc".to_owned(), 10., 5., 40., 27.));
@@ -2013,23 +1990,14 @@ impl Ui {
                 },
             );
             if bindings::supported(name) && (mapping.owner(name).is_some() || edit.is_some()) {
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::Binding(BindingAction::Input(name.clone())),
-                });
+                self.buttons.push(Button::new(rect, Action::Binding(BindingAction::Input(name.clone()))));
             } else if let Some(index) = used {
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::SettingsShortcut(index),
-                });
+                self.buttons.push(Button::new(rect, Action::SettingsShortcut(index)));
             }
         }
         draw_mouse_guide(f, selected_input);
         for (rect, input) in MOUSE_AREAS {
-            self.buttons.push(Button {
-                rect,
-                action: Action::Binding(BindingAction::Input(input.into())),
-            });
+            self.buttons.push(Button::new(rect, Action::Binding(BindingAction::Input(input.into()))));
         }
         for i in 0..row_count {
             let rect = row_rect(i);
@@ -2038,10 +2006,7 @@ impl Ui {
                 rounded_all_corners(f, rect, control(true), 5., 0.);
                 f.rect([rect[0], y + 6., 2., 14.], color(INPUT_SELECTED, 0.9));
             }
-            self.buttons.push(Button {
-                rect,
-                action: Action::SettingsShortcut(i),
-            });
+            self.buttons.push(Button::new(rect, Action::SettingsShortcut(i)));
             if let Some(&group) = Shortcut::ALL.get(i) {
                 let inputs = mapping.get(group);
                 let captions: Vec<_> = inputs
@@ -2089,10 +2054,7 @@ impl Ui {
                         [x + 2., y + 21., (w - 5.).max(3.), 0.75],
                         color(INPUT_SELECTED, 0.65),
                     );
-                    self.buttons.push(Button {
-                        rect: hit,
-                        action: Action::Binding(BindingAction::Edit(group, slot)),
-                    });
+                    self.buttons.push(Button::new(hit, Action::Binding(BindingAction::Edit(group, slot))));
                     x += w;
                 }
                 if inputs.is_empty() {
@@ -2124,10 +2086,7 @@ impl Ui {
                     false,
                 );
                 if !full {
-                    self.buttons.push(Button {
-                        rect: add,
-                        action: Action::Binding(BindingAction::Edit(group, inputs.len())),
-                    });
+                    self.buttons.push(Button::new(add, Action::Binding(BindingAction::Edit(group, inputs.len()))));
                 }
             } else {
                 let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
@@ -2214,10 +2173,7 @@ impl Ui {
                     14.,
                     true,
                 );
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::Binding(action),
-                });
+                self.buttons.push(Button::new(rect, Action::Binding(action)));
             }
         } else {
             let (key, description) = if let Some(input) = hovered.filter(|s| group_for(s).is_none())

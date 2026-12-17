@@ -322,6 +322,21 @@ impl Audio {
             self.play_hover(bytes, "assets/audio/menu-hover.wav");
         }
     }
+    pub fn accessibility_feedback(&mut self,kind:u8){
+        if !cfg!(feature="accessibility"){return;}
+        let bytes:&'static [u8]=match kind {
+            0=>include_bytes!("../assets/accessibility/enter.wav"),
+            1=>include_bytes!("../assets/accessibility/menu.wav"),
+            _=>include_bytes!("../assets/accessibility/select.wav"),
+        };
+        let Some(device)=&self.device else{return;};
+        if let Ok(source)=decode_audio(Cow::Borrowed(bytes)){
+            let player=Player::connect_new(device.mixer());
+            player.set_volume(self.settings.bus_gain(AudioBus::System,self.focused));
+            player.append(source);
+            player.detach();
+        }
+    }
     fn play_hover(&mut self, bytes: impl AsRef<[u8]> + Send + Sync + 'static, asset: &'static str) {
         self.hover_asset = asset;
         if let Some(old) = self.choice_hover.take() {
@@ -776,6 +791,11 @@ impl Audio {
     pub fn speaking(&self) -> bool {
         self.voice_output_gain() > 0. && self.voice.as_ref().is_some_and(|v| !v.empty())
     }
+    /// Only this line's actual player can delay its TTS, never a preview or an old voice.
+    pub fn speaking_clip(&self, id: &str) -> bool {
+        self.voice_id.as_deref() == Some(id) && self.speaking()
+    }
+    pub fn voice_available(id: &str) -> bool { voice_available(id).unwrap_or(false) }
     pub fn set_outdoor_ambience(&mut self, enabled: bool) {
         self.nature_enabled = enabled;
         if let Some(nature) = &self.nature {

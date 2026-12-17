@@ -984,10 +984,7 @@ impl Ui {
                     },
                 );
                 if !selected || self.archive.opening {
-                    self.buttons.push(Button {
-                        rect,
-                        action: Action::ArchivePage(page),
-                    });
+                    self.buttons.push(Button::new(rect, Action::ArchivePage(page)));
                 }
             }
             let width = PAGE_RAIL[2] / PAGES as f32;
@@ -1147,14 +1144,15 @@ impl Ui {
                 f.rect([x + 1., y + top, 3., h - top - 1.], accent);
             }
             if enabled {
-                self.buttons.push(Button {
-                    rect,
-                    action: if saving {
+                let name=match entry {
+                    Slot::Saved(card)=>format!("存档{slot}，{}，{}，{}，{}",card.saved_at,card.date,card.title,card.line),
+                    Slot::Empty=>format!("存档{slot}，空槽"),Slot::Loading=>format!("存档{slot}，正在读取摘要"),Slot::Unavailable=>format!("存档{slot}，不可用"),
+                };
+                self.buttons.push(Button::named(format!("archive/slot/{slot}"),name,rect, if saving {
                         Action::Save(slot)
                     } else {
                         Action::PickArchive(slot)
-                    },
-                });
+                    }));
             }
         }
         if let Some([x, y, w, h]) = self.archive.thumb() {

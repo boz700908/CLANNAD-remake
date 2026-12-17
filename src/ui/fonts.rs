@@ -399,10 +399,7 @@ impl Ui {
             16.,
             ink,
         );
-        self.buttons.push(Button {
-            rect: selector,
-            action: Action::FontDropdown(target),
-        });
+        self.buttons.push(Button::new(selector, Action::FontDropdown(target)));
         for (index, (label, enabled, action)) in [
             (
                 "粗体",
@@ -517,23 +514,14 @@ impl Ui {
             16.,
             ink,
         );
-        self.buttons.push(Button {
-            rect: hit,
-            action: Action::OpenFontColor(kind),
-        });
+        self.buttons.push(Button::new(hit, Action::OpenFontColor(kind)));
     }
 
     fn draw_font_color_picker(&mut self, frame: &mut Frame, kind: FontColor) {
         self.buttons.clear();
         self.panel.sliders.clear();
-        self.buttons.push(Button {
-            rect: [0., 0., 1280., 720.],
-            action: Action::CloseFontColor,
-        });
-        self.buttons.push(Button {
-            rect: [340., 220., 600., 366.],
-            action: Action::Ignore,
-        });
+        self.buttons.push(Button::new([0., 0., 1280., 720.], Action::CloseFontColor));
+        self.buttons.push(Button::new([340., 220., 600., 366.], Action::Ignore));
         frame.begin_overlay();
         frame.rect([0., 0., 1280., 720.], [0.02, 0.04, 0.06, 0.35]);
         frame.rect([340., 220., 600., 366.], [0.97, 0.96, 0.92, 1.]);
@@ -610,10 +598,7 @@ impl Ui {
                     1.,
                 ],
             );
-            self.buttons.push(Button {
-                rect: [x, 504., 70., 32.],
-                action: Action::FontColorPreset(color),
-            });
+            self.buttons.push(Button::new([x, 504., 70., 32.], Action::FontColorPreset(color)));
         }
         frame.text(
             "color_help",
@@ -650,10 +635,7 @@ impl Ui {
             if selected {
                 f.rect([x, y + 32., width, 2.], color([54, 114, 88], 0.92));
             }
-            self.buttons.push(Button {
-                rect: [x, y, width, 35.],
-                action: Action::FontScope(all),
-            });
+            self.buttons.push(Button::new([x, y, width, 35.], Action::FontScope(all)));
         }
         let search = [485., y + 4., 168., 27.];
         rounded_all_corners(f, search, color([249, 253, 247], 0.94), 7., 0.);
@@ -690,10 +672,7 @@ impl Ui {
             14.,
             if placeholder { MUTED } else { INK },
         );
-        self.buttons.push(Button {
-            rect: search,
-            action: Action::FontSearch,
-        });
+        self.buttons.push(Button::new(search, Action::FontSearch));
         let list_y = y + 36.;
         f.rect([117., list_y, 544., 1.], color([104, 144, 120], 0.34));
         let row_h = ((bottom - list_y - 1.) / VISIBLE_FONTS as f32).min(OPTION_HEIGHT);
@@ -749,10 +728,7 @@ impl Ui {
                 let ink = color([INK[0], INK[1], INK[2]], 1.);
                 f.icon([628., text_y + 3., 19., 19.], crate::render::UiIcon::Selected, ink);
             }
-            self.buttons.push(Button {
-                rect,
-                action: Action::SelectFont(target, family.name.clone()),
-            });
+            self.buttons.push(Button::new(rect, Action::SelectFont(target, family.name.clone())));
         }
         let count = self.font_browser.matches.len();
         if count == 0 {
@@ -771,10 +747,7 @@ impl Ui {
             {
                 let rect = [133., list_y + 48., 170., 30.];
                 f.text("font_search_all", "在全部字体中查找", rect, 15., INK);
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::FontScope(true),
-                });
+                self.buttons.push(Button::new(rect, Action::FontScope(true)));
             }
         } else if count > VISIBLE_FONTS {
             let track = row_h * VISIBLE_FONTS as f32;

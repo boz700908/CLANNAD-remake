@@ -234,6 +234,7 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
+        if y!=0.{self.accessibility_note_input();}
         if y == 0. {
             return Signal::None;
         }

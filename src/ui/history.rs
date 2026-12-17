@@ -181,6 +181,38 @@ fn control(f: &mut Frame, id: &str, label: &str, rect: Rect, color: [u8; 4]) {
 }
 
 impl Ui {
+    pub(super) fn accessibility_read_history(&mut self, index: usize) {
+        if let Some(row) = self.history.rows.get(index) {
+            let text = history_speech(row, self.history.mode);
+            self.accessibility_notify(&text);
+        }
+    }
+    pub(super) fn accessibility_history_targets(&self) -> Vec<accessibility::Target> {
+        let h = &self.history;
+        if h.languages_open || h.rewinding() { return vec![]; }
+        let mut targets = vec![];
+        for (index, row) in h.rows.iter().enumerate() {
+            let y = LIST[1] + row.start - h.scroll_y;
+            let id = format!("history/{index}/{}",row.id);
+            let rect = [BODY_X,y,BODY_WIDTH,row.height.min(LIST[3])];
+            targets.push(accessibility::Target { id:format!("{id}/text"),name:history_speech(row,h.mode),rect,action:Action::HistoryRead(index) });
+            if let Some(voice) = &row.voice && Audio::voice_available(voice) {
+                targets.push(accessibility::Target { id:format!("{id}/voice"),name:if self.audio.previewing_clip(voice) {"停止语音"} else {"播放语音"}.into(),rect:[1109.,y,34.,34.],action:Action::HistoryVoice(voice.clone()) });
+            }
+            targets.push(accessibility::Target { id:format!("{id}/jump"),name:"跳转到这一句".into(),rect:[LIST[0],y,29.,30.],action:Action::HistoryJump(index) });
+            targets.push(accessibility::Target { id:format!("{id}/favorite"),name:if self.timeline.favorite_line(&row.id) {"取消收藏"} else {"收藏"}.into(),rect:[1147.,y,34.,34.],action:Action::FavoriteLine(index) });
+        }
+        targets
+    }
+    pub(super) fn accessibility_history_reveal(&mut self, index: usize) {
+        let h = &mut self.history;
+        if let Some(row) = h.rows.get(index) {
+            h.focus = Some(index);
+            if row.start < h.scroll_y || row.start + row.height > h.scroll_y + LIST[3] {
+                h.scroll_y = row.start.min(h.max_scroll());
+            }
+        }
+    }
     pub(super) fn controller_history_move(&mut self, delta: i32) {
         let h = &mut self.history;
         if h.rows.is_empty() || h.rewinding() { return; }
@@ -358,7 +390,7 @@ impl Ui {
             settings_design::rounded_all_corners(f, favorites, hover, 19., 0.);
         }
         control(f, "history_favorites", "我的收藏", [809., 77., 130., 26.], QUIET);
-        self.buttons.push(Button { rect: favorites, action: Action::Timeline(timeline::Control::Favorites) });
+        self.buttons.push(Button::named("history/favorites", "我的收藏", favorites, Action::Timeline(timeline::Control::Favorites)));
         let selector_width = if h.mode.bilingual() {
             LANGUAGE_MENU[2]
         } else {
@@ -385,10 +417,7 @@ impl Ui {
             crate::render::UiIcon::ChevronDown,
             settings_design::color([QUIET[0], QUIET[1], QUIET[2]], 1.),
         );
-        self.buttons.push(Button {
-            rect: selector,
-            action: Action::HistoryLanguages,
-        });
+        self.buttons.push(Button::named("history/languages", format!("字幕语言，{}",h.mode.label()), selector, Action::HistoryLanguages));
 
         let [cx, cy, cw, ch] = CLOSE;
         let (cx, cy) = (cx + cw * 0.5, cy + ch * 0.5);
@@ -436,7 +465,7 @@ impl Ui {
                 if focused {
                     f.rect([arrow[0] + 5., line_y + 26., 17., 1.], color);
                 }
-                self.buttons.push(Button { rect: arrow, action: Action::HistoryJump(index) });
+                self.buttons.push(Button::new(arrow, Action::HistoryJump(index)));
             }
             f.text(
                 format!("history_name{index}"),
@@ -486,7 +515,7 @@ impl Ui {
                 }
                 control(f, &format!("history_star{index}"), if saved {"★"} else {"☆"},
                     [star[0],star[1]+5.,star[2],24.], if saved {ROSE} else {QUIET});
-                self.buttons.push(Button {rect: star, action: Action::FavoriteLine(index)});
+                self.buttons.push(Button::new(star, Action::FavoriteLine(index)));
             }
             let button = [1109., line_y - 2., 34., 34.];
             if let Some(id) = &row.voice
@@ -511,10 +540,7 @@ impl Ui {
                         [0.27, 0.43, 0.35, 1.],
                     );
                 }
-                self.buttons.push(Button {
-                    rect: button,
-                    action: Action::HistoryVoice(id.clone()),
-                });
+                self.buttons.push(Button::new(button, Action::HistoryVoice(id.clone())));
             }
             let bottom = top + row.height;
             if bottom < LIST[1] + LIST[3] && index + 1 < h.rows.len() {
@@ -570,18 +596,13 @@ impl Ui {
                 color,
             );
             if enabled {
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::Scroll(if i == 0 { -430 } else { 430 }),
-                });
+                self.buttons.push(Button::named(format!("history/page/{i}"), if i == 0 {"较早"} else {"较近"}, rect, Action::Scroll(if i == 0 { -430 } else { 430 })));
             }
         }
         if h.languages_open {
+            self.buttons.clear();
             f.begin_overlay();
-            self.buttons.push(Button {
-                rect: [0., 0., 1280., 720.],
-                action: Action::HistoryLanguages,
-            });
+            self.buttons.push(Button::new([0., 0., 1280., 720.], Action::HistoryLanguages));
             let area = LANGUAGE_MENU;
             settings_design::rounded_all_corners(f, area, [0.98, 0.985, 0.96, 1.], 12., 0.);
             settings_design::rounded_all_corners(f, area, [0.3, 0.42, 0.35, 0.26], 12., 1.);
@@ -597,16 +618,19 @@ impl Ui {
                     rect,
                     PAPER_INK,
                 );
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::HistoryLanguage(mode),
-                });
+                self.buttons.push(Button::named(format!("history/language/{i}"),mode.label(),rect,Action::HistoryLanguage(mode)));
             }
         }
         // Keep the close control reachable above the subtitle menu's outside-click area.
-        self.buttons.push(Button {
-            rect: CLOSE,
-            action: Action::CloseHistory,
-        });
+        self.buttons.push(Button::named("history/close","关闭历史记录",CLOSE,Action::CloseHistory));
     }
+}
+
+fn history_speech(row: &Row, mode: TextMode) -> String {
+    text::speech_languages(mode).iter().filter_map(|target| {
+        let i = usize::from(*target == FontTarget::Japanese);
+        let text = &row.lines[i];
+        if text.trim().is_empty() { None } else if row.names[i].is_empty() { Some(text.clone()) }
+        else { Some(format!("{}，{text}",row.names[i])) }
+    }).collect::<Vec<_>>().join("，")
 }

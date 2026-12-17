@@ -329,9 +329,6 @@ impl Ui {
                 color([173, 144, 98], hover),
             );
         }
-        self.buttons.push(Button {
-            rect: BACK,
-            action: Action::Back,
-        });
+        self.buttons.push(Button::named("credits/back", "返回特别收录", BACK, Action::Back));
     }
 }

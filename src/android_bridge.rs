@@ -50,3 +50,49 @@ pub(crate) fn init(app: &android_activity::AndroidApp) -> Result<()> {
     let _ = BRIDGE.set(Bridge { vm, activity });
     Ok(())
 }
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_springhill_clannadremake_GameActivity_accessibilityEnabled(
+    _env: JNIEnv,
+    _class: jni::objects::JClass,
+) -> jni::sys::jboolean {
+    u8::from(cfg!(feature = "accessibility"))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AccessibleTouch {
+    pub id: u64,
+    pub phase: u8,
+    pub x: f32,
+    pub y: f32,
+    pub target: u64,
+}
+static ACCESSIBLE_TOUCH: std::sync::Mutex<Vec<AccessibleTouch>> = std::sync::Mutex::new(Vec::new());
+pub(crate) fn take_accessible_touch() -> Vec<AccessibleTouch> {
+    ACCESSIBLE_TOUCH
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_springhill_clannadremake_GameActivity_accessibilitySubscreenTouch(
+    _env: JNIEnv,
+    _class: jni::objects::JClass,
+    id: jni::sys::jlong,
+    phase: jni::sys::jint,
+    x: jni::sys::jfloat,
+    y: jni::sys::jfloat,
+    target: jni::sys::jlong,
+) {
+    if cfg!(feature = "accessibility")
+        && let Ok(mut pending) = ACCESSIBLE_TOUCH.lock()
+    {
+        pending.push(AccessibleTouch {
+            id: id as u64,
+            phase: phase as u8,
+            x,
+            y,
+            target: target as u64,
+        });
+    }
+}

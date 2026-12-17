@@ -582,7 +582,7 @@ impl Ui {
         label_at(
             frame,
             heading_id,
-            dialog.question,
+            &dialog.question,
             [x + 40., y + 26., width - 80., 42.],
             size,
             paper.ink,
@@ -633,7 +633,8 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            self.buttons.push(Button { rect, action });
+            let spoken=if !accept {format!("{}，{}，{label}",dialog.question,dialog.detail)}else{label.into()};
+            self.buttons.push(Button::named(format!("confirm/{accept}"), spoken, rect, action));
         }
     }
 }

@@ -51,6 +51,7 @@ fn same_rect(a: Rect, b: Rect) -> bool {
 
 impl Ui {
     pub fn set_settings_shift(&mut self, value: bool) {
+        self.accessibility.shift = value;
         self.panel.shift = value;
     }
     pub fn set_settings_ctrl(&mut self, value: bool) {
