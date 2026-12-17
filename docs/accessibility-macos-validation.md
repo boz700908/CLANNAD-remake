@@ -8,7 +8,8 @@
 - Linux 容器的 `cargo check --offline --features accessibility` 已通过，日志为 `target/macos-original-branch-check-2.log`。这验证共享代码类型，不代表 macOS 原生运行通过。
 - 时间线导出一致性检查通过：6700 场景点、310 选项、7993 连接。影片暂存打包的两项 Python 测试通过。
 - macOS 打包的 Python 夹具在 Linux 容器通过 29 项，跳过 1 项需要原生 macOS 的测试。直接在 Windows 执行这组夹具会因 Unix 权限语义而失败，不能用于判定 macOS 打包结果；已在容器补齐 ZIP 工具后复测。
-- 13 项共享状态机及 7 项 UI 测试已通过，日志 `target/macos-original-branch-tests-3.log`。覆盖候选目录翻页和三种输入联动；随后发现的防剧透及选项记录遗漏已修复，正在复测。
+- 最新 14 项共享/后端及 7 项 UI 测试已通过，日志 `target/macos-original-branch-tests-final.log`。覆盖候选目录翻页和三种输入联动。
+- 时间线搜索/收藏 4 项及原导航集成 14 项全部通过，日志 `target/macos-timeline-explore-tests-final.log`、`target/macos-timeline-integration-tests.log`。此前暴露的防剧透默认值、已选标记和持久记录遗漏已修复并通过复测。
 - Linux 停止进程挂起的独立回归通过，停止超时清空待播并报告不可用，退出不阻塞 UI。UI 逻辑测试使用静默语音通道，真实语音通道另行验证。
 - `.github/workflows/accessibility-native.yml` 在 macOS runner 上测试、构建、检查 Mach-O 并打包无障碍应用；原生结果待补充。
 
