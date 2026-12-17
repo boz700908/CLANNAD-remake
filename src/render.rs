@@ -25,8 +25,10 @@ pub const TITLE_RUBY_TEXTURE: usize = 13;
 pub const TITLE_COPYRIGHT_TEXTURE: usize = 14;
 pub const TITLE_BACKGROUND_ASSET: &str = "assets/art/title-v1/grove.png";
 // Keep UI art after the generated chapter and opening sequence indices.
-pub const STAFF_ALBUM_TEXTURE: usize =
-    17 + clannad_remake::assets::CHAPTER_ART.len() + clannad_remake::movies::SLOTS + clannad_remake::credits::PHOTO_COUNT;
+pub const STAFF_ALBUM_TEXTURE: usize = 17
+    + clannad_remake::assets::CHAPTER_ART.len()
+    + clannad_remake::movies::SLOTS
+    + clannad_remake::credits::PHOTO_COUNT;
 pub const STAFF_ORNAMENTS_TEXTURE: usize = STAFF_ALBUM_TEXTURE + 1;
 pub const STAFF_DEDICATION_TEXTURE: usize = STAFF_ALBUM_TEXTURE + 2;
 pub const TITLE_LETTERS_TEXTURE: usize = STAFF_DEDICATION_TEXTURE + 1;
@@ -43,8 +45,18 @@ pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
 pub enum UiIcon {
     ChevronDown = 2,
     ImportSaves = 5,
+    Search,
+    Fork,
+    Star,
+    StarFill,
+    Book,
+    Ribbon,
+    Forward,
+    Close,
+    Listen,
+    Stop,
 }
-const UI_ICON_COUNT: usize = 6;
+
 pub type Rect = [f32; 4];
 
 pub fn scene_texture(scene: Scene) -> usize {
@@ -123,10 +135,17 @@ impl Text {
         // Keep menu labels inside their authored cells. The window transform still
         // applies afterwards, so resizing and pointer coordinates share one scale.
         let width = self.rect[2].max(1.);
-        let lines: f32 = self.value.split('\n').map(|line| {
-            let units: f32 = line.chars().map(|c| if c.is_ascii() { 0.6 } else { 1. }).sum();
-            (units * preferred / width).ceil().max(1.)
-        }).sum();
+        let lines: f32 = self
+            .value
+            .split('\n')
+            .map(|line| {
+                let units: f32 = line
+                    .chars()
+                    .map(|c| if c.is_ascii() { 0.6 } else { 1. })
+                    .sum();
+                (units * preferred / width).ceil().max(1.)
+            })
+            .sum();
         preferred.min((self.rect[3] / (lines * 1.5)).max(self.size))
     }
     fn effective_color(&self, fonts: &FontPreferences) -> [u8; 4] {
@@ -287,8 +306,13 @@ impl Frame {
     pub fn icon(&mut self, rect: Rect, icon: UiIcon, tint: [f32; 4]) {
         self.image(rect, UI_ICONS_TEXTURE, tint[3]);
         let quad = self.quads.last_mut().unwrap();
-        let cell = 1. / UI_ICON_COUNT as f32;
-        quad.uv = [icon as u8 as f32 * cell, 0., cell, 1.];
+        let index = icon as u8;
+        quad.uv = [
+            (index % 8) as f32 / 8.,
+            (index / 8) as f32 / 2.,
+            1. / 8.,
+            0.5,
+        ];
         quad.tint = tint;
         quad.bottom_tint = tint;
     }
@@ -470,23 +494,27 @@ pub struct Renderer {
 impl Renderer {
     pub async fn new(window: Arc<Window>, events: &ActiveEventLoop) -> Result<Self> {
         let open_device = async |backends| -> Result<_> {
-            let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(
-                Box::new(events.owned_display_handle()),
-            );
+            let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
+                events.owned_display_handle(),
+            ));
             descriptor.backends = backends;
             let instance = wgpu::Instance::new(descriptor);
             let surface = instance.create_surface(window.clone())?;
-            let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: Some(&surface),
-                // Try a discrete adapter on the Windows fallback path when available.
-                power_preference: if cfg!(windows) && backends == wgpu::Backends::VULKAN {
-                    wgpu::PowerPreference::HighPerformance
-                } else {
-                    wgpu::PowerPreference::LowPower
-                },
-                ..Default::default()
-            }).await?;
-            let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await?;
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    compatible_surface: Some(&surface),
+                    // Try a discrete adapter on the Windows fallback path when available.
+                    power_preference: if cfg!(windows) && backends == wgpu::Backends::VULKAN {
+                        wgpu::PowerPreference::HighPerformance
+                    } else {
+                        wgpu::PowerPreference::LowPower
+                    },
+                    ..Default::default()
+                })
+                .await?;
+            let (device, queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor::default())
+                .await?;
             Ok((instance, surface, adapter, device, queue))
         };
         #[cfg(windows)]
@@ -496,7 +524,9 @@ impl Renderer {
             let flag = |name: &str| std::env::args_os().any(|arg| arg == name);
             let force_dx12 = flag("--dx12");
             if flag("--safe-mode") {
-                open_device(wgpu::Backends::VULKAN).await.context("无法启动 Vulkan 兼容模式")?
+                open_device(wgpu::Backends::VULKAN)
+                    .await
+                    .context("无法启动 Vulkan 兼容模式")?
             } else if let Some(backends) = wgpu::Backends::from_env().filter(|_| !force_dx12) {
                 open_device(backends).await?
             } else {
@@ -518,8 +548,9 @@ impl Renderer {
                         Err(dx12) => {
                             eprintln!("DirectX 12 初始化失败，尝试 Vulkan：{dx12:#}");
                             startup.use_vulkan = true;
-                            open_device(wgpu::Backends::VULKAN).await
-                                .with_context(|| format!("DirectX 12 初始化失败（{dx12:#}），Vulkan 也不可用"))?
+                            open_device(wgpu::Backends::VULKAN).await.with_context(|| {
+                                format!("DirectX 12 初始化失败（{dx12:#}），Vulkan 也不可用")
+                            })?
                         }
                     }
                 }
@@ -619,15 +650,18 @@ impl Renderer {
             ..Default::default()
         });
         let (mut texture_bytes, hd_sources): (Vec<_>, Vec<_>) = base_textures()
-        .into_iter()
-        .chain(
-            clannad_remake::assets::CHAPTER_ART
-                .iter()
-                .map(|art| (art.bytes.map(|bytes| bytes.get()), Some(art.path))),
-        )
-        .unzip();
+            .into_iter()
+            .chain(
+                clannad_remake::assets::CHAPTER_ART
+                    .iter()
+                    .map(|art| (art.bytes.map(|bytes| bytes.get()), Some(art.path))),
+            )
+            .unzip();
         texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::movies::SLOTS));
-        texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::credits::PHOTO_COUNT));
+        texture_bytes.extend(std::iter::repeat_n(
+            None,
+            clannad_remake::credits::PHOTO_COUNT,
+        ));
         texture_bytes.extend([
             Some(include_bytes!("../assets/branding/staff/album.png").as_slice()),
             Some(include_bytes!("../assets/branding/staff/ornaments.png").as_slice()),
@@ -636,14 +670,22 @@ impl Renderer {
             Some(include_bytes!("../assets/art/title-v1/lights.png").as_slice()),
             Some(include_bytes!("../assets/cg-gallery/thumbnails.jpg").as_slice()),
             Some(include_bytes!("../assets/ui/achievements/icons.png").as_slice()),
-            None, None, None, // Three navigation maps, rasterized from the story layout on demand.
+            None,
+            None,
+            None, // Three navigation maps, rasterized from the story layout on demand.
             Some(include_bytes!("../assets/ui/icons/controls.png").as_slice()),
             Some(include_bytes!("../assets/ui/gamepad/controllers.png").as_slice()),
             Some(include_bytes!("../assets/ui/confirm/blossom.png").as_slice()),
             Some(include_bytes!("../assets/cinematics/hill/environment.png").as_slice()),
         ]);
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
-        texture_bytes.extend(clannad_remake::movies::TV_FILM.pictures.iter().copied().map(Some));
+        texture_bytes.extend(
+            clannad_remake::movies::TV_FILM
+                .pictures
+                .iter()
+                .copied()
+                .map(Some),
+        );
         let textures = textures::TextureCache::new(layout, sampler, texture_bytes, hd_sources)?;
         let fonts = fonts::font_system();
         let cache = Cache::new(&device);
@@ -1144,7 +1186,12 @@ impl Renderer {
                     let top = (oy + y * scale).ceil() as u32;
                     let right = ((ox + (x + w) * scale).floor() as u32).min(self.config.width);
                     let bottom = ((oy + (y + h) * scale).floor() as u32).min(self.config.height);
-                    pass.set_scissor_rect(left, top, right.saturating_sub(left), bottom.saturating_sub(top));
+                    pass.set_scissor_rect(
+                        left,
+                        top,
+                        right.saturating_sub(left),
+                        bottom.saturating_sub(top),
+                    );
                 }
                 // Glyphon also binds vertex slot 0. Restore our compositor
                 // vertices before drawing the quads of the next layer.

@@ -6,7 +6,17 @@ use std::collections::HashMap;
 use winit::keyboard::{Key, NamedKey};
 
 pub(super) fn is_menu(view: View) -> bool {
-    !matches!(view, View::Play | View::Title | View::Extras | View::LegacyImport | View::MusicRoom | View::CgGallery | View::Achievements | View::Timeline)
+    !matches!(
+        view,
+        View::Play
+            | View::Title
+            | View::Extras
+            | View::LegacyImport
+            | View::MusicRoom
+            | View::CgGallery
+            | View::Achievements
+            | View::Timeline
+    )
 }
 const PANEL: Rect = [26., 30., 330., 660.];
 const SHEET: Rect = [70., 55., 1140., 610.];
@@ -257,7 +267,15 @@ impl MenuState {
         self.drawer.change(view == View::Pause, animate, true);
         self.sheet
             .change(is_menu(view) && view != View::Pause, animate, false);
-        if matches!(view, View::Title | View::Extras | View::MusicRoom | View::CgGallery | View::Achievements | View::Timeline) {
+        if matches!(
+            view,
+            View::Title
+                | View::Extras
+                | View::MusicRoom
+                | View::CgGallery
+                | View::Achievements
+                | View::Timeline
+        ) {
             self.amount = 0.;
             self.target = 0.;
             self.drawer = SurfaceMotion::default();
@@ -399,7 +417,12 @@ impl MenuState {
 fn source(ui: &Ui) -> (usize, Option<&'static [u8]>, [f32; 2], [u8; 3]) {
     if ui.title_background() {
         let art = ui.title_art();
-        return (art.texture, art.bytes.map(|bytes| bytes.get()), art.size, [230, 240, 235]);
+        return (
+            art.texture,
+            art.bytes.map(|bytes| bytes.get()),
+            art.size,
+            [230, 240, 235],
+        );
     }
     let resource = ui
         .director
@@ -409,7 +432,12 @@ fn source(ui: &Ui) -> (usize, Option<&'static [u8]>, [f32; 2], [u8; 3]) {
         .filter(|t| t.progress(ui.director.now_ms) < 0.5)
         .map_or(ui.director.state.resource.as_str(), |t| t.from.as_str());
     if let Some(art) = clannad_remake::assets::art(resource) {
-        return (art.texture, art.bytes.map(|bytes| bytes.get()), art.size, [128, 128, 128]);
+        return (
+            art.texture,
+            art.bytes.map(|bytes| bytes.get()),
+            art.size,
+            [128, 128, 128],
+        );
     }
     if resource == "AKA" {
         return (0, None, [1280., 720.], [255, 0, 0]);
@@ -623,12 +651,11 @@ impl Ui {
     }
     pub(super) fn pause_menu(&mut self, f: &mut Frame) {
         // The backdrop stays fixed while the drawer moves. Its controls take hit priority.
-        self.buttons.push(Button {
-            rect: self
-                .menu
+        self.buttons.push(Button::new(
+            self.menu
                 .local_rect(true, [0., 0., crate::render::W, crate::render::H]),
-            action: Action::Back,
-        });
+            Action::Back,
+        ));
         self.menu_surface(f, PANEL);
         let p = self.menu.palette;
         f.image(
@@ -641,10 +668,8 @@ impl Ui {
         }
         line(f, [310., 65.], [320., 75.], p.foreground(0.85));
         line(f, [320., 65.], [310., 75.], p.foreground(0.85));
-        self.buttons.push(Button {
-            rect: [298., 54., 34., 34.],
-            action: Action::Back,
-        });
+        self.buttons
+            .push(Button::new([298., 54., 34., 34.], Action::Back));
         f.text(
             "panel_heading",
             "暂停片刻",
@@ -696,10 +721,12 @@ impl Ui {
                 if i < 4 { 24. } else { 23. },
                 p.ink,
             );
-            self.buttons.push(Button {
+            self.buttons.push(Button::named(
+                format!("pause/{i}"),
+                label,
                 rect,
-                action: pause_action(i),
-            });
+                pause_action(i),
+            ));
         }
         f.rect([48., 455., 286., 1.], p.line(0.22));
         self.menu.stationary_start = Some((f.quads.len(), f.text.len()));
@@ -1168,7 +1195,12 @@ mod tests {
             let back = ui
                 .buttons
                 .iter()
-                .find(|b| matches!(b.action, Action::Back | Action::ReturnFromSettings | Action::CloseHistory))
+                .find(|b| {
+                    matches!(
+                        b.action,
+                        Action::Back | Action::ReturnFromSettings | Action::CloseHistory
+                    )
+                })
                 .unwrap();
             let local = ui.menu.local_rect(false, back.rect);
             let screen = ui.menu.transform(false).rect(local);

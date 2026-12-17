@@ -12,6 +12,7 @@ FONT_NOTICES = [
     ('packaging/licenses/Noto-CJK-NOTICE.txt', 'licenses/NOTO-CJK-NOTICE.txt'),
 ]
 parser=argparse.ArgumentParser()
+parser.add_argument('--accessibility', action='store_true')
 parser.add_argument('--profile',choices=['release','debug'],default='release')
 parser.add_argument('--target', choices=['x86_64-pc-windows-msvc', 'x86_64-pc-windows-gnu'],
                     help='build and package the specified Windows x64 target')
@@ -19,6 +20,12 @@ parser.add_argument('--signing-config', type=Path, help='local publisher signing
 args=parser.parse_args()
 from verify_audio_policy import check_source
 check_source(base)
+if args.accessibility:
+    FONT_NOTICES.extend([
+        ('packaging/accessibility/README.zh-CN.txt', 'README-Accessibility.txt'),
+        ('assets/accessibility/NOTICE.txt', 'licenses/CPyMO-FEEDBACK-NOTICE.txt'),
+        ('assets/accessibility/LICENSE.txt', 'licenses/CPyMO-LICENSE.txt'),
+    ])
 release=metadata()
 identity=signing_identity(args.signing_config) if args.profile=='release' else None
 system=platform.system().lower()
@@ -30,6 +37,8 @@ if system == 'windows' or args.target:
                '--message-format=json-render-diagnostics']
     if args.profile == 'release':
         command.append('--release')
+    if args.accessibility:
+        command.extend(['--features', 'accessibility'])
     binary = package_id = None
     build_dirs = {}
     with subprocess.Popen(command, cwd=base, stdout=subprocess.PIPE, text=True,
@@ -65,6 +74,8 @@ if system == 'windows' or args.target:
     ]
     folder = 'clannad-remake-windows-x64'
     archive = base / 'dist' / f'clannad-remake-v{release.version}-windows-x64.zip'
+    if args.accessibility:
+        archive = archive.with_name(archive.stem + '-accessibility.zip')
     archive.parent.mkdir(exist_ok=True)
     from tempfile import NamedTemporaryFile
     with NamedTemporaryFile(dir=archive.parent, suffix='.tmp', delete=False) as temp:
@@ -92,6 +103,7 @@ if system == 'windows' or args.target:
 
 arch=platform.machine().lower()
 name=f'clannad-remake-v{release.version}-{system}-{arch}'
+if args.accessibility: name += '-accessibility'
 output=base/'dist'/name
 output.mkdir(parents=True,exist_ok=True)
 package_files=[]

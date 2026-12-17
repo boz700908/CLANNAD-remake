@@ -73,3 +73,10 @@ __pycache__/
 /assets/branding/clannad-ruby.png
 /assets/branding/clannad-wordmark.png
 /assets/branding/key-presented.png
+
+!/docs/accessibility-plan.md
+!/docs/accessibility-input-plan.md
+!/docs/accessibility-code-review.md
+!/docs/timeline-accessibility-plan.md
+!/docs/accessibility-macos-validation.md
+!/docs/accessibility-windows-validation.md

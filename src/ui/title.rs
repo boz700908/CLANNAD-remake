@@ -20,7 +20,14 @@ struct TitleIntro {
 }
 
 impl TitleIntro {
-    const STARTUP: Self = Self { hold: 1200, fade: 1500, pause: 0, logo: 1000, from_black: false, warm: false };
+    const STARTUP: Self = Self {
+        hold: 1200,
+        fade: 1500,
+        pause: 0,
+        logo: 1000,
+        from_black: false,
+        warm: false,
+    };
 
     fn from_ending(flags: &HashMap<String, i32>) -> Self {
         // Shared staff rolls return directly with the slow, warm preset (seen9999).
@@ -30,14 +37,26 @@ impl TitleIntro {
             _ => (1800, 2400, 0, 1500),
         };
         let fade_mode = flags.get("@タイトル＿フェード").copied().unwrap_or(2);
-        Self { hold, fade, pause,
-            logo: if flags.get("@タイトル＿順序") == Some(&0) { 0 } else { logo },
-            from_black: fade_mode == 0, warm: fade_mode == 2,
+        Self {
+            hold,
+            fade,
+            pause,
+            logo: if flags.get("@タイトル＿順序") == Some(&0) {
+                0
+            } else {
+                logo
+            },
+            from_black: fade_mode == 0,
+            warm: fade_mode == 2,
         }
     }
 
-    fn menu_start(self) -> u64 { self.hold + self.fade + self.pause + self.logo }
-    fn duration(self) -> u64 { self.menu_start() + 1500 }
+    fn menu_start(self) -> u64 {
+        self.hold + self.fade + self.pause + self.logo
+    }
+    fn duration(self) -> u64 {
+        self.menu_start() + 1500
+    }
 }
 const TITLE_AXIS: f32 = 1000.;
 const MENU_Y: f32 = 293.76;
@@ -219,10 +238,16 @@ mod tests {
         let (mut ui, _) = ui("ushio-grove");
         ui.story_progress.flags.insert("@光".into(), 13);
         for (rescued, seen, original, count) in [
-            (0, 0, "STT_BG00", 13), (1, 0, "STT_BG00", 0), (1, 1, "STT_BG10", 0),
+            (0, 0, "STT_BG00", 13),
+            (1, 0, "STT_BG00", 0),
+            (1, 1, "STT_BG10", 0),
         ] {
-            ui.story_progress.flags.insert("@渚は助けた".into(), rescued);
-            ui.story_progress.flags.insert("@トゥルーエンドを見た".into(), seen);
+            ui.story_progress
+                .flags
+                .insert("@渚は助けた".into(), rescued);
+            ui.story_progress
+                .flags
+                .insert("@トゥルーエンドを見た".into(), seen);
             let mut frame = Frame::default();
             ui.draw_title_background(&mut frame);
             assert_eq!(ui.title_art().resource, original);
@@ -238,31 +263,58 @@ mod tests {
             ("@タイトル＿速さ".into(), 2),
             ("@タイトル＿順序".into(), 1),
             ("@タイトル＿フェード".into(), 2),
-        ].into();
+        ]
+        .into();
         let intro = TitleIntro::from_ending(&flags);
         assert_eq!((intro.menu_start(), intro.duration()), (9700, 11200));
         ui.title.ending_intro = Some(intro);
         ui.tick_title(4200);
         let frame = ui.frame();
-        assert!(frame.quads.iter().any(|q| q.rect == [0., 0., 1280., 720.] && q.tint == [1., 1., 1., 0.5]));
-        assert!(frame.quads.iter().any(|q| q.texture == crate::render::TITLE_WORDMARK_TEXTURE && q.tint[3] == 0.));
+        assert!(
+            frame
+                .quads
+                .iter()
+                .any(|q| q.rect == [0., 0., 1280., 720.] && q.tint == [1., 1., 1., 0.5])
+        );
+        assert!(
+            frame
+                .quads
+                .iter()
+                .any(|q| q.texture == crate::render::TITLE_WORDMARK_TEXTURE && q.tint[3] == 0.)
+        );
         assert!(ui.buttons.is_empty());
         ui.tick_title(4750);
         let frame = ui.frame();
-        assert!(frame.quads.iter().any(|q| q.texture == crate::render::TITLE_WORDMARK_TEXTURE && q.tint[3] == 0.5));
+        assert!(
+            frame
+                .quads
+                .iter()
+                .any(|q| q.texture == crate::render::TITLE_WORDMARK_TEXTURE && q.tint[3] == 0.5)
+        );
         assert!(ui.buttons.is_empty());
         ui.tick_title(2250);
         ui.frame();
         assert!(ui.title.ready() && ui.title.ending_intro.is_none());
         assert_eq!(ui.buttons.len(), MENU_ITEMS.len());
 
-        let black = TitleIntro::from_ending(&[
-            ("@タイトル＿速さ".into(), 0),
-            ("@タイトル＿順序".into(), 0),
-            ("@タイトル＿フェード".into(), 0),
-        ].into());
-        ui.title = TitleState { ending_intro: Some(black), ..Default::default() };
-        assert!(ui.frame().quads.iter().any(|q| q.rect == [0., 0., 1280., 720.] && q.tint == [0., 0., 0., 1.]));
+        let black = TitleIntro::from_ending(
+            &[
+                ("@タイトル＿速さ".into(), 0),
+                ("@タイトル＿順序".into(), 0),
+                ("@タイトル＿フェード".into(), 0),
+            ]
+            .into(),
+        );
+        ui.title = TitleState {
+            ending_intro: Some(black),
+            ..Default::default()
+        };
+        assert!(
+            ui.frame()
+                .quads
+                .iter()
+                .any(|q| q.rect == [0., 0., 1280., 720.] && q.tint == [0., 0., 0., 1.])
+        );
         ui.perform(Action::Advance);
         ui.tick_title(0);
         assert!(ui.title.ready() && ui.title.pending.is_none());
@@ -404,7 +456,9 @@ mod tests {
     }
 }
 impl TitleState {
-    fn intro(&self) -> TitleIntro { self.ending_intro.unwrap_or(TitleIntro::STARTUP) }
+    fn intro(&self) -> TitleIntro {
+        self.ending_intro.unwrap_or(TitleIntro::STARTUP)
+    }
 
     pub fn ready(&self) -> bool {
         self.elapsed_ms >= self.intro().duration() && self.pending.is_none()
@@ -473,14 +527,14 @@ impl Ui {
 
     fn ushio_title(&self) -> bool {
         self.story_progress.flags.get("@トゥルーエンドを見た") == Some(&1)
-            || (self.review_mode && self.director.is_story_ending()
+            || (self.review_mode
+                && self.director.is_story_ending()
                 && self.director.state.flags.get("@トゥルーエンドを見た") == Some(&1))
     }
 
     fn title_orb_count(&self) -> usize {
         let flags = &self.story_progress.flags;
-        if self.ushio_title() || flags.get("@渚は助けた").copied().unwrap_or(0) != 0
-        {
+        if self.ushio_title() || flags.get("@渚は助けた").copied().unwrap_or(0) != 0 {
             return 0;
         }
         flags
@@ -502,7 +556,9 @@ impl Ui {
         }
     }
     pub(super) fn tick_title_orbs(&mut self, delta: u64) {
-        if self.title.ending_intro.is_some() { return; }
+        if self.title.ending_intro.is_some() {
+            return;
+        }
         let previous = self.title.orb_elapsed_ms;
         self.title.orb_elapsed_ms = previous.saturating_add(delta);
         if previous < SIGNAL_FADE_MS && self.title_orb_count() == ORB_CENTERS.len() {
@@ -521,17 +577,24 @@ impl Ui {
                         | View::Settings
                         | View::Fonts
                         | View::Extras
-                        | View::Timeline | View::MusicRoom | View::CgGallery | View::Achievements
+                        | View::Timeline
+                        | View::MusicRoom
+                        | View::CgGallery
+                        | View::Achievements
                         | View::Credits
                         | View::QuitConfirm
                 ))
     }
     pub fn pointer_moved(&mut self, pointer: (f32, f32)) {
-        if !self.controller.presentation.pointer(pointer) { return; }
+        if !self.controller.presentation.pointer(pointer) {
+            return;
+        }
         if pointer == (-1., -1.) && self.panel.dragging.is_some() {
             return;
         }
-        if self.view == View::Timeline { self.timeline.pointer_moved(pointer); }
+        if self.view == View::Timeline {
+            self.timeline.pointer_moved(pointer);
+        }
         if matches!(self.view, View::Save | View::Load) && pointer != (-1., -1.) {
             self.archive_drag(pointer);
         }
@@ -556,7 +619,12 @@ impl Ui {
         self.drag_slider();
     }
     pub(super) fn focus_title_view(&mut self, view: View) {
-        let Some(index) = MENU_ITEMS.iter().position(|(_, action)| matches!(action, Action::Open(target) if *target == view)) else { return; };
+        let Some(index) = MENU_ITEMS
+            .iter()
+            .position(|(_, action)| matches!(action, Action::Open(target) if *target == view))
+        else {
+            return;
+        };
         self.title.selection = index;
         self.title.has_focus = true;
         self.title.finish();
@@ -613,8 +681,15 @@ impl Ui {
         }
     }
     pub fn menu_key(&mut self, key: &Key) -> Option<Signal> {
-        if self.view == View::Timeline { return self.timeline_key(key); }
-        if self.view == View::LegacyImport { return self.legacy_import_key(key); }
+        if let Some(signal) = self.accessibility_key(key) {
+            return Some(signal);
+        }
+        if self.view == View::Timeline {
+            return self.timeline_key(key);
+        }
+        if self.view == View::LegacyImport {
+            return self.legacy_import_key(key);
+        }
         if let Some(signal) = self.collection_key(key) {
             return Some(signal);
         }
@@ -676,12 +751,14 @@ impl Ui {
         }
     }
     pub(super) fn title_art(&self) -> &'static clannad_remake::assets::Art {
-        use clannad_remake::assets::{art, Art, AssetBytes};
+        use clannad_remake::assets::{Art, AssetBytes, art};
         static GROVE: Art = Art {
             resource: "STT_BG00",
             texture: crate::render::TITLE_BACKGROUND_TEXTURE,
             path: crate::render::TITLE_BACKGROUND_ASSET,
-            bytes: Some(AssetBytes::Embedded(include_bytes!("../../assets/art/title-v1/grove.png"))),
+            bytes: Some(AssetBytes::Embedded(include_bytes!(
+                "../../assets/art/title-v1/grove.png"
+            ))),
             size: [1672., 941.],
             sprite_rect: [0., 0., 1280., 720.],
         };
@@ -748,7 +825,12 @@ impl Ui {
             .pending
             .map_or(0., |(_, elapsed)| (elapsed as f32 / 1000.).min(1.).powi(2));
         let logo = chrome
-            * if intro.logo == 0 { background } else { self.title.phase(intro.menu_start() - intro.logo, intro.logo) }
+            * if intro.logo == 0 {
+                background
+            } else {
+                self.title
+                    .phase(intro.menu_start() - intro.logo, intro.logo)
+            }
             * if self.title.pending.is_some_and(|(index, _)| {
                 MENU_ITEMS
                     .get(index)
@@ -790,10 +872,8 @@ impl Ui {
                 );
             }
             if interactive && self.title.ready() {
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::TitleSelect(index),
-                });
+                self.buttons
+                    .push(Button::named(format!("title/{index}"), ["开始游戏", "读取存档", "剧情时间线", "环境设置", "特别内容", "退出游戏"][index], rect, Action::TitleSelect(index)));
             }
         }
     }

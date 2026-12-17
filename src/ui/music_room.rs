@@ -32,6 +32,8 @@ pub enum Control {
     Step(isize),
     Heard(bool),
     Mute,
+    Seek(i64),
+    Volume(f32),
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Drag {
@@ -97,6 +99,57 @@ fn clock(ms: u64) -> String {
 }
 
 impl Ui {
+    pub(super) fn accessibility_music_targets(&self) -> Vec<accessibility::Target> {
+        let s = &self.music_room;
+        let mut targets: Vec<_> = s
+            .visible_tracks()
+            .iter()
+            .enumerate()
+            .map(|(position, &index)| accessibility::Target {
+                id: format!("music/track/{index}"),
+                name: format!(
+                    "{}，{}{}",
+                    TRACKS[index].title,
+                    clock(TRACKS[index].duration_ms),
+                    if s.current == index && s.playing {
+                        "，正在播放"
+                    } else {
+                        ""
+                    }
+                ),
+                rect: [
+                    687.,
+                    LIST[1] + (position as f32 - s.offset as f32) * 47.,
+                    489.,
+                    47.,
+                ],
+                action: Action::Music(Control::Track(index)),
+            })
+            .collect();
+        targets.push(accessibility::Target {
+            id: "music/position".into(),
+            name: format!(
+                "播放进度，{}，共{}",
+                clock(s.pos),
+                clock(TRACKS[s.current].duration_ms)
+            ),
+            rect: SEEK,
+            action: Action::Music(Control::Seek(0)),
+        });
+        targets.push(accessibility::Target {
+            id: "music/volume".into(),
+            name: format!("音量，{}%", (s.volume * 100.).round() as u32),
+            rect: VOLUME,
+            action: Action::Music(Control::Volume(0.)),
+        });
+        targets
+    }
+    pub(super) fn accessibility_music_reveal(&mut self, index: usize) {
+        let s = &mut self.music_room;
+        if let Some(pos) = s.visible_tracks().iter().position(|&i| i == index) {
+            s.offset = s.offset.clamp(pos.saturating_sub(VISIBLE - 1), pos);
+        }
+    }
     pub(super) fn enter_music_room(&mut self) {
         self.audio.enter_album();
         let s = &mut self.music_room;
@@ -113,7 +166,11 @@ impl Ui {
         self.audio.leave_album();
     }
     pub(super) fn heard_music(&mut self, theme: &str) {
-        let theme = if theme == clannad_remake::movies::TV_ENDING { "BGM34" } else { theme };
+        let theme = if theme == clannad_remake::movies::TV_ENDING {
+            "BGM34"
+        } else {
+            theme
+        };
         if TRACKS.iter().any(|t| t.theme == theme)
             && self.music_room.heard.insert(theme.into())
             && let Err(e) = crate::settings::write_json(
@@ -155,6 +212,20 @@ impl Ui {
         }
         let s = &mut self.music_room;
         match control {
+            Control::Seek(delta) => {
+                s.pos = s
+                    .pos
+                    .saturating_add_signed(delta)
+                    .min(TRACKS[s.current].duration_ms.saturating_sub(1));
+                if let Err(e) = self.audio.album_seek(s.pos) {
+                    self.notify(format!("无法调整进度：{e}"));
+                }
+            }
+            Control::Volume(delta) => {
+                s.volume = (s.volume + delta).clamp(0., 1.);
+                s.muted = false;
+                self.audio.album_volume(s.volume);
+            }
             Control::Track(i) if i == s.current => self.music_control(Control::Toggle),
             Control::Track(i) if i < TRACKS.len() => self.start_track(i),
             Control::Track(_) => {}
@@ -325,10 +396,8 @@ impl Ui {
             MUTED_GREEN,
             1.,
         );
-        self.buttons.push(Button {
-            rect: [1065., 29., 162., 52.],
-            action: Action::Back,
-        });
+        self.buttons
+            .push(Button::new([1065., 29., 162., 52.], Action::Back));
         cover(f, "grove", [62., 96., 593., 561.], 0.45, 1.);
         f.vertical_gradient(
             [62., 96., 593., 561.],
@@ -485,10 +554,35 @@ impl Ui {
             ([223., 585., 48., 46.], Control::Step(1)),
             ([467., 584., 61., 49.], Control::Mute),
         ] {
-            self.buttons.push(Button {
+            let name = match c {
+                Control::Toggle => {
+                    if s.playing {
+                        "暂停"
+                    } else {
+                        "播放"
+                    }
+                }
+                Control::Step(d) => {
+                    if d < 0 {
+                        "上一曲"
+                    } else {
+                        "下一曲"
+                    }
+                }
+                _ => {
+                    if s.muted {
+                        "取消静音"
+                    } else {
+                        "静音"
+                    }
+                }
+            };
+            self.buttons.push(Button::named(
+                format!("music/transport/{c:?}"),
+                name,
                 rect,
-                action: Action::Music(c),
-            });
+                Action::Music(c),
+            ));
         }
         let items = s.visible_tracks();
         label(
@@ -532,10 +626,12 @@ impl Ui {
             if only == s.only_heard {
                 f.rect([x, 204., 65., 2.], color(GREEN, 0.8));
             }
-            self.buttons.push(Button {
-                rect: [x - 4., 166., 87., 40.],
-                action: Action::Music(Control::Heard(only)),
-            });
+            self.buttons.push(Button::named(
+                format!("music/filter/{only}"),
+                name,
+                [x - 4., 166., 87., 40.],
+                Action::Music(Control::Heard(only)),
+            ));
         }
         f.rect([687., 205., 498., 1.], color(MUTED_GREEN, 0.3));
         for (row, &i) in items.iter().skip(s.offset).take(VISIBLE).enumerate() {
@@ -588,10 +684,8 @@ impl Ui {
                 1.,
             );
             f.rect([687., y + 46., 489., 1.], color(MUTED_GREEN, 0.16));
-            self.buttons.push(Button {
-                rect,
-                action: Action::Music(Control::Track(i)),
-            });
+            self.buttons
+                .push(Button::new(rect, Action::Music(Control::Track(i))));
         }
         if items.is_empty() {
             label(

@@ -435,6 +435,7 @@ impl Ui {
             (MUTED, 1., 0.)
         } else {
             self.buttons.push(Button {
+                semantic: None,
                 rect,
                 action: Action::Hd(Control::Cancel),
             });

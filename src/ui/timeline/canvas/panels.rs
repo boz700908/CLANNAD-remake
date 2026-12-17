@@ -1,12 +1,16 @@
 use super::*;
 
-pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline) {
+pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, engine: &Engine) {
     if !s.directory {
         return;
     }
     let w = s.left();
     f.rect([0., 64., w, s.bottom() - 64.], color(PANEL, 1.));
     f.rect([w - 1., 64., 1., s.bottom() - 64.], color(RULE, 1.));
+    if s.explore.listing() {
+        discovery::results(f, b, s, engine);
+        return;
+    }
     label(
         f,
         "tl-dir-title",
@@ -43,7 +47,34 @@ pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline) {
         13.,
         ink(QUIET),
     );
-    let area = [0., 175., w, s.bottom() - 175.];
+    label(
+        f,
+        "tl-scene-header",
+        "场景",
+        [125., 149., 34., 24.],
+        13.,
+        ink(QUIET),
+    );
+    label(
+        f,
+        "tl-answer-header",
+        "选项",
+        [169., 149., 34., 24.],
+        13.,
+        ink(QUIET),
+    );
+    let area = [0., 175., w, s.bottom() - 205.];
+    let total_y = s.bottom() - 30.;
+    f.rect([10., total_y, w - 21., 1.], color(RULE, 1.));
+    label(
+        f,
+        "tl-progress",
+        "全部进度",
+        [14., total_y + 5., 92., 23.],
+        14.,
+        ink(ACTIVE),
+    );
+    discovery::progress(f, "total", total_y, [0., total_y, w, 30.], s.explore.total);
     let row = s.directory_row();
     for (j, &id) in MAP.directory[s.after as usize].iter().enumerate() {
         let route = &MAP.routes[id];
@@ -57,34 +88,39 @@ pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline) {
         }
         if route.rank == 0 {
             for edge in [y, y + row - 1.] {
-                if edge >= area[1] && edge < s.bottom() {
+                if edge >= area[1] && edge < total_y {
                     f.rect([8., edge, w - 17., 1.], color([85, 79, 78], 1.));
                 }
             }
         }
-        if y + row * 0.5 >= area[1] && y + row * 0.5 < s.bottom() {
+        if y + row * 0.5 >= area[1] && y + row * 0.5 < total_y {
             f.rect([14., y + row * 0.5 - 1.5, 12., 3.], color(route.ink, 1.));
         }
+        let current = id == MAP.route_ids[s.current];
+        let size = if route.name.chars().count() > 6 {
+            11.
+        } else {
+            13.
+        };
         label(
             f,
             format!("tl-dir-{id}"),
             &route.name,
-            [32., y + 4., w - 40., 24.],
-            14.,
-            ink(if route.rank == 0 { route.ink } else { TEXT }),
+            [29., y + 5., 86., 24.],
+            size,
+            ink(if current || route.rank == 0 {
+                route.ink
+            } else {
+                TEXT
+            }),
         );
         f.text.last_mut().unwrap().clip = Some(clip);
-        if id == MAP.route_ids[s.current] {
-            label(
-                f,
-                "tl-dir-current",
-                "当前",
-                [w - 38., y + 6., 33., 20.],
-                11.,
-                ink(ACTIVE),
-            );
-            f.text.last_mut().unwrap().clip = Some(clip);
+        if current {
+            if let Some(mark) = intersect(area, [5., y + 4., 3., row - 8.]) {
+                f.rect(mark, color(route.ink, 1.));
+            }
         }
+        discovery::progress(f, &id.to_string(), y, clip, s.explore.counts[id]);
         hit(b, r, area, Control::Route(Some(id)));
     }
     let total = s.directory_height();
@@ -163,7 +199,15 @@ pub(super) fn library(
         label(
             f,
             format!("tl-lib-{j}"),
-            &short(caption(&MAP.nodes[section.scene].title), w - 106., fs),
+            &short(
+                if s.hidden(section.scene) {
+                    "未探索场景"
+                } else {
+                    caption(&MAP.nodes[section.scene].title)
+                },
+                w - 106.,
+                fs,
+            ),
             [x + 97., y + 7., w - 101., 26.],
             fs,
             ink(TEXT),
@@ -257,13 +301,174 @@ pub(super) fn details(
     engine: &Engine,
     s: &mut Timeline,
     i: usize,
+    audio: &Audio,
+    pointer: (f32, f32),
 ) {
     let p = &MAP.points[i];
     let y = s.bottom();
     let route = &MAP.routes[MAP.route_ids[i]];
     f.rect([0., y, 1280., 680. - y], color(PAPER, 1.));
     f.rect([0., y, 1280., 1.], color(RULE, 1.));
-    still(f, engine, s, i, [17., y + 10., 144., 83.]);
+    let line = s.explore.line();
+    let hidden_scene = s.hidden(i);
+    let masked = hidden_scene && line.is_none();
+    let picture = [17., y + 10., 144., 83.];
+    if let Some(l) = line
+        && let Some(n) = engine.node_by_id(&l.message)
+    {
+        let mut quads = archive::scene_picture(n, &l.stage.state, l.stage.now_ms, picture, 0.5);
+        for q in &mut quads {
+            q.thumbnail = q.texture != 0;
+        }
+        f.quads.extend(quads);
+    } else if hidden_scene {
+        discovery::unread(f, picture, true);
+    } else {
+        still(f, engine, s, i, picture);
+    }
+    let action = if masked {
+        "进入剧情"
+    } else if line.is_some() {
+        "从这句继续"
+    } else if !p.rows.is_empty() {
+        "查看选项"
+    } else {
+        "从这里阅读"
+    };
+    // Keep the lower strip free for branch links and the dialogue preview.
+    let read = [1076., y + 13., 143., 38.];
+    let hover = contains(read, pointer);
+    let green = if hover { [39, 91, 68] } else { [55, 105, 81] };
+    rounded_all_corners(f, read, color(green, 1.), 7., 0.);
+    let white = [255, 254, 243];
+    f.styled_text(
+        "tl-read",
+        action,
+        [1084., y + 20., 103., 24.],
+        15.,
+        ink(white),
+        TextStyle {
+            centered: true,
+            ..Default::default()
+        },
+    );
+    f.icon(
+        [if hover { 1192. } else { 1189. }, y + 23., 18., 18.],
+        UiIcon::Forward,
+        color(white, 1.),
+    );
+    b.push(Button::named(
+        "timeline/details/read",
+        action,
+        read,
+        Action::Timeline(Control::Read),
+    ));
+    let close = [1230., y + 14., 36., 36.];
+    if contains(close, pointer) {
+        rounded_all_corners(f, close, color([223, 231, 219], 1.), 18., 0.);
+    }
+    f.icon(
+        [1239., y + 23., 18., 18.],
+        UiIcon::Close,
+        color([86, 115, 98], 1.),
+    );
+    b.push(Button::named(
+        "timeline/details/close",
+        "关闭详情",
+        close,
+        Action::Timeline(Control::Blank),
+    ));
+    if masked {
+        label(
+            f,
+            "tl-detail-meta",
+            "防剧透已开启",
+            [180., y + 4., 545., 21.],
+            13.,
+            ink(PAPER_INK),
+        );
+        label(
+            f,
+            "tl-detail-title",
+            "未探索场景",
+            [180., y + 24., 700., 32.],
+            21.,
+            ink(PAPER_INK),
+        );
+        label(
+            f,
+            "tl-hidden-detail",
+            "阅读后显示场景内容",
+            [180., y + 61., 700., 32.],
+            16.,
+            ink(PAPER_INK),
+        );
+        return;
+    }
+    let saved = s.explore.saved(i);
+    let favorite = match (saved, line.is_some()) {
+        (true, true) => "取消收藏台词",
+        (false, true) => "收藏台词",
+        (true, false) => "取消收藏场景",
+        (false, false) => "收藏场景",
+    };
+    let star = [921., y + 13., 144., 38.];
+    let hover = contains(star, pointer);
+    if hover {
+        rounded_all_corners(f, star, color([223, 231, 219], 1.), 7., 0.);
+    }
+    let x = if saved { 931. } else { 946. };
+    let fill = if saved {
+        Some([214, 156, 66])
+    } else {
+        hover.then_some([234, 202, 141])
+    };
+    discovery::star(f, [x, y + if hover { 21. } else { 23. }, 18., 18.], fill);
+    f.text(
+        "tl-favorite",
+        favorite,
+        [x + 24., y + 20., 109., 24.],
+        15.,
+        ink(if saved { [128, 88, 23] } else { PAPER_INK }),
+    );
+    b.push(Button::named(
+        "timeline/details/favorite",
+        favorite,
+        star,
+        Action::Timeline(Control::Favorite),
+    ));
+    let entry = engine.node_by_id(&MAP.nodes[i].entry_message);
+    let voice = if let Some(l) = line {
+        l.voice.as_ref()
+    } else {
+        entry.and_then(|n| n.voice.as_ref())
+    };
+    if let Some(id) = voice {
+        let rect = [877., y + 15., 34., 34.];
+        let playing = audio.previewing_clip(id);
+        if playing || contains(rect, pointer) {
+            rounded_all_corners(f, rect, color([212, 227, 213], 1.), 17., 0.);
+        }
+        rounded_all_corners(f, rect, color([172, 189, 174], 1.), 17., 1.);
+        let icon = if playing {
+            UiIcon::Stop
+        } else {
+            UiIcon::Listen
+        };
+        f.icon([885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
+        if Audio::voice_available(id) {
+            b.push(Button::named(
+                "timeline/details/voice",
+                if playing {
+                    "停止语音"
+                } else {
+                    "播放语音"
+                },
+                rect,
+                Action::HistoryVoice(id.clone()),
+            ));
+        }
+    }
     let status = if i == s.current {
         "当前位置"
     } else if s.bookmarks.contains_key(&i) {
@@ -284,15 +489,23 @@ pub(super) fn details(
             MAP.days[p.group].name,
             route.name
         ),
-        [180., y + 4., 1050., 21.],
+        [180., y + 4., 545., 21.],
         13.,
         ink(PAPER_INK),
     );
     label(
         f,
         "tl-detail-title",
-        &short(&MAP.nodes[i].title, 1060., 21.),
-        [180., y + 24., 1070., 32.],
+        &short(
+            if hidden_scene {
+                "收藏台词"
+            } else {
+                &MAP.nodes[i].title
+            },
+            680.,
+            21.,
+        ),
+        [180., y + 24., 685., 32.],
         21.,
         ink(PAPER_INK),
     );
@@ -300,13 +513,29 @@ pub(super) fn details(
         .last_mut()
         .unwrap()
         .set_fixed_font(crate::ui::extras::SERIF);
+    if let Some(l) = line {
+        let (speaker, content) = l.caption(engine);
+        label(
+            f,
+            "tl-line-preview",
+            &short(&format!("{speaker}　{content}"), 1040., 16.),
+            [180., y + 61., 1060., 32.],
+            16.,
+            ink(PAPER_INK),
+        );
+        return;
+    }
     let mut links: Vec<(String, Control)> = Vec::new();
     let mut add = |prefix: &str, target: usize| {
         links.push((
             format!(
                 "{prefix}{} · {}",
                 MAP.routes[MAP.route_ids[target]].name,
-                caption(&MAP.nodes[target].title)
+                if s.hidden(target) {
+                    "未探索场景"
+                } else {
+                    caption(&MAP.nodes[target].accessible_title)
+                }
             ),
             Control::Target(target),
         ));
@@ -357,7 +586,7 @@ pub(super) fn details(
                     f,
                     "tl-detail-shared",
                     &format!("共用 · {names}"),
-                    [850., y + 4., 405., 22.],
+                    [601., y + 4., 264., 22.],
                     13.,
                     ink(PAPER_INK),
                 );
@@ -375,6 +604,18 @@ pub(super) fn details(
             ));
         }
     }
+    if links.is_empty()
+        && let Some(node) = entry
+    {
+        label(
+            f,
+            "tl-scene-preview",
+            &short(&format!("{}　{}", node.speaker, node.text), 1040., 16.),
+            [180., y + 61., 1060., 32.],
+            16.,
+            ink(PAPER_INK),
+        );
+    }
     let pages = links.len().div_ceil(4).max(1);
     s.detail_page = s.detail_page.min(pages - 1);
     for (j, (text, c)) in links.iter().skip(s.detail_page * 4).take(4).enumerate() {
@@ -387,6 +628,9 @@ pub(super) fn details(
             c.clone(),
             true,
         );
+        if let Some(button) = b.last_mut() {
+            button.semantic = Some((format!("timeline/details/link/{c:?}"), text.clone()));
+        }
     }
     if pages > 1 {
         detail_button(

@@ -7,3 +7,7 @@ packaging/windows/build-audio-helper.sh text eol=lf
 *.css -linguist-detectable
 *.js -linguist-detectable
 *.mjs -linguist-detectable
+
+assets/cinematics/tv-ending/source.json text eol=lf
+vendor/tolk/**/*.ini -text
+vendor/tolk/**/*.conf -text

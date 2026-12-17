@@ -1,3 +1,4 @@
+pub mod accessibility;
 pub mod local_content;
 pub mod legacy;
 pub mod gamepad;
