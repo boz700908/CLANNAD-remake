@@ -7,6 +7,7 @@
 - macOS 朗读使用主线程上的 `NSSpeechSynthesizer`，共享层负责排队、原配音等待和取消。
 - Linux 容器的 `cargo check --offline --features accessibility` 已通过，日志为 `target/macos-original-branch-check-2.log`。这验证共享代码类型，不代表 macOS 原生运行通过。
 - 时间线导出一致性检查通过：6700 场景点、310 选项、7993 连接。影片暂存打包的两项 Python 测试通过。
+- macOS 打包的 Python 夹具在 Linux 容器通过 29 项，跳过 1 项需要原生 macOS 的测试。直接在 Windows 执行这组夹具会因 Unix 权限语义而失败，不能用于判定 macOS 打包结果；已在容器补齐 ZIP 工具后复测。
 - 共享状态机、UI、候选目录和三种输入联动测试正在构建，结果待补充。
 - `.github/workflows/accessibility-native.yml` 在 macOS runner 上测试、构建、检查 Mach-O 并打包无障碍应用；原生结果待补充。
 

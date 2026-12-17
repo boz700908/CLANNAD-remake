@@ -24,9 +24,16 @@ jobs:
       - run: cargo test --locked --features accessibility --lib --bin clannad-remake accessibility -- --test-threads=1
       - run: cargo build --locked --features accessibility --bin clannad-remake
       - run: python3 .github/ci/check-macos-layout.py target/debug/clannad-remake
-      - run: python3 tools/package.py --profile debug --accessibility
+      - name: Package the application with its resource payload
+        shell: bash
+        run: |
+          if [[ "$(uname -m)" == arm64 ]]; then
+            python3 tools/package.py --profile debug --accessibility
+          else
+            python3 tools/package.py --profile debug --accessibility --bundle-resource-root .
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: clannad-macos-accessibility-dev
-          path: dist/*-accessibility.zip
+          path: dist/*-accessibility*.zip
           if-no-files-found: error
