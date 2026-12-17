@@ -395,6 +395,7 @@ impl ApplicationHandler for App {
                 // Decode/upload the scene library before starting real-time audio.
                 if self.audio_setup.is_none() {
                     self.ui.start_audio();
+                    self.ui.accessibility_suspend(false);
                 }
                 eprintln!("Renderer: {}", renderer.adapter_name);
                 self.ui.reset_frame_clock();

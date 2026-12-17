@@ -696,6 +696,9 @@ impl Ui {
             self.inputs.edit = None;
             self.buttons.clear();
             self.menu_view_changed();
+            if cfg!(feature = "accessibility") {
+                self.frame();
+            }
         }
     }
     fn perform_inner(&mut self, action: Action) -> Signal {
@@ -1173,6 +1176,11 @@ impl Ui {
                 } else {
                     self.flush_read_progress();
                 }
+                self.notify(if self.skipping {
+                    "快进已开启"
+                } else {
+                    "快进已关闭"
+                });
             }
             Action::FavoriteLine(index) => self.toggle_history_favorite(index),
             Action::HistoryJump(index) => self.begin_history_jump(index),
