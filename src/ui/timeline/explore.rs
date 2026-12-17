@@ -708,6 +708,7 @@ mod tests {
     fn filters_and_masks_cover_search_cards_library_and_detail_links() {
         let (mut ui, dir) = temporary_ui("explore-search");
         ui.perform(Action::Open(View::Timeline));
+        let before = ui.director.snapshot();
         let fork = MAP.menus["chapter1.02390"][0];
         assert!(ui.timeline.hidden(fork));
         ui.timeline_control(Control::Shield);
@@ -738,7 +739,8 @@ mod tests {
                 .any(|t| t.id.starts_with("tl-answer-") || t.id.starts_with("tl-detail-link"))
         );
         assert!(!f.quads.iter().any(|q| q.thumbnail));
-        assert!(f.upcoming.is_empty());
+        assert!(ui.timeline.entry.confirmed().is_none());
+        assert_eq!(ui.director.snapshot(), before);
         ui.timeline_control(Control::ClearSearch);
         ui.timeline_control(Control::Unfinished);
         assert!(!ui.timeline.explore.results.is_empty());
