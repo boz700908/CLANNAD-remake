@@ -119,9 +119,6 @@ pub(super) struct State {
 }
 
 impl State {
-    #[cfg(target_os = "android")]
-    pub(super) fn list_at(&self, point: (f32, f32)) -> bool { !self.full && point.0 < layout::RAIL }
-
     pub(super) fn load(dir: &Path) -> Self {
         Self {
             group: 0,
@@ -533,16 +530,18 @@ impl Ui {
         let s=&self.cg_gallery;
         let name=match control {
             Control::Group(index)=>ALBUM.groups.get(*index)?.title.to_owned(),
+            Control::Person(index)=>format!("人物范围，{}", index.map_or("全部人物".into(), |i| format!("第{}位人物", i + 1))),
             Control::Frame(index)=>format!("第{}张图片",index+1),
             Control::Step(direction)=>if *direction<0{"上一张"}else{"下一张"}.into(),
             Control::Rotate=>if s.playing{"停止轮播"}else{"开始轮播"}.into(),
             Control::Enlarge=>if s.full{"返回相簿"}else{"放大图片"}.into(),
             Control::Clean=>if s.clean{"显示界面"}else{"隐藏界面"}.into(),
-            Control::Open(picker)=>match picker {Picker::Person=>"筛选人物".into(),Picker::Scope=>format!("显示范围，{}",if s.show_locked{"全部场景"}else{"已解锁"}),
+            Control::Open(picker)=>match picker {Picker::Person=>"人物范围".into(),Picker::Scope=>format!("显示范围，{}",if s.show_locked{"全部场景"}else{"已解锁"}),
                 Picker::Version=>format!("画面版本，{}",if s.original{"原版"}else{"重绘"})},
-            Control::Choose(picker,value)=>match picker {Picker::Person=>"筛选人物",Picker::Scope=>if *value{"全部场景"}else{"已解锁"},Picker::Version=>if *value{"原版"}else{"重绘"}}.into(),
-            Control::Person(index)=>index.and_then(|i|PEOPLE.get(i)).map(|p|p.0.to_owned()).unwrap_or_else(||"全部人物".into()),
-            Control::OnlyFavorites=>"只显示收藏".into(),Control::Favorite=>"收藏或取消收藏当前图片".into(),Control::ResetFilters=>"清除筛选".into(),
+            Control::Choose(picker,value)=>match picker {Picker::Person=>if *value{"人物筛选开启"}else{"全部人物"},Picker::Scope=>if *value{"全部场景"}else{"已解锁"},Picker::Version=>if *value{"原版"}else{"重绘"}}.into(),
+            Control::OnlyFavorites=>if s.only_favorites{"仅收藏，已开启"}else{"仅收藏，已关闭"}.into(),
+            Control::Favorite=>"收藏当前图片".into(),
+            Control::ResetFilters=>"重置筛选".into(),
             Control::Dismiss=>return None,
         };
         Some((format!("gallery/{control:?}"),name))
@@ -637,6 +636,7 @@ impl Ui {
                     self.toggle_gallery_original();
                 }
             }
+            Control::Choose(Picker::Person, _) => {}
             Control::OnlyFavorites => {
                 s.only_favorites = !s.only_favorites;
                 s.calibrate();
@@ -1004,7 +1004,7 @@ mod tests {
         let (mut ui, root) = gallery_ui("original-toggle");
         let art = original_art_directory(&root, &["BG011", "FGNG01A"]);
         ui.settings.original_art = false;
-        ui.resume_artwork(Some(&art));
+        ui.settings.original_art_directory = Some(art.clone());
         ui.settings.no_window_animation = true;
         mark_seen(&mut ui, &["FGNG01A"]);
         ui.view = View::CgGallery;
@@ -1015,6 +1015,10 @@ mod tests {
         assert!(ui.cg_gallery.original);
         wait_for_pack(&mut ui);
         assert!(!ui.settings.original_art);
+        assert_eq!(
+            ui.settings.original_art_directory.as_deref(),
+            Some(art.as_path())
+        );
         let frame = ui.frame();
         assert!(main_picture(&frame, "FGNG01A").original.is_some());
 
@@ -1033,11 +1037,33 @@ mod tests {
     }
 
     #[test]
+    fn gallery_decode_failure_does_not_disable_story_artwork() {
+        let (mut ui, root) = gallery_ui("original-decode-failure");
+        let art = original_art_directory(&root, &["BG011", "FGNG01A"]);
+        let pack = Arc::new(Pack::open(&art).unwrap());
+        ui.artwork.pack = Some(pack.clone());
+        ui.settings.original_art = true;
+        ui.settings.original_art_directory = Some(art.clone());
+        mark_seen(&mut ui, &["FGNG01A"]);
+        ui.view = View::CgGallery;
+        ui.enter_cg_gallery();
+        assert!(ui.cg_gallery.original());
+        *pack.failure.lock().unwrap() = Some("decode error".into());
+        ui.poll_artwork();
+        assert!(!ui.cg_gallery.original());
+        assert!(ui.settings.original_art);
+        assert_eq!(ui.settings.original_art_directory.as_ref(), Some(&art));
+        assert!(Arc::ptr_eq(ui.artwork.pack.as_ref().unwrap(), &pack));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn gallery_missing_original_frame_falls_back_without_clearing_the_pack() {
         let (mut ui, root) = gallery_ui("missing-frame");
         let art = original_art_directory(&root, &["BG011", "FGNG01A"]);
-        ui.artwork.pack = Some(Arc::new(Pack::open(&art, &Default::default()).unwrap()));
+        ui.artwork.pack = Some(Arc::new(Pack::open(&art).unwrap()));
         ui.settings.original_art = true;
+        ui.settings.original_art_directory = Some(art);
         ui.settings.no_window_animation = true;
         mark_seen(&mut ui, &["ED2_01"]);
         ui.view = View::CgGallery;
@@ -1067,7 +1093,7 @@ mod tests {
     fn gallery_original_toggle_stays_clickable_and_reports_a_missing_directory() {
         let (mut ui, root) = gallery_ui("missing-directory");
         ui.settings.original_art = false;
-        ui.resume_artwork(None);
+        ui.settings.original_art_directory = None;
         ui.settings.no_window_animation = true;
         mark_seen(&mut ui, &["FGNG01A"]);
         ui.view = View::CgGallery;
@@ -1123,7 +1149,7 @@ mod tests {
         let art = root.join("not-original-art");
         fs::create_dir_all(&art).unwrap();
         ui.settings.original_art = false;
-        ui.resume_artwork(Some(&art));
+        ui.settings.original_art_directory = Some(art);
         ui.settings.no_window_animation = true;
         mark_seen(&mut ui, &["FGNG01A"]);
         ui.view = View::CgGallery;
@@ -1144,7 +1170,7 @@ mod tests {
         assert!(
             ui.toast
                 .as_ref()
-                .is_some_and(|(message, _)| message.contains("无法读取原版 CG"))
+                .is_some_and(|(message, _)| message.contains("原版美术不可用"))
         );
         fs::remove_dir_all(root).unwrap();
     }
