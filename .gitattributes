@@ -8,3 +8,5 @@
 # `set -euo pipefail` line makes bash abort with "invalid option name".
 *.sh text eol=lf
 assets/cinematics/tv-ending/source.json text eol=lf
+vendor/tolk/**/*.ini -text
+vendor/tolk/**/*.conf -text
