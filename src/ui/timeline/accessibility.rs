@@ -181,6 +181,7 @@ impl Timeline {
 }
 impl Ui {
     pub(in crate::ui) fn accessibility_timeline_explore(&mut self, x: f32, y: f32) -> bool {
+        let (x,y)=self.timeline.local((x,y));
         if !self.timeline.directory
             || x >= self.timeline.left()
             || y < 110.
