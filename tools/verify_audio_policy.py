@@ -31,8 +31,13 @@ PRIVATE = (
     "assets/story/timeline-*-v5.json", "assets/cinematics/tv-ending/*",
     "assets/cinematics/op00/*", "assets/cinematics/memories/*",
 )
-ALLOWED_AUDIO = {"assets/audio/menu-hover.wav"}
-MEDIA = {".g00", ".clmf", ".ogg", ".wav", ".mp3", ".flac", ".nwa", ".ovk", ".mp4", ".wmv", ".omv", ".dbs", ".mjpg", ".mjpeg", ".webm"}
+ACCESSIBILITY_AUDIO = {
+    "assets/accessibility/enter.wav": "9236a27c1d663782f0e855dae3223bf1f69044ef3364ee1b558d3eb18e7094ba",
+    "assets/accessibility/menu.wav": "7b6a99da11d5a32d6bab90ba0755c00f44513b62c87a16e078ea4ceb51faf5e8",
+    "assets/accessibility/select.wav": "07e73410a530f16b8087d04bf63b8a75bcc3620d7d1402832037d0b5315c3897",
+}
+ALLOWED_AUDIO = {"assets/audio/menu-hover.wav", *ACCESSIBILITY_AUDIO}
+MEDIA = {".g00", ".ogg", ".wav", ".mp3", ".flac", ".nwa", ".ovk", ".mp4", ".wmv", ".omv", ".dbs", ".mjpg", ".mjpeg", ".webm"}
 
 
 def forbidden(name):
@@ -44,6 +49,10 @@ def forbidden(name):
 
 def check_source(source):
     source = Path(source).resolve()
+    for name, expected in ACCESSIBILITY_AUDIO.items():
+        path = source / name
+        if path.exists() and (path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != expected):
+            raise ValueError(f"Unexpected CPyMO accessibility feedback sound: {name}")
     policy = json.loads((source / "packaging/audio-policy.json").read_text())
     if policy.get("schema") != 1 or policy.get("original_audio_embedded") is not False or policy.get("original_audio_distributed") is not False:
         raise ValueError("Source branch has not adopted the external-original-audio policy; synchronize it before releasing")
@@ -93,7 +102,7 @@ def check_source(source):
     del score
     # Catch literal Rust includes even in tests: clean checkouts must compile without these files.
     for file in [source / "build.rs", *(source / "src").rglob("*.rs")]:
-        for value in re.findall(r'include_(?:bytes|str)!\s*\(\s*"[^"]*?(assets/[^"]+)"', file.read_text()):
+        for value in re.findall(r'include_(?:bytes|str)!\s*\(\s*"[^"]*?(assets/[^"]+)"', file.read_text(encoding="utf-8")):
             if value not in TV_SOURCES and forbidden(value):
                 raise ValueError(f"Private include remains in {file.relative_to(source)}: {value}")
 

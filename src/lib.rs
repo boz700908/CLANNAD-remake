@@ -1,4 +1,5 @@
 extern crate self as clannad_remake;
+pub mod accessibility;
 pub mod asset_data;
 pub mod gamepad;
 #[cfg(target_os = "horizon")]
@@ -20,15 +21,15 @@ pub fn startup_flush() {
     #[cfg(target_os = "horizon")]
     switch::startup_flush();
 }
-pub mod local_content;
-pub mod legacy;
-pub mod legacy_cli;
-pub mod profile;
 pub mod captions;
-pub mod movies;
 pub mod credits;
 pub mod direction;
+pub mod legacy;
+pub mod legacy_cli;
+pub mod local_content;
+pub mod movies;
 pub mod persistence;
+pub mod profile;
 pub mod story;
 pub mod assets {
     include!(concat!(env!("OUT_DIR"), "/chapter_assets.rs"));
@@ -41,7 +42,9 @@ pub mod assets {
         let root = std::path::Path::new("assets/art-q98");
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap();
-        let id = manifest["source_map"][art.path.replace('\\', "/")].as_str().unwrap();
+        let id = manifest["source_map"][art.path.replace('\\', "/")]
+            .as_str()
+            .unwrap();
         root.join(manifest["results"][id]["path"].as_str().unwrap())
     }
 

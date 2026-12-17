@@ -195,10 +195,10 @@ impl Ui {
             rect: hit,
             target: SliderTarget::FontSize(target),
         });
-        self.buttons.push(Button {
-            rect: hit,
-            action: Action::Slider(SliderTarget::FontSize(target)),
-        });
+        self.buttons.push(Button::new(
+            hit,
+            Action::Slider(SliderTarget::FontSize(target)),
+        ));
         let field = [1072., y, 59., 29.];
         rounded_all_corners(f, field, color([244, 251, 237], 0.67), 6., 0.);
         rounded_all_corners(
@@ -228,21 +228,22 @@ impl Ui {
             10.,
             MUTED,
         );
-        self.buttons.push(Button {
-            rect: field,
-            action: Action::FontSizeInput,
-        });
+        self.buttons.push(Button::new(field, Action::FontSizeInput));
         let reset = [1139., y, 25., 29.];
         // U+21B6 is absent from the console font; a short label fits the same button.
         if cfg!(target_os = "horizon") {
-            f.text("font_size_reset", "重置", [1139., y + 7., 25., 20.], 12., INK);
+            f.text(
+                "font_size_reset",
+                "重置",
+                [1139., y + 7., 25., 20.],
+                12.,
+                INK,
+            );
         } else {
             f.text("font_size_reset", "↶", [1141., y + 3., 23., 27.], 19., INK);
         }
-        self.buttons.push(Button {
-            rect: reset,
-            action: Action::FontSizeReset(target),
-        });
+        self.buttons
+            .push(Button::new(reset, Action::FontSizeReset(target)));
     }
 }
 

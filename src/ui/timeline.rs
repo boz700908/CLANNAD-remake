@@ -8,13 +8,9 @@ mod trace;
 use trace::{Origin, Trace};
 mod catalog;
 use catalog::MAP;
-
-pub(super) fn chapter_and_route(entry: &str) -> Option<(&'static str, &'static str)> {
-    let &index = MAP.scenes.get(entry)?;
-    Some((&MAP.nodes[index].date, &MAP.routes[MAP.route_ids[index]].name))
-}
 mod routes;
 mod visits;
+mod accessibility;
 use super::*;
 use std::{
     collections::{HashMap, HashSet},
@@ -26,6 +22,9 @@ use winit::keyboard::{Key, NamedKey};
 
 #[derive(Clone, Debug)]
 pub enum Control {
+    AccessibleTree,
+    AccessibleDetails(usize),
+    AccessibleNode(String),
     Search,
     SearchIcon,
     EraseQuery,
@@ -61,6 +60,9 @@ struct SlotImport {
 }
 
 pub(super) struct Timeline {
+    accessible_tree: clannad_remake::accessibility::navigation::Tree,
+    accessible_scroll: usize,
+    accessible_revision: Option<(bool, usize)>,
     explore: Explore,
     entry: entry::Loader,
     import: Option<SlotImport>,
@@ -100,52 +102,14 @@ pub(super) struct Timeline {
     last_node_word_click: Option<Instant>,
 }
 impl Timeline {
-    pub(super) fn close_entries(&mut self) {
-        self.entry = entry::Loader::default();
-    }
-
-    fn request_entry(&mut self, i: usize, source: &Director, enter: bool) -> std::io::Result<()> {
-        let visit = self.bookmarks.get(&i).map(|&j| &self.journal.visits[j]);
-        self.entry.request(i, source, visit, enter)
-    }
-
-    fn prepare_entry(&mut self, i: usize, source: &Director) {
-        // A speculative failure is retried when the player actually enters.
-        let _ = self.request_entry(i, source, false);
-    }
-
-    pub(super) fn waiting_since(&self) -> Option<Duration> {
-        let (_, start) = self.entry.confirmed()?;
-        start.elapsed().checked_sub(Duration::from_millis(180))
-    }
-
-    pub(super) fn hint_selected(&self, engine: &Engine, frame: &mut Frame) {
-        let Some(i) = self.selected else { return };
-        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) { return; }
-        if let Some(&j) = self.bookmarks.get(&i) {
-            let state = &self.journal.visits[j].stage.state;
-            stage::hint_artwork(frame, &state.resource, &state.portraits);
-        } else if let Some(node) = engine.node_by_id(&MAP.nodes[i].entry_message) {
-            stage::hint_artwork(frame, &node.background, &node.portraits);
-        }
-    }
-
-    pub(super) fn controller_pan(&mut self, x: f32, y: f32) {
-        if self.library { self.library_scroll = (self.library_scroll - y * 75.).clamp(0., self.library_height); }
-        else { self.x -= x * 65.; self.y += y * 65.; self.clamp_pan(); }
-    }
-    // MAP resolves @db labels once. The window is created before the player
-    // chooses an original directory, so only warm this after text binding.
-    pub(super) fn warm_catalog() {
-        let _ = std::thread::Builder::new()
-            .name("timeline-map".into())
-            .spawn(|| {
-                std::sync::LazyLock::force(&MAP);
-            });
-    }
-
+    pub(super) fn close_entries(&mut self) { self.entry.cancel(); }
+    pub(super) fn prepare_entry(&mut self, i: usize, source: &Director) { let _ = self.entry.request(i, source, None, false); }
+    pub(super) fn request_entry(&mut self, i: usize, source: &Director, enter: bool) -> std::io::Result<()> { self.entry.request(i, source, None, enter) }
     pub fn new(dir: &Path) -> Self {
         Self {
+            accessible_tree: Default::default(),
+            accessible_scroll: 0,
+            accessible_revision: None,
             journal: Journal::load(dir),
             explore: Explore::load(dir),
             import: None,
@@ -278,7 +242,7 @@ impl Timeline {
         if z < 0.64 { MAP.stops[p.stop].y } else { p.y }
     }
     fn row_at(&self, p: (f32, f32)) -> Option<usize> {
-        if self.explore.listing() || !(175. ..self.bottom()-30.).contains(&p.1) {
+        if self.explore.listing() || !(175. ..self.bottom() - 30.).contains(&p.1) {
             return None;
         }
         let row = (p.1 - 175. + self.directory_offset) / self.directory_row();
@@ -475,8 +439,11 @@ impl Timeline {
         if self.library && p.0 >= self.left() {
             self.library_scroll = (self.library_scroll - y * 75.).clamp(0., self.library_height);
         } else if self.directory && p.0 < self.left() && p.1 >= 64. && p.1 < self.bottom() {
-            if self.explore.listing() { self.scroll_results(-y * 65.); }
-            else { self.scroll_directory(-y * 55.); }
+            if self.explore.listing() {
+                self.scroll_results(-y * 65.);
+            } else {
+                self.scroll_directory(-y * 55.);
+            }
         } else if p.0 >= self.left() && p.1 >= 104. && p.1 < self.bottom() {
             self.scale_to(self.zoom * 1.22f32.powf(y.clamp(-4., 4.)), p);
         }
@@ -554,7 +521,10 @@ impl Timeline {
     }
     pub(super) fn double_clicked_node_word(&mut self, left: bool, point: (f32, f32)) -> bool {
         let previous = self.last_node_word_click.take();
-        if !std::mem::take(&mut self.node_word_pressed) || !left || !contains(canvas::node_word_rect(), point) {
+        if !std::mem::take(&mut self.node_word_pressed)
+            || !left
+            || !contains(canvas::node_word_rect(), point)
+        {
             return false;
         }
         let now = Instant::now();
@@ -731,7 +701,7 @@ impl Ui {
                     .collect();
                 paths.sort_by_cached_key(|p| p.metadata().and_then(|m| m.modified()).ok());
                 for path in paths.into_iter().chain(extra) {
-                    if let Ok((slot, _)) = persistence::read_protected(&path)
+                    if let Ok(slot) = persistence::read_snapshot(&path)
                         && !slot.review
                         && slot.story_id == story
                         && send.send(slot).is_err()
@@ -808,7 +778,9 @@ impl Ui {
     }
 
     pub(super) fn poll_timeline_entry(&mut self) {
-        let Some((i, _)) = self.timeline.entry.confirmed() else { return };
+        let Some((i, _)) = self.timeline.entry.confirmed() else {
+            return;
+        };
         if self.view != View::Timeline || self.timeline.selected != Some(i) {
             self.timeline.entry.cancel();
             return;
@@ -819,7 +791,9 @@ impl Ui {
             self.notify(format!("无法准备剧情入口：{error}"));
             return;
         }
-        let Some(result) = self.timeline.entry.poll() else { return };
+        let Some(result) = self.timeline.entry.poll() else {
+            return;
+        };
         match result {
             Ok(prepared) => {
                 self.enter_prepared(i, prepared);
@@ -830,12 +804,22 @@ impl Ui {
     }
 
     fn enter_prepared(&mut self, i: usize, prepared: entry::Prepared) {
-        let entry::Prepared { director, visit, exact } = prepared;
+        let entry::Prepared {
+            director,
+            visit,
+            exact,
+        } = prepared;
         let cursor = visit.map(|id| (id, None));
         let id = if let Some(id) = visit {
-            self.timeline.journal.visits[self.timeline.journal.by_id[&id]].message.clone()
+            self.timeline.journal.visits[self.timeline.journal.by_id[&id]]
+                .message
+                .clone()
         } else {
-            director.state.message.clone().unwrap_or_else(|| MAP.nodes[i].entry_message.clone())
+            director
+                .state
+                .message
+                .clone()
+                .unwrap_or_else(|| MAP.nodes[i].entry_message.clone())
         };
         if !exact {
             self.notify("已定位到选择前的剧情");
@@ -843,7 +827,13 @@ impl Ui {
         self.finish_timeline_jump(i, director, &id, cursor);
     }
 
-    fn finish_timeline_jump(&mut self, i: usize, mut director: Director, id: &str, cursor: Option<visits::Cursor>) {
+    fn finish_timeline_jump(
+        &mut self,
+        i: usize,
+        mut director: Director,
+        id: &str,
+        cursor: Option<visits::Cursor>,
+    ) {
         let node = &MAP.nodes[i];
         if let Err(error) = self.engine.seek(id) {
             self.notify(format!("无法进入剧情：{error}"));
@@ -892,35 +882,54 @@ impl Ui {
         if matches!(c, Control::Favorites) && self.view == View::History {
             self.perform_inner(Action::Open(View::Timeline));
         }
-        if !matches!(c, Control::Search | Control::SearchIcon | Control::EraseQuery) {
+        if !matches!(
+            c,
+            Control::Search | Control::SearchIcon | Control::EraseQuery
+        ) {
             self.timeline_blur();
         }
         let s = &mut self.timeline;
-        if matches!(c, Control::Pick(_) | Control::Answer(..) | Control::Focus(_) |
-            Control::Route(_) | Control::Fit | Control::Locate | Control::Fold(_)) {
+        if matches!(
+            c,
+            Control::Pick(_)
+                | Control::Answer(..)
+                | Control::Focus(_)
+                | Control::Route(_)
+                | Control::Fit
+                | Control::Locate
+                | Control::Fold(_)
+        ) {
             s.explore.line = None;
             s.explore.highlight = None;
         }
-        if matches!(c, Control::Fold(_) | Control::Focus(_) | Control::Route(_)
-            | Control::Fit | Control::Locate | Control::Answer(_, _))
-        {
+        if matches!(
+            c,
+            Control::Fold(_)
+                | Control::Focus(_)
+                | Control::Route(_)
+                | Control::Fit
+                | Control::Locate
+                | Control::Answer(_, _)
+        ) {
             s.entry.cancel();
         }
         match c {
-            #[cfg(target_os = "horizon")]
-            Control::Search | Control::SearchIcon => {
-                match clannad_remake::switch::timeline_keyboard(&s.explore.query) {
-                    Ok(Some(text)) => {
-                        s.dismiss_details();
-                        s.explore.select_all = true;
-                        self.timeline_insert(&text);
-                        self.timeline_blur();
-                    }
-                    Ok(None) => {}
-                    Err(error) => self.notify(error),
+            Control::AccessibleTree => {}
+            Control::AccessibleNode(id) => {
+                s.accessible_tree.focus = Some(id);
+                s.accessible_tree.toggle();
+                s.accessible_sync();
+            }
+            Control::AccessibleDetails(i) => {
+                if i < MAP.nodes.len() {
+                    s.accessible_tree.reveal(&format!("scene/{i}"));
+                    s.focus(i);
+                    s.details = true;
+                    s.detail_page = 0;
+                    s.pinned = None;
+                    s.last_click = None;
                 }
             }
-            #[cfg(not(target_os = "horizon"))]
             Control::Search | Control::SearchIcon => {
                 let e = &mut s.explore;
                 if matches!(c, Control::SearchIcon) && e.focused && e.query.is_empty() {
@@ -930,14 +939,20 @@ impl Ui {
                     e.select_all = matches!(c, Control::SearchIcon) && !e.query.is_empty();
                 }
             }
-            Control::EraseQuery => s.clear_query(&self.engine, !cfg!(target_os = "horizon")),
+            Control::EraseQuery => s.clear_query(&self.engine, true),
             Control::Unfinished | Control::Favorites => {
-                #[cfg(target_os = "horizon")]
-                s.dismiss_details();
                 s.show_results();
-                let filter = if matches!(c, Control::Favorites) { Filter::Favorites } else { Filter::Unfinished };
+                let filter = if matches!(c, Control::Favorites) {
+                    Filter::Favorites
+                } else {
+                    Filter::Unfinished
+                };
                 let e = &mut s.explore;
-                e.filter = if e.filter == filter { Filter::All } else { filter };
+                e.filter = if e.filter == filter {
+                    Filter::All
+                } else {
+                    filter
+                };
                 s.refresh_results(&self.engine);
             }
             Control::ClearSearch => s.explore.reset_filter(),
@@ -950,10 +965,13 @@ impl Ui {
                 self.save_settings();
             }
             Control::Favorite => self.toggle_favorite(),
-            Control::Result(index) => s.select_result(index,&self.director),
+            Control::Result(index) => s.select_result(index, &self.director),
             Control::Read => {
-                if s.explore.line.is_some() {self.resume_line();}
-                else if let Some(i) = s.selected {self.play_from_timeline(i);}
+                if s.explore.line.is_some() {
+                    self.resume_line();
+                } else if let Some(i) = s.selected {
+                    self.play_from_timeline(i);
+                }
             }
             Control::Answer(i, row) => {
                 s.selected = Some(i);
@@ -980,7 +998,9 @@ impl Ui {
                 }
                 s.focus(i);
                 s.details = true;
-                s.prepare_entry(i, &self.director);
+                if !cfg!(feature = "accessibility") {
+                    s.prepare_entry(i, &self.director);
+                }
             }
             Control::DetailPage(delta) => {
                 s.detail_page = s.detail_page.saturating_add_signed(delta as isize);
@@ -1066,23 +1086,16 @@ impl Ui {
     }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
         if (key == &Key::Character("/".into()) && !self.timeline_search_active())
-            || (self.settings_ctrl() && matches!(key, Key::Character(t) if t.eq_ignore_ascii_case("f")))
+            || (self.settings_ctrl()
+                && matches!(key, Key::Character(t) if t.eq_ignore_ascii_case("f")))
         {
             self.timeline_control(Control::Search);
             self.timeline.explore.select_all = !self.timeline.explore.query.is_empty();
             return Some(Signal::None);
         }
-        // After the keyboard applet closes, the D-pad still navigates the results.
-        #[cfg(target_os = "horizon")]
-        if self.timeline.explore.listing() && !self.timeline.details
-            && matches!(key, Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Enter))
-        {
-            self.timeline.explore.focused = true;
-            self.search_key(key);
-            self.timeline_blur();
+        if self.search_key(key) {
             return Some(Signal::None);
         }
-        if self.search_key(key) { return Some(Signal::None); }
         let s = &mut self.timeline;
         if s.mini_key(key) {
             return Some(Signal::None);
@@ -1104,7 +1117,9 @@ impl Ui {
                 s.library = false;
             }
             Key::Named(NamedKey::Escape) => return Some(self.perform(Action::Back)),
-            Key::Named(NamedKey::Enter) => return Some(self.perform(Action::Timeline(Control::Read))),
+            Key::Named(NamedKey::Enter) => {
+                return Some(self.perform(Action::Timeline(Control::Read)));
+            }
             Key::Named(NamedKey::Space) => {
                 if let Some(i) = s.selected {
                     s.details = true;
@@ -1210,29 +1225,18 @@ mod tests {
     }
 
     #[test]
-    fn large_cards_use_previews_and_only_the_inspected_scene_is_preloaded() {
+    fn inspected_scene_uses_thumbnail_previews_without_starting_story_entry() {
         let (mut ui, dir) = super::super::tests::temporary_ui("timeline-previews");
         ui.settings.hide_spoilers = false;
         ui.perform(Action::Open(View::Timeline));
-        let (node, artwork) = MAP.nodes.iter().enumerate().find_map(|(i, scene)| {
-            let entry = ui.engine.node_by_id(&scene.entry_message)?;
-            let mut hint = Frame::default();
-            stage::hint_artwork(&mut hint, &entry.background, &entry.portraits);
-            (!hint.upcoming.is_empty()).then_some((i, hint.upcoming))
-        }).unwrap();
+        let node = MAP.scenes["chapter1.01100"];
+        let before = ui.director.snapshot();
         ui.timeline_control(Control::Target(node));
         let frame = ui.frame();
-        assert!(frame.refine_thumbnails);
-        assert_eq!(frame.upcoming, artwork);
         assert!(frame.quads.iter().any(|q| q.thumbnail));
-        assert!(frame.quads.iter().filter(|q| q.standard_art && q.texture != 0)
-            .all(|q| q.thumbnail));
-        ui.timeline_control(Control::Blank);
-        ui.timeline.dragged = true;
-        let frame = ui.frame();
-        assert!(frame.upcoming.is_empty());
-        assert!(!frame.refine_thumbnails);
-        assert!(!dir.exists(), "preloading must not create a save");
+        assert!(ui.timeline.entry.confirmed().is_none());
+        assert_eq!(ui.director.snapshot(), before);
+        assert!(!dir.exists(), "browsing must not create a save");
     }
 
     #[test]
@@ -1298,19 +1302,31 @@ mod tests {
                         (origin.0, origin.1 + delta)
                     });
                     // Skip the normal five-pixel click/drag threshold.
-                    if !ui.timeline.dragged { continue; }
+                    if !ui.timeline.dragged {
+                        continue;
+                    }
                     let frame = ui.frame();
                     for &(i, rect) in &ui.timeline.cards {
                         if let Some(old) = previous.get(&i) {
-                            assert_eq!((rect[2], rect[3]), (old[2], old[3]),
-                                "node {} changed size while panning at {zoom}", MAP.nodes[i].id);
+                            assert_eq!(
+                                (rect[2], rect[3]),
+                                (old[2], old[3]),
+                                "node {} changed size while panning at {zoom}",
+                                MAP.nodes[i].id
+                            );
                             if step > 3 {
                                 assert!((rect[axis] - old[axis] - 2.).abs() < 0.02);
                             }
                             checked += 1;
                         }
                     }
-                    assert!(frame.quads.iter().filter(|q| q.thumbnail).all(|q| q.standard_art));
+                    assert!(
+                        frame
+                            .quads
+                            .iter()
+                            .filter(|q| q.thumbnail)
+                            .all(|q| q.standard_art)
+                    );
                     previous = ui.timeline.cards.iter().copied().collect();
                 }
                 assert!(checked > 100, "insufficient panning coverage at {zoom}");
@@ -1327,31 +1343,79 @@ mod tests {
         let current = MAP.scenes["chapter3.15340"];
         ui.timeline.focus(current);
         ui.frame();
-        let rect = ui.timeline.cards.iter().find(|(i, _)| *i == current).unwrap().1;
+        let rect = ui
+            .timeline
+            .cards
+            .iter()
+            .find(|(i, _)| *i == current)
+            .unwrap()
+            .1;
         let pointer = (rect[0] + rect[2] / 2., rect[1] + rect[3] / 2.);
         ui.timeline.scale_to(0.3, pointer);
         ui.frame();
-        let before: Vec<_> = ui.timeline.compact.stops.iter().map(|s| (s.index, s.node, s.picture)).collect();
+        let before: Vec<_> = ui
+            .timeline
+            .compact
+            .stops
+            .iter()
+            .map(|s| (s.index, s.node, s.picture))
+            .collect();
         ui.timeline.press(pointer);
         ui.timeline.pointer_moved((pointer.0 + 10., pointer.1));
         ui.frame();
-        assert!(before.iter().copied().eq(ui.timeline.compact.stops.iter().map(|s| (s.index, s.node, s.picture))));
+        assert!(
+            before.iter().copied().eq(ui
+                .timeline
+                .compact
+                .stops
+                .iter()
+                .map(|s| (s.index, s.node, s.picture)))
+        );
         ui.timeline.release();
         // A fresh wheel gesture may return to a previously cached scale with
         // a different node under the pointer; that anchor still takes priority.
-        let held = ui.timeline.compact.stops.iter().find(|s| s.picture && s.node != current).unwrap().node;
+        let held = ui
+            .timeline
+            .compact
+            .stops
+            .iter()
+            .find(|s| s.picture && s.node != current)
+            .unwrap()
+            .node;
         ui.timeline.anchor = Some((held, true));
         ui.timeline.prepare_compact();
-        assert!(!ui.timeline.compact.stops.iter().find(|s| s.node == held).unwrap().picture);
+        assert!(
+            !ui.timeline
+                .compact
+                .stops
+                .iter()
+                .find(|s| s.node == held)
+                .unwrap()
+                .picture
+        );
         ui.timeline.anchor = None;
         ui.timeline.prepare_compact();
-        assert!(!ui.timeline.compact.stops.iter().find(|s| s.node == held).unwrap().picture);
+        assert!(
+            !ui.timeline
+                .compact
+                .stops
+                .iter()
+                .find(|s| s.node == held)
+                .unwrap()
+                .picture
+        );
         let fork = MAP.points.iter().position(|p| !p.rows.is_empty()).unwrap();
         ui.timeline.folded.insert(fork);
         ui.timeline.visible = MAP.visible(&ui.timeline.folded);
         ui.timeline.prepare_compact();
         assert!(ui.timeline.visible.iter().any(|visible| !visible));
-        assert!(ui.timeline.compact.stops.iter().all(|s| ui.timeline.visible[s.node]));
+        assert!(
+            ui.timeline
+                .compact
+                .stops
+                .iter()
+                .all(|s| ui.timeline.visible[s.node])
+        );
     }
 
     fn advance_until(ui: &mut Ui, reached: impl Fn(&Ui) -> bool) {
@@ -1485,7 +1549,12 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Timeline));
         let frame = ui.frame();
-        let word = frame.text.iter().find(|t| t.value == "节点" && t.id == "tl-node-word").unwrap().rect;
+        let word = frame
+            .text
+            .iter()
+            .find(|t| t.value == "节点" && t.id == "tl-node-word")
+            .unwrap()
+            .rect;
         let inside = (word[0] + 7., word[1] + 12.);
         let number = (word[0] - 18., inside.1);
         let suffix = (word[0] + word[2] + 7., inside.1);
@@ -1529,8 +1598,18 @@ mod tests {
         ui.timeline_control(Control::Pick(menu));
         assert_eq!(ui.timeline.current, MAP.start);
         let frame = ui.frame();
-        assert!(!frame.text.iter().any(|t| matches!(t.id.as_str(), "tl-route" | "tl-position")));
-        assert!(frame.text.iter().any(|t| t.id == "tl-title" && t.value == "剧情时间线"));
+        assert!(
+            !frame
+                .text
+                .iter()
+                .any(|t| matches!(t.id.as_str(), "tl-route" | "tl-position"))
+        );
+        assert!(
+            frame
+                .text
+                .iter()
+                .any(|t| t.id == "tl-title" && t.value == "剧情时间线")
+        );
         assert!(!ui.resume_path().exists());
         ui.timeline_key(&Key::Named(NamedKey::Enter));
         assert_eq!(ui.view, View::Timeline);
@@ -1595,10 +1674,9 @@ mod tests {
         ui.timeline.focus(fork);
         let frame = ui.frame();
         let prefix = format!("tl-answer-{fork}-");
-        let activities = frame
-            .text
-            .iter()
-            .filter(|t| t.id.starts_with(&prefix) && t.value == MAP.nodes[fork].options[activity].text);
+        let activities = frame.text.iter().filter(|t| {
+            t.id.starts_with(&prefix) && t.value == MAP.nodes[fork].options[activity].text
+        });
         assert_eq!(activities.count(), 1);
         let kotomi = MAP.route_ids[MAP.scenes["chapter2.kotomi.03000010"]];
         ui.timeline_control(Control::Route(Some(kotomi)));

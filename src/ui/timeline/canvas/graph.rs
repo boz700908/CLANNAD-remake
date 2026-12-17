@@ -280,13 +280,21 @@ fn draw_card(
         border.map_or(1., |a| a.0),
         border.map_or(mix(tone, PANEL, 0.40), |a| a.1),
     );
-    f.rect(r, color(CARD_INK,1.));
+    f.rect(r, color(CARD_INK, 1.));
     let masked = s.hidden(i);
     let choice = !masked && detail && !p.rows.is_empty();
-    let title_size = if detail { (16. * z).clamp(12., 23.) } else { 12. };
+    let title_size = if detail {
+        (16. * z).clamp(12., 23.)
+    } else {
+        12.
+    };
     let shared_size = (11. * z).clamp(9., 16.);
     let padding = if detail { title_size * 0.18 } else { 2. };
-    let shared_height = if detail && !masked && p.passage.is_some() { shared_size * 1.5 } else { 0. };
+    let shared_height = if detail && !masked && p.passage.is_some() {
+        shared_size * 1.5
+    } else {
+        0.
+    };
     // Full cards give the still all space left after the displayed lines of text.
     let image_h = if choice {
         HEADER * z
@@ -329,7 +337,11 @@ fn draw_card(
     }
     if !masked && s.explore.starred(i) {
         let offset = if choice { 40. } else { 22. };
-        f.icon([x+w-offset, y+3., 16., 16.], UiIcon::StarFill, color([255,229,167], 1.));
+        f.icon(
+            [x + w - offset, y + 3., 16., 16.],
+            UiIcon::StarFill,
+            color([255, 229, 167], 1.),
+        );
     }
     if choice {
         let fs = (15. * z).clamp(11., 22.);
@@ -352,10 +364,17 @@ fn draw_card(
             }
             f.rect([x, y, 3., ROW * z], color(row.ink, 1.));
             f.rect([x + 3., y, w - 3., 1.], color(RULE, 1.));
-            let marked = s.explore.marks && s.explore.picked.contains(&(i,row.option));
-            let reserve = if marked {fs * 2.8} else {0.};
+            let marked = s.explore.marks && s.explore.picked.contains(&(i, row.option));
+            let reserve = if marked { fs * 2.8 } else { 0. };
             if marked {
-                label(f, format!("tl-picked-{i}-{j}"), "已选", [x+w-reserve,y+1.,reserve,ROW*z*0.55], fs*0.84, ink(SAKURA));
+                label(
+                    f,
+                    format!("tl-picked-{i}-{j}"),
+                    "已选",
+                    [x + w - reserve, y + 1., reserve, ROW * z * 0.55],
+                    fs * 0.84,
+                    ink(SAKURA),
+                );
             }
             label(
                 f,
@@ -413,7 +432,9 @@ fn draw_card(
         );
         hit(buttons, fold, v, Control::Fold(i));
     } else {
-        let title = if masked { "未探索场景".to_string() } else if !p.rows.is_empty() {
+        let title = if masked {
+            "未探索场景".to_string()
+        } else if !p.rows.is_empty() {
             p.rows
                 .iter()
                 .map(|r| n.options[r.option].text.as_str())
@@ -426,11 +447,19 @@ fn draw_card(
             f,
             format!("tl-card-{}", n.id),
             &short(&title, w - 8., title_size),
-            [x + 4., y + image_h + padding, w - 8., h - image_h - padding - shared_height],
+            [
+                x + 4.,
+                y + image_h + padding,
+                w - 8.,
+                h - image_h - padding - shared_height,
+            ],
             title_size,
             ink(TEXT),
         );
-        if !masked && detail && let Some(k) = p.passage {
+        if !masked
+            && detail
+            && let Some(k) = p.passage
+        {
             let part = &MAP.passages[k];
             let (count, relation) = if part.together.len() > 1 {
                 (part.together.len(), "共用")
@@ -443,7 +472,12 @@ fn draw_card(
                 f,
                 format!("tl-shared-{i}"),
                 &format!("{count} 条路线{relation}"),
-                [x + 5., y + h - padding - shared_height, w - 10., shared_height],
+                [
+                    x + 5.,
+                    y + h - padding - shared_height,
+                    w - 10.,
+                    shared_height,
+                ],
                 shared_size,
                 ink(QUIET),
             );
@@ -483,7 +517,7 @@ pub(super) fn draw(
                     &MAP.routes[route].name,
                     [x + 10., label_y, 48., 18.],
                     11.,
-                    ink([229,189,133]),
+                    ink([229, 189, 133]),
                 );
                 label_drawn = true;
             }

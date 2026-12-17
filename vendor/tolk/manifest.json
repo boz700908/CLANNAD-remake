@@ -1,0 +1,257 @@
+{
+  "x64/byctrl-x64.dll": {
+    "sha256": "d04567b3c83165de106fcdab34096282ecea4fd9896bc741eb765e5a14895e86",
+    "bytes": 412320,
+    "machine": "0x8664"
+  },
+  "x64/byctrl.conf": {
+    "sha256": "5bbdbc946038965f6b86dde39519378350ff84c833d2ce6541196d8c42e199b8",
+    "bytes": 921
+  },
+  "x64/dolapi32.dll": {
+    "sha256": "9bbf8a52f08e9ee0b0d2f8a7165eba51388207a95e3ab0e9189c21858a238452",
+    "bytes": 148216,
+    "machine": "0x14c"
+  },
+  "x64/ibmeci.dll": {
+    "sha256": "e06d9103ed50f3fbc3db67c3a882e3e165584d3c1793120d426421c5ab46e376",
+    "bytes": 311296,
+    "machine": "0x14c"
+  },
+  "x64/nvdaControllerClient64.dll": {
+    "sha256": "8734fe8274aa527ff5e409f5e6bc8df1a8d39c06bf5a472627abd97663ee721a",
+    "bytes": 263832,
+    "machine": "0x8664"
+  },
+  "x64/PCTKUSR.dll": {
+    "sha256": "4d3d96f9eb7dab8c25932e1a680c209a983110a145c65da27ff5a13621a82d67",
+    "bytes": 107992,
+    "machine": "0x14c"
+  },
+  "x64/SAAPI64.dll": {
+    "sha256": "5e7256de486fa91f5fd7d3d3650e7f6e60b75b6a60b09525ad8cac0d4bce29ab",
+    "bytes": 85984,
+    "machine": "0x8664"
+  },
+  "x64/Tolk.dll": {
+    "sha256": "935fa351dc72b80bbd1c5b080461bd4ed62f65b1bb6971e141542790fd705b0a",
+    "bytes": 194560,
+    "machine": "0x8664"
+  },
+  "x64/TTSHelper.dll": {
+    "sha256": "fdf8a0e67f2e07af915de3fff22351967c8d257fe3be6653e06973e31e55380f",
+    "bytes": 577616,
+    "machine": "0x14c"
+  },
+  "x64/TTSHelperIFly.dll": {
+    "sha256": "93eab9a13411ba36ebac778de2b566afcaa2f144f87a27978c28a1ccec44e934",
+    "bytes": 812176,
+    "machine": "0x14c"
+  },
+  "x64/ZDCloudAPI.dll": {
+    "sha256": "f33152b4331cf5f49fa70a21129971e872be77ef5edd3b42ca28771364528401",
+    "bytes": 125216,
+    "machine": "0x14c"
+  },
+  "x64/ZDSRAPI.ini": {
+    "sha256": "417df6d17785af2a6d0f5d83814d02f830dfd0ddad7ecb89368120202a5dbfab",
+    "bytes": 414
+  },
+  "x64/ZDSRAPI_x64.dll": {
+    "sha256": "b71c5eb1a81f24ef98c21bafe770eab33f75256f3676b9c3a01c99341c1413c3",
+    "bytes": 404624,
+    "machine": "0x8664"
+  },
+  "x86/byctrl.conf": {
+    "sha256": "5bbdbc946038965f6b86dde39519378350ff84c833d2ce6541196d8c42e199b8",
+    "bytes": 921
+  },
+  "x86/byctrl.dll": {
+    "sha256": "7ddf53b60ee5652fd2b9635a3d21f45024c4431e33301d4dd8616c551bfa0a1e",
+    "bytes": 363160,
+    "machine": "0x14c"
+  },
+  "x86/dolapi32.dll": {
+    "sha256": "9bbf8a52f08e9ee0b0d2f8a7165eba51388207a95e3ab0e9189c21858a238452",
+    "bytes": 148216,
+    "machine": "0x14c"
+  },
+  "x86/ibmeci.dll": {
+    "sha256": "e06d9103ed50f3fbc3db67c3a882e3e165584d3c1793120d426421c5ab46e376",
+    "bytes": 311296,
+    "machine": "0x14c"
+  },
+  "x86/nvdaControllerClient32.dll": {
+    "sha256": "3fb1b81f5ab9dd66206e7ed7ab33558311a69d79091e28bb5af3bcbcbb58fc08",
+    "bytes": 215704,
+    "machine": "0x14c"
+  },
+  "x86/PCTKUSR.dll": {
+    "sha256": "4d3d96f9eb7dab8c25932e1a680c209a983110a145c65da27ff5a13621a82d67",
+    "bytes": 107992,
+    "machine": "0x14c"
+  },
+  "x86/SAAPI32.dll": {
+    "sha256": "206ab056f7f5619a1d705cfdcf591c0618af3e0ea4e47c897c3f743d6c76cd8a",
+    "bytes": 77792,
+    "machine": "0x14c"
+  },
+  "x86/Tolk.dll": {
+    "sha256": "b9095222013fd631c024789100e6881f984496b292320f8ef3bd6e81aa71c53f",
+    "bytes": 109568,
+    "machine": "0x14c"
+  },
+  "x86/TTSHelper.dll": {
+    "sha256": "fdf8a0e67f2e07af915de3fff22351967c8d257fe3be6653e06973e31e55380f",
+    "bytes": 577616,
+    "machine": "0x14c"
+  },
+  "x86/TTSHelperIFly.dll": {
+    "sha256": "93eab9a13411ba36ebac778de2b566afcaa2f144f87a27978c28a1ccec44e934",
+    "bytes": 812176,
+    "machine": "0x14c"
+  },
+  "x86/ZDCloudAPI.dll": {
+    "sha256": "f33152b4331cf5f49fa70a21129971e872be77ef5edd3b42ca28771364528401",
+    "bytes": 125216,
+    "machine": "0x14c"
+  },
+  "x86/ZDSRAPI.dll": {
+    "sha256": "bdaaaeaec5ce546a0feb2f5a388a578ae5e7237d6cc89eefff995a893b7267c9",
+    "bytes": 328336,
+    "machine": "0x14c"
+  },
+  "x86/ZDSRAPI.ini": {
+    "sha256": "417df6d17785af2a6d0f5d83814d02f830dfd0ddad7ecb89368120202a5dbfab",
+    "bytes": 414
+  },
+  "arm64/byctrl-x64.dll": {
+    "sha256": "d04567b3c83165de106fcdab34096282ecea4fd9896bc741eb765e5a14895e86",
+    "bytes": 412320,
+    "machine": "0x8664"
+  },
+  "arm64/byctrl.conf": {
+    "sha256": "5bbdbc946038965f6b86dde39519378350ff84c833d2ce6541196d8c42e199b8",
+    "bytes": 921
+  },
+  "arm64/dolapi32.dll": {
+    "sha256": "9bbf8a52f08e9ee0b0d2f8a7165eba51388207a95e3ab0e9189c21858a238452",
+    "bytes": 148216,
+    "machine": "0x14c"
+  },
+  "arm64/ibmeci.dll": {
+    "sha256": "e06d9103ed50f3fbc3db67c3a882e3e165584d3c1793120d426421c5ab46e376",
+    "bytes": 311296,
+    "machine": "0x14c"
+  },
+  "arm64/nvdaControllerClientARM64.dll": {
+    "sha256": "9b111538f1a61fe093c867caf03f550cf12b3f98c633d981d41103f7b6ec0b71",
+    "bytes": 251544,
+    "machine": "0xaa64"
+  },
+  "arm64/PCTKUSR.dll": {
+    "sha256": "4d3d96f9eb7dab8c25932e1a680c209a983110a145c65da27ff5a13621a82d67",
+    "bytes": 107992,
+    "machine": "0x14c"
+  },
+  "arm64/SAAPI64.dll": {
+    "sha256": "5e7256de486fa91f5fd7d3d3650e7f6e60b75b6a60b09525ad8cac0d4bce29ab",
+    "bytes": 85984,
+    "machine": "0x8664"
+  },
+  "arm64/Tolk.dll": {
+    "sha256": "219625f462055bc24fa3f8b812cc32f6fcaca1642163a68942c7cd5eae8f3ccf",
+    "bytes": 256000,
+    "machine": "0xaa64"
+  },
+  "arm64/TTSHelper.dll": {
+    "sha256": "fdf8a0e67f2e07af915de3fff22351967c8d257fe3be6653e06973e31e55380f",
+    "bytes": 577616,
+    "machine": "0x14c"
+  },
+  "arm64/TTSHelperIFly.dll": {
+    "sha256": "93eab9a13411ba36ebac778de2b566afcaa2f144f87a27978c28a1ccec44e934",
+    "bytes": 812176,
+    "machine": "0x14c"
+  },
+  "arm64/ZDCloudAPI.dll": {
+    "sha256": "f33152b4331cf5f49fa70a21129971e872be77ef5edd3b42ca28771364528401",
+    "bytes": 125216,
+    "machine": "0x14c"
+  },
+  "arm64/ZDSRAPI.ini": {
+    "sha256": "417df6d17785af2a6d0f5d83814d02f830dfd0ddad7ecb89368120202a5dbfab",
+    "bytes": 414
+  },
+  "arm64/ZDSRAPI_x64.dll": {
+    "sha256": "b71c5eb1a81f24ef98c21bafe770eab33f75256f3676b9c3a01c99341c1413c3",
+    "bytes": 404624,
+    "machine": "0x8664"
+  },
+  "x64/msvcp140.dll": {
+    "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9",
+    "bytes": 557728,
+    "machine": "0x8664",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x64/msvcp140_1.dll": {
+    "sha256": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d",
+    "bytes": 35952,
+    "machine": "0x8664",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x64/msvcp140_2.dll": {
+    "sha256": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9",
+    "bytes": 280200,
+    "machine": "0x8664",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x64/msvcp140_atomic_wait.dll": {
+    "sha256": "640b2aefced484d0368eea5bdd06addd0658a3a70a49256e560d6923b404a479",
+    "bytes": 50304,
+    "machine": "0x8664",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x64/vcruntime140.dll": {
+    "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066",
+    "bytes": 124544,
+    "machine": "0x8664",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x64/vcruntime140_1.dll": {
+    "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f",
+    "bytes": 49792,
+    "machine": "0x8664",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x86/msvcp140.dll": {
+    "sha256": "97e71a3c697fb1ab3af777db39009e4602525e8c3aff0837ecc7031cba188165",
+    "bytes": 447616,
+    "machine": "0x14c",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x86/msvcp140_1.dll": {
+    "sha256": "01a58552686d0c6b9fd67a7ac81169fc0013aedf59a8efdc611f94907489a31c",
+    "bytes": 33896,
+    "machine": "0x14c",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x86/msvcp140_2.dll": {
+    "sha256": "2a5365e03cc6e78b408dfca81537f3734bf3d7cf9cc13ae33204dfbc641dbe43",
+    "bytes": 294992,
+    "machine": "0x14c",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x86/msvcp140_atomic_wait.dll": {
+    "sha256": "c4a2bae74e008a5bb2445f9078c14df9dcb03267248dfa64e7d04cdc8af5208e",
+    "bytes": 47240,
+    "machine": "0x14c",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  },
+  "x86/vcruntime140.dll": {
+    "sha256": "a9d7732a3c3de09f0601a7fa2555093dcb49f08e2fc62a86091461f0f38393ed",
+    "bytes": 91216,
+    "machine": "0x14c",
+    "origin": "Microsoft Visual C++ 2015-2022 redistributable 14.44.35112"
+  }
+}

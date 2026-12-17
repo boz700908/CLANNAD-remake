@@ -25,8 +25,10 @@ pub const TITLE_RUBY_TEXTURE: usize = 13;
 pub const TITLE_COPYRIGHT_TEXTURE: usize = 14;
 pub const TITLE_BACKGROUND_ASSET: &str = "assets/art/title-v1/grove.png";
 // Keep UI art after the generated chapter and opening sequence indices.
-pub const STAFF_ALBUM_TEXTURE: usize =
-    17 + clannad_remake::assets::CHAPTER_ART.len() + clannad_remake::movies::SLOTS + clannad_remake::credits::PHOTO_COUNT;
+pub const STAFF_ALBUM_TEXTURE: usize = 17
+    + clannad_remake::assets::CHAPTER_ART.len()
+    + clannad_remake::movies::SLOTS
+    + clannad_remake::credits::PHOTO_COUNT;
 pub const STAFF_ORNAMENTS_TEXTURE: usize = STAFF_ALBUM_TEXTURE + 1;
 pub const STAFF_DEDICATION_TEXTURE: usize = STAFF_ALBUM_TEXTURE + 2;
 pub const TITLE_LETTERS_TEXTURE: usize = STAFF_DEDICATION_TEXTURE + 1;
@@ -41,7 +43,11 @@ pub const HILL_ENVIRONMENT_TEXTURE: usize = CONFIRM_TEXTURE + 1;
 pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
+    Reset = 0,
+    Selected = 1,
     ChevronDown = 2,
+    Folder = 3,
+    Spinner = 4,
     ImportSaves = 5,
     Search,
     Fork,
@@ -132,10 +138,17 @@ impl Text {
         // Keep menu labels inside their authored cells. The window transform still
         // applies afterwards, so resizing and pointer coordinates share one scale.
         let width = self.rect[2].max(1.);
-        let lines: f32 = self.value.split('\n').map(|line| {
-            let units: f32 = line.chars().map(|c| if c.is_ascii() { 0.6 } else { 1. }).sum();
-            (units * preferred / width).ceil().max(1.)
-        }).sum();
+        let lines: f32 = self
+            .value
+            .split('\n')
+            .map(|line| {
+                let units: f32 = line
+                    .chars()
+                    .map(|c| if c.is_ascii() { 0.6 } else { 1. })
+                    .sum();
+                (units * preferred / width).ceil().max(1.)
+            })
+            .sum();
         preferred.min((self.rect[3] / (lines * 1.5)).max(self.size))
     }
     fn effective_color(&self, fonts: &FontPreferences) -> [u8; 4] {
@@ -624,7 +637,10 @@ impl Renderer {
         )
         .unzip();
         texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::movies::SLOTS));
-        texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::credits::PHOTO_COUNT));
+        texture_bytes.extend(std::iter::repeat_n(
+            None,
+            clannad_remake::credits::PHOTO_COUNT,
+        ));
         texture_bytes.extend([
             Some(bundled_asset!("assets/branding/staff/album.png")),
             Some(bundled_asset!("assets/branding/staff/ornaments.png")),
@@ -633,7 +649,9 @@ impl Renderer {
             Some(bundled_asset!("assets/art/title-v1/lights.png")),
             Some(bundled_asset!("assets/cg-gallery/thumbnails.jpg")),
             Some(bundled_asset!("assets/ui/achievements/icons.png")),
-            None, None, None, // Three navigation maps, rasterized from the story layout on demand.
+            None,
+            None,
+            None, // Three navigation maps, rasterized from the story layout on demand.
             Some(bundled_asset!("assets/ui/icons/controls.png")),
         ]);
         debug_assert_eq!(texture_bytes.len(), SWITCH_GUIDE_TEXTURE);
@@ -646,14 +664,25 @@ impl Renderer {
         debug_assert_eq!(texture_bytes.len(), CONFIRM_TEXTURE);
         texture_bytes.push(Some(bundled_asset!("assets/ui/confirm/blossom.png")));
         debug_assert_eq!(texture_bytes.len(), HILL_ENVIRONMENT_TEXTURE);
-        texture_bytes.push(Some(bundled_asset!("assets/cinematics/hill/environment.png")));
+        texture_bytes.push(Some(bundled_asset!(
+            "assets/cinematics/hill/environment.png"
+        )));
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
         // The Switch reads assets on demand; its ending film is not decoded up front
         // (milestone 1 leaves those textures blank).
         #[cfg(not(target_os = "horizon"))]
-        texture_bytes.extend(clannad_remake::movies::TV_FILM.pictures.iter().copied().map(Some));
+        texture_bytes.extend(
+            clannad_remake::movies::TV_FILM
+                .pictures
+                .iter()
+                .copied()
+                .map(Some),
+        );
         #[cfg(target_os = "horizon")]
-        texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::movies::tv_picture_count()));
+        texture_bytes.extend(std::iter::repeat_n(
+            None,
+            clannad_remake::movies::tv_picture_count(),
+        ));
         clannad_remake::startup_mark("纹理清单已建立（美术按帧惰性读取）");
         let textures = textures::TextureCache::new(layout, sampler, texture_bytes, hd_sources)?;
         clannad_remake::startup_mark("纹理缓存已建立");
@@ -1161,7 +1190,12 @@ impl Renderer {
                     let top = (oy + y * scale).ceil() as u32;
                     let right = ((ox + (x + w) * scale).floor() as u32).min(self.config.width);
                     let bottom = ((oy + (y + h) * scale).floor() as u32).min(self.config.height);
-                    pass.set_scissor_rect(left, top, right.saturating_sub(left), bottom.saturating_sub(top));
+                    pass.set_scissor_rect(
+                        left,
+                        top,
+                        right.saturating_sub(left),
+                        bottom.saturating_sub(top),
+                    );
                 }
                 // Glyphon also binds vertex slot 0. Restore our compositor
                 // vertices before drawing the quads of the next layer.

@@ -96,9 +96,15 @@ impl Ui {
         [x + position as f32 * cell, y + 2., cell, height - 4.]
     }
     pub(super) fn settings_tab_hit_rect(tab: usize) -> Rect {
-        settings_hit_rect(Self::settings_tab_rect(tab),
+        settings_hit_rect(
+            Self::settings_tab_rect(tab),
             if tab == SETTINGS_TABS[0].0 { 20. } else { 0. },
-            if tab == SETTINGS_TABS[SETTINGS_TABS.len() - 1].0 { 20. } else { 0. })
+            if tab == SETTINGS_TABS[SETTINGS_TABS.len() - 1].0 {
+                20.
+            } else {
+                0.
+            },
+        )
     }
     pub(super) fn settings_toggle(
         &mut self,
@@ -202,8 +208,12 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            let rect = if self.settings_tab == 0 { settings_hit_rect(rect, 255., 52.) } else { rect };
-            self.buttons.push(Button { rect, action });
+            let rect = if self.settings_tab == 0 {
+                settings_hit_rect(rect, 255., 52.)
+            } else {
+                rect
+            };
+            self.buttons.push(Button::new(rect, action));
         }
     }
 
@@ -423,6 +433,7 @@ impl Ui {
                 SettingChange::ShowDate,
             ),
             (
+                4,
                 "mark_choices",
                 "标记已选过的选项",
                 self.settings.mark_choices,
@@ -433,7 +444,7 @@ impl Ui {
             if id == "wheel_advance" && cfg!(target_os = "horizon") {
                 continue;
             }
-            let y = row_y(row + 3);
+            let y = 386. + f32::from(row) * 50.;
             Self::settings_label(f, &format!("{id}_label"), label, y);
             self.settings_toggle(f, id, 375., y, value, change);
             row += 1;
@@ -453,13 +464,7 @@ impl Ui {
                     .join(" / ")
             )
         };
-        f.text(
-            "skip_help",
-            skip_help,
-            [510., row_y(3) + 8., 280., 30.],
-            18.,
-            MUTED,
-        );
+        f.text("skip_help", skip_help, [510., 394., 280., 30.], 18., MUTED);
         if !cfg!(target_os = "horizon") {
             f.text(
                 "wheel_help",
@@ -470,7 +475,7 @@ impl Ui {
                     Some((group, _)) => format!("向下滚动可{}", group.title()),
                     None => "滚轮向下未绑定".into(),
                 },
-                [510., row_y(4) + 8., 290., 30.],
+                [510., 444., 290., 30.],
                 18.,
                 MUTED,
             );
@@ -544,7 +549,8 @@ impl Ui {
             self.settings.text_mode,
             [x + 16., y + 46., w - 32., h - 56.],
             22.,
-            1, &self.font_preferences,
+            1,
+            &self.font_preferences,
         );
         // Anchor the speaker badge to the actual text, including bilingual
         // layouts, instead of leaving it at a fixed height over a short line.

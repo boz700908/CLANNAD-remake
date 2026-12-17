@@ -43,6 +43,7 @@ fn same_rect(a: Rect, b: Rect) -> bool {
 
 impl Ui {
     pub fn set_settings_shift(&mut self, value: bool) {
+        self.accessibility.shift = value;
         self.panel.shift = value;
     }
     pub fn set_settings_ctrl(&mut self, value: bool) {
@@ -79,7 +80,11 @@ impl Ui {
     }
     pub(super) fn slider_range(target: SliderTarget) -> (f32, f32, f32) {
         if matches!(target, SliderTarget::FontSize(_)) {
-            (crate::fonts::MIN_FONT_SIZE as f32, crate::fonts::MAX_FONT_SIZE as f32, 1.)
+            (
+                crate::fonts::MIN_FONT_SIZE as f32,
+                crate::fonts::MAX_FONT_SIZE as f32,
+                1.,
+            )
         } else if matches!(target, SliderTarget::FontColor(..)) {
             (0., 255., 1.)
         } else if matches!(target, SliderTarget::Character(_)) {
@@ -101,13 +106,24 @@ impl Ui {
             .panel
             .sliders
             .iter()
-            .find(|s| contains(if s.target == SliderTarget::Opacity {
-                super::settings::settings_hit_rect(s.rect, 0., 0.)
-            } else { s.rect }, self.cursor)
-                && (self.font_dropdown.is_none() || matches!(s.target, SliderTarget::FontSize(_)))
-                && (self.font_color_picker.is_none() || matches!(s.target, SliderTarget::FontColor(..))))
+            .find(|s| {
+                contains(
+                    if s.target == SliderTarget::Opacity {
+                        super::settings::settings_hit_rect(s.rect, 0., 0.)
+                    } else {
+                        s.rect
+                    },
+                    self.cursor,
+                ) && (self.font_dropdown.is_none() || matches!(s.target, SliderTarget::FontSize(_)))
+                    && (self.font_color_picker.is_none()
+                        || matches!(s.target, SliderTarget::FontColor(..)))
+            })
             .copied();
-        if let Some(slider) = self.panel.dragging.filter(|s| matches!(s.target, SliderTarget::FontSize(_))) {
+        if let Some(slider) = self
+            .panel
+            .dragging
+            .filter(|s| matches!(s.target, SliderTarget::FontSize(_)))
+        {
             self.panel.focus = Some(slider.rect);
         }
         self.drag_slider();
@@ -131,7 +147,10 @@ impl Ui {
         let Some(dragging) = self.panel.dragging.take() else {
             return false;
         };
-        if matches!(dragging.target, SliderTarget::FontColor(..) | SliderTarget::FontSize(_)) {
+        if matches!(
+            dragging.target,
+            SliderTarget::FontColor(..) | SliderTarget::FontSize(_)
+        ) {
             self.save_font_preferences();
         } else {
             self.save_settings();
@@ -142,7 +161,9 @@ impl Ui {
         if self.panel.reset.is_some() {
             self.menu.keyboard = true;
         }
-        if let Some(signal) = self.font_size_key(key) { return Some(signal); }
+        if let Some(signal) = self.font_size_key(key) {
+            return Some(signal);
+        }
         if self.capture_key(key) {
             return Some(Signal::None);
         }

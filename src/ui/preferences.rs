@@ -195,7 +195,17 @@ impl Ui {
     }
 
     pub(super) fn update_skipping(&mut self) {
-        if self.director.state.effects.true_credits.is_some() || self.director.state.effects.movie.as_ref().is_some_and(|m| m.resource == "SZZC") { return; }
+        if self.director.state.effects.true_credits.is_some()
+            || self
+                .director
+                .state
+                .effects
+                .movie
+                .as_ref()
+                .is_some_and(|m| m.resource == "SZZC")
+        {
+            return;
+        }
         if !self.is_fast_forwarding() {
             return;
         }
@@ -234,7 +244,7 @@ impl Ui {
             return Signal::None;
         }
         if self.view == View::Timeline {
-            self.timeline.wheel(y,self.cursor);
+            self.timeline.wheel(y, self.cursor);
             return Signal::None;
         }
         if self.view == View::Continue {

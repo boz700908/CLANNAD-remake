@@ -1,8 +1,8 @@
 //! Dialogue backlog. Lay out the visited lines once per language change.
 mod rewind;
 use super::*;
-use rewind::Rewind;
 use crate::render::Quad;
+use rewind::Rewind;
 use winit::keyboard::{Key, NamedKey};
 
 const SHEET: Rect = [56., 43., 1168., 634.];
@@ -12,7 +12,7 @@ const LANGUAGE_MENU: Rect = [953., 115., 183., 166.];
 const CLOSE: Rect = [1148., 69., 40., 42.];
 const NAV: [Rect; 2] = [[1006., 626., 85., 40.], [1096., 626., 85., 40.]];
 const BODY_X: f32 = 538.;
-const BODY_WIDTH: f32 = 562.;
+const BODY_WIDTH: f32 = 596.;
 const RULE: [f32; 4] = [0.25, 0.37, 0.31, 0.16];
 const PAPER_INK: [u8; 4] = [37, 63, 56, 255];
 const QUIET: [u8; 4] = [79, 102, 90, 255];
@@ -48,18 +48,28 @@ pub(super) struct History {
 fn date_caption(label: &str) -> String {
     use chrono::{Datelike, NaiveDate};
     let after = label.strip_prefix("After Story · ");
-    let day = after.unwrap_or_else(|| label.split('·').next().unwrap_or("")).trim();
+    let day = after
+        .unwrap_or_else(|| label.split('·').next().unwrap_or(""))
+        .trim();
     let parsed = day
         .strip_suffix('日')
         .and_then(|s| s.split_once('月'))
         .and_then(|(month, date)| {
             // School uses 2003; After Story begins with April 5, Monday, in 2004.
-            NaiveDate::from_ymd_opt(if after.is_some() {2004} else {2003}, month.parse().ok()?, date.parse().ok()?)
+            NaiveDate::from_ymd_opt(
+                if after.is_some() { 2004 } else { 2003 },
+                month.parse().ok()?,
+                date.parse().ok()?,
+            )
         });
     if let Some(parsed) = parsed {
         let weekday = ["一", "二", "三", "四", "五", "六", "日"]
             [parsed.weekday().num_days_from_monday() as usize];
-        if after.is_some() {format!("After Story · {day}　·　星期{weekday}")} else {format!("{day}　·　星期{weekday}")}
+        if after.is_some() {
+            format!("After Story · {day}　·　星期{weekday}")
+        } else {
+            format!("{day}　·　星期{weekday}")
+        }
     } else {
         day.to_owned()
     }
@@ -90,13 +100,30 @@ impl History {
         let primary = primary_index(self.mode);
         let mut y = 0.;
         for row in &mut self.rows {
-            let mut height = line_height(&row.lines[primary], BODY_WIDTH, 21. * self.fonts.size_scale(self.mode.primary()));
+            let mut height = line_height(
+                &row.lines[primary],
+                BODY_WIDTH,
+                21. * self.fonts.size_scale(self.mode.primary()),
+            );
             if self.mode.bilingual() {
-                let secondary = if primary == 0 { FontTarget::Japanese } else { FontTarget::Game };
-                height += 4. + line_height(&row.lines[1 - primary], BODY_WIDTH, 16. * self.fonts.size_scale(secondary));
+                let secondary = if primary == 0 {
+                    FontTarget::Japanese
+                } else {
+                    FontTarget::Game
+                };
+                height += 4.
+                    + line_height(
+                        &row.lines[1 - primary],
+                        BODY_WIDTH,
+                        16. * self.fonts.size_scale(secondary),
+                    );
             }
             row.start = y;
-            row.height = height.max(line_height(&row.names[primary], 64., 15. * self.fonts.size_scale(self.mode.primary()))) + 32.;
+            row.height = height.max(line_height(
+                &row.names[primary],
+                64.,
+                15. * self.fonts.size_scale(self.mode.primary()),
+            )) + 32.;
             y += row.height;
         }
         self.height = y;
@@ -159,8 +186,11 @@ impl History {
 
 fn return_arrow(f: &mut Frame, x: f32, y: f32, color: [f32; 4]) {
     for (a, b) in [
-        ([1., 1.], [5., -3.]), ([1., 1.], [5., 5.]),
-        ([1., 1.], [10., 1.]), ([10., 1.], [13., -1.]), ([13., -1.], [13., -5.]),
+        ([1., 1.], [5., -3.]),
+        ([1., 1.], [5., 5.]),
+        ([1., 1.], [10., 1.]),
+        ([10., 1.], [13., -1.]),
+        ([13., -1.], [13., -5.]),
     ] {
         settings_design::line(f, [x + a[0], y + a[1]], [x + b[0], y + b[1]], color);
     }
@@ -181,14 +211,22 @@ fn control(f: &mut Frame, id: &str, label: &str, rect: Rect, color: [u8; 4]) {
 }
 
 impl Ui {
-    pub(super) fn toggle_history_favorite(&mut self, index: usize) {
-        if self.view != View::History || self.history.languages_open {return;}
-        let Some(row) = self.history.rows.get(index) else {return};
-        let Some(snapshot) = self.history_snapshot(index) else {return};
-        if snapshot.state.message.as_ref() == Some(&row.id) {
-            self.favorite_dialogue(snapshot.clone(), row.voice.clone());
+    pub(super) fn accessibility_read_history(&mut self, index: usize) {
+        if let Some(row) = self.history.rows.get(index) {
+            let text = history_speech(row, self.history.mode);
+            self.accessibility_notify(&text);
         }
     }
+    pub(super) fn accessibility_history_reveal(&mut self, index: usize) {
+        self.history.focus = Some(index);
+    }
+    pub(super) fn accessibility_history_targets(&self) -> Vec<accessibility::Target> {
+        self.history.rows.iter().enumerate().map(|(i,row)| accessibility::Target {
+            id: format!("history/{i}/text"), name: history_speech(row, self.history.mode),
+            rect: [100., row.start, 1000., row.height.max(30.)], action: Action::HistoryRead(i),
+        }).collect()
+    }
+    pub(super) fn toggle_history_favorite(&mut self, _index: usize) {}
     pub(super) fn open_history(&mut self) {
         let node = self.engine.node();
         let focus = if self.director.state.resource.starts_with("FGNG01") {
@@ -254,8 +292,9 @@ impl Ui {
     pub(super) fn history_key(&mut self, key: &Key) -> Option<Signal> {
         if self.history.rewinding() {
             return match key {
-                Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::Space) =>
-                    Some(self.perform(Action::FinishHistoryJump)),
+                Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::Space) => {
+                    Some(self.perform(Action::FinishHistoryJump))
+                }
                 _ => None,
             };
         }
@@ -263,7 +302,9 @@ impl Ui {
             match key {
                 Key::Named(NamedKey::Tab) => {
                     let h = &mut self.history;
-                    let index = h.focus.map_or_else(|| h.first_visible(), |i| (i + 1) % h.rows.len());
+                    let index = h
+                        .focus
+                        .map_or_else(|| h.first_visible(), |i| (i + 1) % h.rows.len());
                     h.focus = Some(index);
                     let row = &h.rows[index];
                     if row.start < h.scroll_y || row.start + row.height > h.scroll_y + LIST[3] {
@@ -271,8 +312,9 @@ impl Ui {
                     }
                     return Some(Signal::None);
                 }
-                Key::Named(NamedKey::Enter) if self.history.focus.is_some() =>
-                    return Some(self.perform(Action::HistoryJump(self.history.focus.unwrap()))),
+                Key::Named(NamedKey::Enter) if self.history.focus.is_some() => {
+                    return Some(self.perform(Action::HistoryJump(self.history.focus.unwrap())));
+                }
                 _ => {}
             }
         }
@@ -293,7 +335,11 @@ impl Ui {
             let at_bottom = self.history.scroll_y >= self.history.max_scroll();
             self.history.fonts = self.font_preferences.clone();
             self.history.layout();
-            self.history.scroll_y = if at_bottom { self.history.max_scroll() } else { self.history.scroll_y.min(self.history.max_scroll()) };
+            self.history.scroll_y = if at_bottom {
+                self.history.max_scroll()
+            } else {
+                self.history.scroll_y.min(self.history.max_scroll())
+            };
         }
         let h = &self.history;
         let pointer = self.menu.local_point(false, self.cursor);
@@ -342,8 +388,19 @@ impl Ui {
         if contains(favorites, pointer) {
             settings_design::rounded_all_corners(f, favorites, hover, 19., 0.);
         }
-        control(f, "history_favorites", "我的收藏", [809., 77., 130., 26.], QUIET);
-        self.buttons.push(Button { rect: favorites, action: Action::Timeline(timeline::Control::Favorites) });
+        control(
+            f,
+            "history_favorites",
+            "我的收藏",
+            [809., 77., 130., 26.],
+            QUIET,
+        );
+        self.buttons.push(Button::named(
+            "history/favorites",
+            "我的收藏",
+            favorites,
+            Action::Timeline(timeline::Control::Favorites),
+        ));
         let selector_width = if h.mode.bilingual() {
             LANGUAGE_MENU[2]
         } else {
@@ -364,15 +421,21 @@ impl Ui {
             &format!(
                 "{}  {}",
                 h.mode.label(),
-                if cfg!(target_os = "horizon") { "▼" } else { "⌄" }
+                if cfg!(target_os = "horizon") {
+                    "▼"
+                } else {
+                    "⌄"
+                }
             ),
             [selector[0], selector[1] + 8., selector[2], 26.],
             QUIET,
         );
-        self.buttons.push(Button {
-            rect: selector,
-            action: Action::HistoryLanguages,
-        });
+        self.buttons.push(Button::named(
+            "history/languages",
+            format!("字幕语言，{}", h.mode.label()),
+            selector,
+            Action::HistoryLanguages,
+        ));
 
         let [cx, cy, cw, ch] = CLOSE;
         let (cx, cy) = (cx + cw * 0.5, cy + ch * 0.5);
@@ -413,14 +476,20 @@ impl Ui {
             let line_y = top + 16.;
             let arrow = [LIST[0], line_y, 29., 30.];
             if arrow[1] >= LIST[1] && arrow[1] + arrow[3] <= LIST[1] + LIST[3] {
-                let hovered = !h.languages_open && contains([LIST[0], top, LIST[2], row.height], pointer);
+                let hovered =
+                    !h.languages_open && contains([LIST[0], top, LIST[2], row.height], pointer);
                 let focused = h.focus == Some(index);
-                let color = if hovered || focused { [0.10, 0.37, 0.27, 1.] } else { [0.35, 0.48, 0.40, 0.67] };
+                let color = if hovered || focused {
+                    [0.10, 0.37, 0.27, 1.]
+                } else {
+                    [0.35, 0.48, 0.40, 0.67]
+                };
                 return_arrow(f, arrow[0] + 6., line_y + 15., color);
                 if focused {
                     f.rect([arrow[0] + 5., line_y + 26., 17., 1.], color);
                 }
-                self.buttons.push(Button { rect: arrow, action: Action::HistoryJump(index) });
+                self.buttons
+                    .push(Button::new(arrow, Action::HistoryJump(index)));
             }
             f.text(
                 format!("history_name{index}"),
@@ -430,7 +499,11 @@ impl Ui {
                 name_color,
             );
             f.text.last_mut().unwrap().font = h.mode.primary();
-            let main_height = line_height(&row.lines[primary], BODY_WIDTH, 21. * h.fonts.size_scale(h.mode.primary()));
+            let main_height = line_height(
+                &row.lines[primary],
+                BODY_WIDTH,
+                21. * h.fonts.size_scale(h.mode.primary()),
+            );
             f.text(
                 format!("history_text{index}"),
                 &row.lines[primary],
@@ -448,7 +521,15 @@ impl Ui {
                         BODY_X,
                         line_y + main_height + 4.,
                         BODY_WIDTH,
-                        line_height(secondary, BODY_WIDTH, 16. * h.fonts.size_scale(if primary == 0 { FontTarget::Japanese } else { FontTarget::Game })),
+                        line_height(
+                            secondary,
+                            BODY_WIDTH,
+                            16. * h.fonts.size_scale(if primary == 0 {
+                                FontTarget::Japanese
+                            } else {
+                                FontTarget::Game
+                            }),
+                        ),
                     ],
                     16.,
                     QUIET,
@@ -465,12 +546,18 @@ impl Ui {
             let star = [1147., line_y - 2., 34., 34.];
             if star[1] >= LIST[1] && star[1] + star[3] <= LIST[1] + LIST[3] {
                 let saved = self.timeline.favorite_line(&row.id);
-                if saved || contains(star,pointer) {
+                if saved || contains(star, pointer) {
                     settings_design::rounded_all_corners(f, star, hover, 17., 0.);
                 }
-                control(f, &format!("history_star{index}"), if saved {"★"} else {"☆"},
-                    [star[0],star[1]+5.,star[2],24.], if saved {ROSE} else {QUIET});
-                self.buttons.push(Button {rect: star, action: Action::FavoriteLine(index)});
+                control(
+                    f,
+                    &format!("history_star{index}"),
+                    if saved { "★" } else { "☆" },
+                    [star[0], star[1] + 5., star[2], 24.],
+                    if saved { ROSE } else { QUIET },
+                );
+                self.buttons
+                    .push(Button::new(star, Action::FavoriteLine(index)));
             }
             let button = [1109., line_y - 2., 34., 34.];
             if let Some(id) = &row.voice
@@ -495,10 +582,8 @@ impl Ui {
                         [0.27, 0.43, 0.35, 1.],
                     );
                 }
-                self.buttons.push(Button {
-                    rect: button,
-                    action: Action::HistoryVoice(id.clone()),
-                });
+                self.buttons
+                    .push(Button::new(button, Action::HistoryVoice(id.clone())));
             }
             let bottom = top + row.height;
             if bottom < LIST[1] + LIST[3] && index + 1 < h.rows.len() {
@@ -519,7 +604,11 @@ impl Ui {
                 format!(
                     "第 {}{}{} 条 / 共 {} 条",
                     start + 1,
-                    if cfg!(target_os = "horizon") { "-" } else { "–" },
+                    if cfg!(target_os = "horizon") {
+                        "-"
+                    } else {
+                        "–"
+                    },
                     end,
                     h.rows.len()
                 ),
@@ -560,18 +649,19 @@ impl Ui {
                 color,
             );
             if enabled {
-                self.buttons.push(Button {
+                self.buttons.push(Button::named(
+                    format!("history/page/{i}"),
+                    if i == 0 { "较早" } else { "较近" },
                     rect,
-                    action: Action::Scroll(if i == 0 { -430 } else { 430 }),
-                });
+                    Action::Scroll(if i == 0 { -430 } else { 430 }),
+                ));
             }
         }
         if h.languages_open {
+            self.buttons.clear();
             f.begin_overlay();
-            self.buttons.push(Button {
-                rect: [0., 0., 1280., 720.],
-                action: Action::HistoryLanguages,
-            });
+            self.buttons
+                .push(Button::new([0., 0., 1280., 720.], Action::HistoryLanguages));
             let area = LANGUAGE_MENU;
             settings_design::rounded_all_corners(f, area, [0.98, 0.985, 0.96, 1.], 12., 0.);
             settings_design::rounded_all_corners(f, area, [0.3, 0.42, 0.35, 0.26], 12., 1.);
@@ -587,16 +677,38 @@ impl Ui {
                     rect,
                     PAPER_INK,
                 );
-                self.buttons.push(Button {
+                self.buttons.push(Button::named(
+                    format!("history/language/{i}"),
+                    mode.label(),
                     rect,
-                    action: Action::HistoryLanguage(mode),
-                });
+                    Action::HistoryLanguage(mode),
+                ));
             }
         }
         // Keep the close control reachable above the subtitle menu's outside-click area.
-        self.buttons.push(Button {
-            rect: CLOSE,
-            action: Action::CloseHistory,
-        });
+        self.buttons.push(Button::named(
+            "history/close",
+            "关闭历史记录",
+            CLOSE,
+            Action::CloseHistory,
+        ));
     }
+}
+
+fn history_speech(row: &Row, mode: TextMode) -> String {
+    text::speech_languages(mode)
+        .iter()
+        .filter_map(|target| {
+            let i = usize::from(*target == FontTarget::Japanese);
+            let text = &row.lines[i];
+            if text.trim().is_empty() {
+                None
+            } else if row.names[i].is_empty() {
+                Some(text.clone())
+            } else {
+                Some(format!("{}，{text}", row.names[i]))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("，")
 }

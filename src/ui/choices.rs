@@ -1,5 +1,6 @@
 //! Story choices share typography with dialogue, with their own visual treatment.
 use super::{Action, Button, Frame, Rect, Signal, Ui, View, contains};
+use crate::fonts::FontTarget;
 
 use winit::keyboard::{Key, NamedKey};
 
@@ -40,7 +41,13 @@ impl ChoiceState {
         } else {
             (0..self.emphasis.len()).find(|&i| {
                 contains(
-                    choice_rect_mode(i, self.emphasis.len(), self.bilingual, self.bottom, self.row_height),
+                    choice_rect_mode(
+                        i,
+                        self.emphasis.len(),
+                        self.bilingual,
+                        self.bottom,
+                        self.row_height,
+                    ),
                     pointer,
                 )
             })
@@ -59,9 +66,17 @@ fn choice_rect(index: usize, count: usize) -> Rect {
     choice_rect_mode(index, count, false, BOTTOM, 0.)
 }
 
-fn choice_rect_mode(index: usize, count: usize, bilingual: bool, bottom: f32, row_height: f32) -> Rect {
+fn choice_rect_mode(
+    index: usize,
+    count: usize,
+    bilingual: bool,
+    bottom: f32,
+    row_height: f32,
+) -> Rect {
     let bottom = if bottom > 0. { bottom } else { BOTTOM };
-    let height = if row_height > 0. { row_height } else if bilingual {
+    let height = if row_height > 0. {
+        row_height
+    } else if bilingual {
         if count >= 5 { 64. } else { 72. }
     } else {
         HEIGHT
@@ -77,16 +92,46 @@ fn choice_rect_mode(index: usize, count: usize, bilingual: bool, bottom: f32, ro
 }
 
 impl Ui {
+    pub(super) fn accessibility_choice_focus(&mut self, index: usize) {
+        let count = self.director.choice_options().len();
+        if index >= count {
+            return;
+        }
+        self.choices.sync(self.director.cursor(), count);
+        self.choices.selection = Some(index);
+        self.choices.keyboard_focus = true;
+        self.choices.last_focus = Some(index);
+    }
     fn update_choice_layout(&mut self) {
         let count = self.director.choice_options().len();
         self.choices.bilingual = self.settings.text_mode.bilingual();
-        let scale = self.settings.text_mode.languages().iter()
-            .map(|&target| self.font_preferences.size_scale(target)).fold(0., f32::max);
+        let scale = self
+            .settings
+            .text_mode
+            .languages()
+            .iter()
+            .map(|&target| self.font_preferences.size_scale(target))
+            .fold(0., f32::max);
         self.choices.bottom = if self.choices.bilingual || (scale - 1.).abs() > 0.001 {
-            (self.dialogue_blocks()[0].rect[1] - (25. * self.font_preferences.size_scale(self.settings.text_mode.primary()) * 1.5 + 28.).max(70.)).min(BOTTOM)
-        } else { BOTTOM };
-        let base = if self.choices.bilingual { if count >= 5 { 64. } else { 72. } } else { HEIGHT };
-        let available = (self.choices.bottom - 20. - count.saturating_sub(1) as f32 * GAP) / count.max(1) as f32;
+            (self.dialogue_blocks()[0].rect[1]
+                - (25.
+                    * self
+                        .font_preferences
+                        .size_scale(self.settings.text_mode.primary())
+                    * 1.5
+                    + 28.)
+                    .max(70.))
+            .min(BOTTOM)
+        } else {
+            BOTTOM
+        };
+        let base = if self.choices.bilingual {
+            if count >= 5 { 64. } else { 72. }
+        } else {
+            HEIGHT
+        };
+        let available = (self.choices.bottom - 20. - count.saturating_sub(1) as f32 * GAP)
+            / count.max(1) as f32;
         self.choices.row_height = (base * scale).min(available).max(20.);
     }
     pub(super) fn choice_pointer_moved(&mut self, pointer: (f32, f32)) {
@@ -175,7 +220,13 @@ impl Ui {
         };
         let alpha = 1. - (1. - progress).powi(3);
         for (index, option) in self.director.choice_options().iter().enumerate() {
-            let rect = choice_rect_mode(index, count, self.choices.bilingual, self.choices.bottom, self.choices.row_height);
+            let rect = choice_rect_mode(
+                index,
+                count,
+                self.choices.bilingual,
+                self.choices.bottom,
+                self.choices.row_height,
+            );
             let [x, top, w, h] = rect;
             let y = top + (1. - alpha) * 6.;
             let active = self.choices.emphasis[index];
@@ -233,7 +284,8 @@ impl Ui {
                 self.settings.text_mode,
                 [x + TEXT_INSET, y + 1., w - TEXT_INSET * 2., h],
                 FONT_SIZE,
-                1, &self.font_preferences,
+                1,
+                &self.font_preferences,
             );
             let text_start = frame.text.len();
             super::text::draw_blocks(
@@ -252,7 +304,9 @@ impl Ui {
                 text.style.centered = true;
                 text.style.tracking = 0.04;
             }
-            if self.settings.mark_choices && self.timeline.journal.was_chosen(&self.director, index) {
+            let chosen = self.settings.mark_choices
+                && self.timeline.journal.was_chosen(&self.director, index);
+            if chosen {
                 let size = (h * 0.38).clamp(10., 14.);
                 frame.text(
                     format!("choice_mark{index}"),
@@ -263,10 +317,26 @@ impl Ui {
                 );
             }
             // Geometry is stable throughout the entrance and hover transition.
-            self.buttons.push(Button {
+            let mut spoken = super::text::speech_languages(self.settings.text_mode)
+                .iter()
+                .map(|target| {
+                    if *target == FontTarget::Japanese {
+                        japanese.as_str()
+                    } else {
+                        chinese.as_str()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("，");
+            if chosen {
+                spoken.push_str("，已选过");
+            }
+            self.buttons.push(Button::named(
+                format!("choice/{index}"),
+                spoken,
                 rect,
-                action: Action::Choice(index),
-            });
+                Action::Choice(index),
+            ));
         }
     }
 }
@@ -275,6 +345,41 @@ impl Ui {
 mod tests {
     use super::*;
     use crate::fonts::FontTarget;
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_choice_focus_agrees_across_keyboard_touch_and_gamepad() {
+        use clannad_remake::{accessibility::gesture, gamepad as pad};
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-choice-inputs");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("chapter1.02520".into()));
+        ui.perform(Action::Advance);
+        ui.tick_choices(220);
+        ui.frame();
+        let before = ui.director.snapshot();
+        assert_eq!(ui.choices.focused(ui.cursor), Some(0));
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        assert_eq!(ui.choices.focused(ui.cursor), Some(1));
+        ui.accessibility_touch(7, gesture::Phase::Start, 640., 400.);
+        ui.accessibility_touch(7, gesture::Phase::End, 640., 300.);
+        assert_eq!(ui.choices.focused(ui.cursor), Some(0));
+        ui.gamepad(pad::Event::Navigate(pad::Direction::Down));
+        assert_eq!(ui.choices.focused(ui.cursor), Some(1));
+        assert_eq!(
+            ui.director.snapshot(),
+            before,
+            "navigation must not select a branch"
+        );
+        let confirm = ui.settings.gamepad.bindings[&pad::Action::Confirm];
+        ui.gamepad(pad::Event::Button {
+            id: 0,
+            button: confirm,
+            pressed: true,
+        });
+        assert!(ui.director.choice_options().is_empty());
+        assert_ne!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(path).ok();
+    }
 
     #[test]
     fn focus_sound_fires_on_entry_or_change_but_not_motion_or_exit() {
