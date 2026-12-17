@@ -20,7 +20,7 @@ final class AccessibilityBridge implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<String> requestedReaders = new HashSet<>();
     private TextToSpeech tts;
-    private boolean ready, failed, closed, resumed, focused;
+    private boolean ready, failed, closed, resumed, focused, readerHandoff = true;
     private int nativeWindows;
     private long current = Long.MIN_VALUE, generation;
     private int state = FINISHED;
@@ -103,9 +103,10 @@ final class AccessibilityBridge implements AutoCloseable {
     void focused(boolean value) { main.post(() -> { focused = value; handoff(); }); }
     void beginNativeWindow() { main.post(() -> { ++nativeWindows; handoff(); }); }
     void endNativeWindow() { main.post(() -> { nativeWindows = Math.max(0, nativeWindows - 1); handoff(); }); }
+    void readerHandoff(boolean enabled) { main.post(() -> { readerHandoff = enabled; handoff(); }); }
 
     private void handoff() {
-        boolean own = !closed && resumed && focused && nativeWindows == 0;
+        boolean own = !closed && readerHandoff && resumed && focused && nativeWindows == 0;
         if (!own) {
             for (String reader : requestedReaders) requestReader(context, reader, true);
             requestedReaders.clear();

@@ -62,8 +62,12 @@ public final class AccessibilityContractTests extends Instrumentation {
             check(recorder.broadcasts.size() == pause * 2, "no repeated restore");
             bridge.endNativeWindow(); bridge.resumed(true); bridge.focused(true); waitForIdleSync();
             check(recorder.broadcasts.size() == pause * 3, "return to game requests ownership again");
+            bridge.readerHandoff(false);waitForIdleSync();
+            check(recorder.broadcasts.size()==pause*4,"compatibility switch restores readers");
+            bridge.readerHandoff(true);waitForIdleSync();
+            check(recorder.broadcasts.size()==pause*5,"compatibility switch re-requests ownership");
             bridge.close(); waitForIdleSync();
-            check(recorder.broadcasts.size() == pause * 4, "close restores readers");
+            check(recorder.broadcasts.size() == pause * 6, "close restores readers");
             // Use the real device engine, writing to a private WAV. This checks
             // synthesis and completion callbacks without playing a sound.
             AccessibilityBridge real = new AccessibilityBridge(getTargetContext());

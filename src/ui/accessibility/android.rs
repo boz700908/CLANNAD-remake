@@ -7,6 +7,18 @@ fn accessible_id(id: &str) -> u64 {
     }) & i64::MAX as u64
 }
 impl Ui {
+    pub(super) fn accessibility_apply_reader_handoff(&self) {
+        let enabled = self.settings.accessibility_reader_handoff;
+        let _ = crate::android_bridge::with_env(|env, activity| {
+            env.call_method(
+                activity.as_obj(),
+                "a11yReaderHandoff",
+                "(Z)V",
+                &[jni::objects::JValue::Bool(u8::from(enabled))],
+            )?;
+            Ok(())
+        });
+    }
     pub(super) fn accessibility_mobile_vibrate(&self, milliseconds: i32) {
         let _ = crate::android_bridge::with_env(|env, activity| {
             env.call_method(

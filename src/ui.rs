@@ -425,6 +425,8 @@ impl Ui {
         self.toast = Some((text, Instant::now()));
     }
     pub fn start_audio(&mut self) {
+        #[cfg(target_os="android")]
+        if cfg!(feature="accessibility"){self.accessibility_apply_reader_handoff();}
         self.audio = Audio::new();
         self.audio.apply_settings(&self.settings.audio);
         if self.view == View::Play {

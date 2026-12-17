@@ -26,6 +26,8 @@ pub enum SettingChange {
     HdArt,
     #[cfg(target_os = "android")]
     ImportHdArt,
+    #[cfg(target_os="android")]
+    ReaderHandoff,
     OriginalArt(bool),
     Fullscreen(bool),
     NoWindowAnimation,

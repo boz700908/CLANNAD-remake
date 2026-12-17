@@ -55,6 +55,7 @@ pub struct Settings {
     /// 掌机双屏：副屏接管阅读（对白、选项、工具栏）时，上屏只留演出。
     /// 副屏没挂上、或这里关掉，上屏照旧画完整的对白框——单屏机永远走这条。
     pub subscreen_reader: bool,
+    pub accessibility_reader_handoff: bool,
     /// 副屏纸面的取色方式，见 [`SubscreenTheme`]。
     pub subscreen_theme: SubscreenTheme,
     pub skip_unread: bool,
@@ -84,6 +85,7 @@ impl Default for Settings {
             window_opacity: 0.86,
             show_date: true,
             subscreen_reader: true,
+            accessibility_reader_handoff:true,
             subscreen_theme: SubscreenTheme::Auto,
             skip_unread: false,
             mark_choices: true,

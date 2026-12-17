@@ -1699,7 +1699,14 @@ impl Ui {
             return;
         }
         label(f, "touch_heading", "触控操作", [120., 235., 615., 36.], 24., true);
-        f.text("touch_help", "轻点推进剧情或选择选项。系统返回键打开阅读菜单，再按一次返回。", [120., 291., 1010., 36.], 19., INK);
+        if cfg!(feature="accessibility"){
+            f.text("touch_help","上下滑动移动焦点，双击确认；长按或双指下滑返回。按住后移动探索，双指左右滑复制。",[120.,291.,1010.,65.],19.,INK);
+            let enabled=self.settings.accessibility_reader_handoff;
+            self.button(f,"accessibility/handoff",if enabled{"恢复系统读屏触摸浏览"}else{"请求暂停系统读屏触摸浏览"},[120.,380.,580.,45.],Action::Setting(super::settings::SettingChange::ReaderHandoff),true,false);
+            f.text("accessibility/handoff/help","读屏不兼容时，可恢复系统读屏。请求是否生效取决于所用读屏及版本。",[120.,440.,1010.,60.],17.,MUTED);
+        }else{
+            f.text("touch_help", "轻点推进剧情或选择选项。系统返回键打开阅读菜单，再按一次返回。", [120., 291., 1010., 36.], 19., INK);
+        }
     }
 
     #[cfg(not(target_os = "android"))]

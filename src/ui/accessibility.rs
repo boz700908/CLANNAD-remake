@@ -429,6 +429,8 @@ impl Ui {
             S::HdArt => "高清画面",
             #[cfg(target_os = "android")]
             S::ImportHdArt => "导入高清素材",
+            #[cfg(target_os = "android")]
+            S::ReaderHandoff => "系统读屏触摸浏览交接",
             S::OriginalArt(_) => "原版画面",
             S::Fullscreen(_) => "全屏",
             S::NoWindowAnimation => "关闭窗口动画",

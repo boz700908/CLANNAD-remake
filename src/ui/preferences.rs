@@ -10,6 +10,11 @@ impl Ui {
         let keep_revealed = matches!(change, TextSpeed(_) | InstantText) && self.complete();
         let mut window_changed = false;
         match change {
+            #[cfg(target_os="android")]
+            ReaderHandoff=>{
+                self.settings.accessibility_reader_handoff=!self.settings.accessibility_reader_handoff;
+                self.accessibility_apply_reader_handoff();
+            }
             FontSize(target, delta) => {
                 let value = self.font_preferences.size(target) + delta;
                 self.font_preferences.set_size(target, value);

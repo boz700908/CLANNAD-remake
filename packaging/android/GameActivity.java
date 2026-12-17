@@ -28,6 +28,7 @@ public final class GameActivity extends NativeActivity {
     public synchronized boolean a11ySpeak(String text,long id){return accessibility!=null && accessibility.speak(text,id);}
     public synchronized int a11yStatus(long id){return accessibility==null?AccessibilityBridge.FAILED:accessibility.status(id);}
     public synchronized void a11yStop(){if(accessibility!=null)accessibility.stop();}
+    public void a11yReaderHandoff(boolean enabled){if(accessibility!=null)accessibility.readerHandoff(enabled);}
     public String a11yClipboard(){
         android.content.ClipData clip=getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
         return clip==null||clip.getItemCount()==0?"":clip.getItemAt(0).coerceToText(this).toString();
