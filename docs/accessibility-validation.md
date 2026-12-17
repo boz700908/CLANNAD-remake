@@ -12,8 +12,8 @@
 | Windows 构建 | accessibility feature 全项目检查、可执行链接、--version、--audio-policy | 已通过一次完整构建。随后功能改动仍需最终复编、打包与整流程测试。main 的资源总量超过 PE 2 GiB 上限，已移植上游 Windows 分支的 standard.pak 方式。 |
 | Windows Tolk | 动态加载、驱动检测、HasSpeech、卸载 | 通过，检测到 BoyPCReader；未以此声称听感验收通过。已补携 x64/x86/arm64 CPyMO 同源库及所需 VC 运行库。 |
 | Linux | Ubuntu 24.04 容器全项目检查、12 项共享测试 | 通过；已安装 Speech Dispatcher、eSpeak NG、图形、音频与构建依赖。仍需真实语音服务及整流程测试。 |
-| Android 编译 | arm64 全项目交叉检查、全部宿主 Java 编译 | 已通过。Android NDK r29、API 35/36、build-tools 35/36、JDK 已准备；已产生开发版 cdylib，仍需最终复编与 APK 打包。 |
-| Android 设备 | Android 16 arm64，后台 instrumentation | 第三次测试通过：112 次记录的读屏请求，真实系统 TTS 生成 WAV、收到完成回调；无声音播放、无 Activity 启动。前台应用与 enabled_accessibility_services 均未变化。 |
+| Android 编译 | arm64 全项目交叉检查、全部宿主 Java 编译 | 已通过。Android NDK r29、API 35/36、build-tools 35/36、JDK 已准备；已生成无障碍开发 APK。 |
+| Android 设备 | Android 16 arm64，后台 instrumentation | 最新测试通过：168 次记录的读屏请求，真实系统 TTS 生成 WAV、收到完成回调；无声音播放、无 Activity 启动。前台应用与 enabled_accessibility_services 均未变化。 |
 | Android 接口效果 | 实际暂停/恢复各读屏 | 未验证。上述测试截获广播与服务请求，验证精确契约和生命周期；没有实际暂停用户读屏。 |
 | macOS、iOS | 对应 Rust 目标独立后端编译检查 | Apple 语音桥初稿通过；尚未完成平台分支接入、Xcode 链接、真机或模拟器测试。 |
 | Switch | 工具链准备与原有 CPyMO 接口核对 | 未完成。devkitA64 容器下载遇到中断，继续处理；不能把工具链下载当作功能实现。 |
@@ -22,7 +22,7 @@
 
 - 按全部页面与弹层核对焦点和当前状态朗读，补足键位编辑、字体浏览、启动引导与平台专有入口。
 - 对影片、图文字幕和原配音的实际生命周期做集成验证；保存自然结束的未读字幕，主动跳过/离页取消旧会话。
-- Android 上屏和下屏使用同一焦点及手势语义，验证资源引导、原生文件选择、搜索、后台恢复和读屏所有权交接。
+- Android 上屏和下屏使用同一焦点及手势语义；开发 APK 已包含资源引导、原生文件选择、搜索、后台恢复、下屏焦点和读屏所有权交接代码，仍需用户在实际游戏流程中验收。
 - 完成 macOS、iOS、Switch 对应原生分支接入及可取得的原生构建；缺少的设备验证单独记录。
 - 运行最终相关检查并生成各平台测试产物、许可和简明复查步骤；提交到用户复刻仓库的对应原有分支。
 - 用户实际测试通过后更新本记录；在此之前保持目标 active。
@@ -31,4 +31,4 @@
 
 用户要求直接使用 main 和原有平台分支，不保留隔离分支或分支备份。Android 允许通过 ADB 测试，要求后台进行。测试不得擅自切换用户前台应用、关闭读屏或播放声音来冒充后台验证。
 
-临时工作树清理时误删了尚未提交的 Android 适配，正在从共享实现与构建记录恢复到原有 android_platform 分支。以上 Android 构建及设备测试是清理前已取得的历史证据，不能作为恢复后源码的验证。旧 APK 路径已失效；恢复后须重新构建、后台测试并生成新的可交付路径。main 改动与 Windows 测试产物保留。
+Android 适配已恢复并提交到原有 `android_platform` 分支；main 的共享实现和 Windows 包已提交到 main。Android 开发包路径由本机打包脚本输出，用户验收前不把开发签名包当作发布包。
