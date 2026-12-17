@@ -123,7 +123,8 @@ mod tests {
             let art = crate::assets::art(&id).unwrap();
             assert_eq!(art.path, first.path);
             assert_eq!(art.texture, first.texture);
-            assert!(std::ptr::eq(art.bytes.unwrap().as_ptr(), first.bytes.unwrap().as_ptr()));
+            // All aliases resolve to the same entry, even when its image is a pack slot.
+            assert!(art.bytes.is_some() && std::ptr::eq(art, first));
             let caption = super::album_cover(&id).unwrap();
             assert!(!caption.baked_text);
             assert!(chinese.insert(caption.chinese.as_str()));

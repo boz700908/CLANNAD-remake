@@ -22,7 +22,7 @@ pub(super) fn load(path: &std::path::Path, director: &Director) -> Progress {
                     if name == "progress.json"
                         || (name.starts_with("slot-") && name.ends_with(".json"))
                     {
-                        if let Ok(saved) = clannad_remake::persistence::read_snapshot(&file) {
+                        if let Ok((saved, _)) = clannad_remake::persistence::read_protected(&file) {
                             if !saved.review {
                                 if let Some(stage) = saved.direction {
                                     progress

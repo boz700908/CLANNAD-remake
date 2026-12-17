@@ -1,4 +1,6 @@
 //! Title menu adapted from _system_title.ss to 16:9.
+mod orbs;
+
 use super::settings_design::color;
 use super::*;
 use crate::title_lettering::{SIZE, Word};
@@ -68,23 +70,6 @@ const TRAVEL_MS_PER_EM: f32 = 56.;
 const LIFT_SCALE: f32 = 1.22;
 const LIFT_Y: f32 = -0.2 * SIZE;
 
-// Centers in the original 1280 × 960 grove, in collection order. Each atlas cell
-// contains only the light so the repainted grass remains visible through its halo.
-const ORB_CENTERS: [(u16, u16); 13] = [
-    (274, 759),
-    (367, 776),
-    (261, 836),
-    (227, 651),
-    (367, 847),
-    (448, 902),
-    (162, 740),
-    (411, 719),
-    (430, 785),
-    (311, 659),
-    (250, 899),
-    (165, 647),
-    (361, 687),
-];
 const SIGNAL_FADE_MS: u64 = 4000;
 static TITLE_SIGNAL: LazyLock<HashMap<usize, MusicState>> = LazyLock::new(|| {
     HashMap::from([(
@@ -97,16 +82,6 @@ static TITLE_SIGNAL: LazyLock<HashMap<usize, MusicState>> = LazyLock::new(|| {
         },
     )])
 });
-
-// STT_LUM00.gan holds the peak between its two ramps, then rests before repeating.
-fn full_orb_pulse(ms: u64) -> f32 {
-    match ms % 3780 {
-        t @ 200..1160 => (t - 200) as f32 / 960.,
-        1160..1320 => 1.,
-        t @ 1320..2280 => (2280 - t) as f32 / 960.,
-        _ => 0.,
-    }
-}
 
 #[derive(Default, Clone, Copy)]
 struct LetterMotion {
@@ -365,8 +340,8 @@ mod tests {
                 }));
             }
             ui.menu_key(&Key::Named(NamedKey::Enter));
-            ui.tick_title(1000);
             assert_eq!(ui.view, view);
+            assert!(ui.title.pending.is_none());
             assert!(ui.title_background());
             assert_eq!(ui.director.snapshot(), before);
             if view == View::Timeline {
@@ -439,7 +414,8 @@ mod tests {
         ui.save(0);
         ui.perform(Action::Open(View::Title));
         ui.perform(Action::TitleSelect(1));
-        ui.tick_title(1000);
+        assert_eq!(ui.view, View::Load);
+        archive::settle(&mut ui);
         ui.frame();
         assert!(
             ui.buttons
@@ -448,6 +424,7 @@ mod tests {
         );
         ui.perform(Action::PickArchive(0));
         assert_eq!(ui.view, View::Load);
+        archive::settle(&mut ui);
         ui.perform(Action::ArchiveDecide(true));
         assert_eq!(ui.view, View::Play);
         assert_eq!(ui.engine.node().id, "hill.question");
@@ -541,7 +518,7 @@ impl Ui {
             .get("@光")
             .copied()
             .unwrap_or(0)
-            .clamp(0, ORB_CENTERS.len() as i32) as usize
+            .clamp(0, orbs::COUNT as i32) as usize
     }
     pub(super) fn start_title_audio(&mut self) {
         self.title.orb_elapsed_ms = 0;
@@ -551,7 +528,7 @@ impl Ui {
         if self.audio.available() {
             self.heard_music("title");
         }
-        if self.title_orb_count() == ORB_CENTERS.len() {
+        if self.title_orb_count() == orbs::COUNT {
             self.audio.sync_ambient(&TITLE_SIGNAL, 0);
         }
     }
@@ -561,7 +538,7 @@ impl Ui {
         }
         let previous = self.title.orb_elapsed_ms;
         self.title.orb_elapsed_ms = previous.saturating_add(delta);
-        if previous < SIGNAL_FADE_MS && self.title_orb_count() == ORB_CENTERS.len() {
+        if previous < SIGNAL_FADE_MS && self.title_orb_count() == orbs::COUNT {
             self.audio
                 .sync_ambient(&TITLE_SIGNAL, self.title.orb_elapsed_ms);
         }
@@ -642,9 +619,11 @@ impl Ui {
         if self.title.ready() && index < MENU_ITEMS.len() {
             self.title.selection = index;
             self.audio.play_title_select();
-            if matches!(MENU_ITEMS[index].1, Action::Open(View::Extras)) {
+            // Submenus already animate their own entrance. Only starting the
+            // story needs to wait for the title's departure sequence.
+            if let Action::Open(view) = MENU_ITEMS[index].1 {
                 self.title.has_focus = true;
-                self.perform_inner(Action::Open(View::Extras));
+                self.perform_inner(Action::Open(view));
             } else {
                 self.title.pending = Some((index, 0));
             }
@@ -778,32 +757,17 @@ impl Ui {
         let height = 1280. * art.size[1] / art.size[0];
         frame.image([0., (720. - height) * 0.5, 1280., height], art.texture, 1.);
         frame.quads.last_mut().unwrap().placement = crate::render::layout::Placement::Background;
-        let count = self.title_orb_count();
-        let ms = self.title.orb_elapsed_ms;
-        for (i, &(x, y)) in ORB_CENTERS.iter().take(count).enumerate() {
-            let alpha = if self.settings.no_window_animation {
-                0.78
-            } else if count == ORB_CENTERS.len() {
-                0.58 + 0.42 * full_orb_pulse(ms)
-            } else {
-                let period = 3900 + 137 * i as u64;
-                let phase = (ms % period) as f32 / period as f32 + i as f32 * 0.37;
-                0.73 + 0.08 * (TAU * phase).sin()
-            };
-            // Scale uniformly by height, then align the cluster with the new tree roots.
-            frame.image(
-                [
-                    65. + (f32::from(x) - 64.) * 0.75,
-                    -22. + (f32::from(y) - 64.) * 0.75,
-                    96.,
-                    96.,
-                ],
-                crate::render::TITLE_LIGHTS_TEXTURE,
-                alpha,
-            );
+        let lights = orbs::rects(
+            self.title_orb_count(),
+            self.title.orb_elapsed_ms,
+            !self.settings.no_window_animation,
+            orbs::visible_grove(self.surface_bounds, self.display_bounds),
+        );
+        for rect in lights {
+            frame.image(rect, crate::render::TITLE_LIGHTS_TEXTURE, 0.78);
             let light = frame.quads.last_mut().unwrap();
             light.placement = crate::render::layout::Placement::Background;
-            light.uv = [(i % 4) as f32 * 0.25, (i / 4) as f32 * 0.25, 0.25, 0.25];
+            light.uv = orbs::SOFT_GLOW_UV;
             light.additive = true;
         }
     }
@@ -858,14 +822,16 @@ impl Ui {
             logo,
         );
         frame.rect([790., 243., 420., 1.], [0.12, 0.28, 0.28, logo * 0.35]);
-        frame.image(
-            [13., 681., 256., 32.],
-            crate::render::TITLE_COPYRIGHT_TEXTURE,
-            logo,
-        );
         for quad in &mut frame.quads[branding_start..] {
             quad.placement = crate::render::layout::Placement::Canvas;
         }
+        // The bottom of the 16:9 canvas crosses the tree roots on tablets.
+        let [left, top, _, height] = self.display_bounds;
+        frame.image(
+            [left + 13., top + height - 39., 256., 32.],
+            crate::render::TITLE_COPYRIGHT_TEXTURE,
+            logo,
+        );
         let menu = self.title.phase(intro.menu_start(), 1500).powi(2) * (1. - leaving);
         for (index, (word, _)) in MENU_ITEMS.iter().enumerate() {
             let rect = menu_rect(index);

@@ -22,6 +22,7 @@ pub(super) struct Selection {
 }
 
 struct Scan {
+    gallery: bool,
     result: mpsc::Receiver<anyhow::Result<Pack>>,
     cancel: Arc<AtomicBool>,
 }
@@ -51,7 +52,28 @@ impl Ui {
         }
     }
 
+    pub(super) fn gallery_artwork_available(&self) -> bool {
+        self.artwork.pack.is_some() || self.artwork.busy() || self.artwork.root.is_some()
+    }
+
+    pub(super) fn prepare_gallery_artwork(&mut self) {
+        if !self.gallery_artwork_available() {
+            self.cg_gallery.disable_original();
+            return;
+        }
+        self.scan_artwork(true);
+    }
+
     pub(super) fn select_original_art(&mut self) {
+        if self.artwork.pack.is_some() {
+            self.settings.original_art = true;
+            self.save_settings();
+            return;
+        }
+        self.scan_artwork(false);
+    }
+
+    fn scan_artwork(&mut self, gallery: bool) {
         if self.artwork.busy() || self.artwork.pack.is_some() {
             return;
         }
@@ -63,6 +85,7 @@ impl Ui {
         let cancel = Arc::<AtomicBool>::default();
         self.artwork.scan = Some(Scan {
             result,
+            gallery,
             cancel: cancel.clone(),
         });
         std::thread::spawn(move || {
@@ -83,12 +106,21 @@ impl Ui {
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => Err(anyhow::anyhow!("目录检查中断")),
             };
+            let gallery = scan.gallery;
             self.artwork.scan = None;
             match result {
                 Ok(pack) => {
                     self.artwork.pack = Some(Arc::new(pack));
-                    self.settings.original_art = true;
-                    self.save_settings();
+                    if !gallery {
+                        self.settings.original_art = true;
+                        self.save_settings();
+                    }
+                }
+                Err(error) if gallery => {
+                    self.cg_gallery.disable_original();
+                    if self.view == super::View::CgGallery {
+                        self.notify(format!("无法读取原版 CG，已恢复重绘：{error}"));
+                    }
                 }
                 Err(error) => self.artwork_error(format!("原版美术不可用：{error}")),
             }
@@ -99,7 +131,12 @@ impl Ui {
             .as_ref()
             .and_then(|p| p.failure.lock().unwrap().take());
         if let Some(error) = failure {
-            self.artwork_error(format!("原版美术读取失败，已恢复重绘：{error}"));
+            if self.view == super::View::CgGallery {
+                self.cg_gallery.disable_original();
+                self.notify(format!("无法读取原版 CG，已恢复重绘：{error}"));
+            } else {
+                self.artwork_error(format!("原版美术读取失败，已恢复重绘：{error}"));
+            }
         }
     }
 
@@ -120,6 +157,21 @@ impl Frame {
         alpha: f32,
     ) -> Rect {
         let original = self.original_pack.as_ref().and_then(|p| p.picture(id));
+        let rect = fit(bounds, original.map_or(standard_size, |(_, size)| size));
+        self.image(rect, texture, alpha);
+        self.quads.last_mut().unwrap().original = original.map(|(k, _)| k);
+        rect
+    }
+
+    pub(super) fn gallery_picture_in(
+        &mut self,
+        id: &str,
+        texture: usize,
+        bounds: Rect,
+        standard_size: [f32; 2],
+        alpha: f32,
+    ) -> Rect {
+        let original = self.original_pack.as_ref().and_then(|p| p.lookup(id));
         let rect = fit(bounds, original.map_or(standard_size, |(_, size)| size));
         self.image(rect, texture, alpha);
         self.quads.last_mut().unwrap().original = original.map(|(k, _)| k);

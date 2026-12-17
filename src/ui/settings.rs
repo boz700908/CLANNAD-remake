@@ -431,7 +431,7 @@ impl Ui {
         let skip = self.settings.bindings.get(crate::bindings::Shortcut::Skip);
         f.text(
             "skip_help",
-            if cfg!(target_os = "android") {
+            if cfg!(any(target_os = "android", target_os = "ios")) {
                 "点「快进」开始或停止。".into()
             } else if skip.is_empty() {
                 "快进尚未绑定键位".into()

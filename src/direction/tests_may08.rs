@@ -61,7 +61,7 @@ fn may08_all_1528_messages_and_the_choice_execute_and_restore() {
         "CGTM18G", "CGTM22G", "FGKT05", "FGTM03A",
     ] {
         let art = crate::assets::art(resource).unwrap();
-        assert_eq!(art.bytes.unwrap(), std::fs::read(crate::assets::standard_path(art)).unwrap());
+        crate::assets::assert_standard_payload(art);
     }
     let mut paths = BTreeMap::new();
     for (id, r) in &base.score.review_routes {

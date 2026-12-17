@@ -62,40 +62,55 @@ pub struct TvEnding {
 impl TvEnding {
     pub fn picture_at(&self, elapsed_ms: u64) -> usize {
         let frame = elapsed_ms.saturating_mul(24) / 1001;
-        self.timeline[(frame as usize).min(self.timeline.len() - 1)]
+        self.timeline.get(frame as usize).or_else(|| self.timeline.last()).copied().unwrap_or(0)
     }
 }
 
+/// Validate dimensions before allocating a full pixel buffer or GPU texture.
+pub fn decode_tv_frame(bytes: &[u8]) -> anyhow::Result<image::RgbaImage> {
+    use image::ImageDecoder;
+    let decoder = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(bytes))?;
+    anyhow::ensure!(decoder.dimensions() == (1280, 720), "TV 动画画面尺寸不匹配");
+    Ok(image::DynamicImage::from_decoder(decoder)?.into_rgba8())
+}
+
 pub static TV_FILM: std::sync::LazyLock<TvEnding> = std::sync::LazyLock::new(|| {
+    load_tv_film().unwrap_or_else(|| {
+        eprintln!("TV ending frame index is invalid; preserving soundtrack and captions");
+        TvEnding {
+            pictures: Vec::new(),
+            timeline: Vec::new(),
+        }
+    })
+});
+
+fn load_tv_film() -> Option<TvEnding> {
     #[cfg(target_os = "ios")]
     let sizes = asset_data::tv_frame_sizes();
     #[cfg(not(target_os = "ios"))]
-    let sizes =
-        asset_data::load(crate::assets::TV_ENDING_SIZES).expect("read TV ending frame sizes");
+    let sizes = asset_data::load(crate::assets::TV_ENDING_SIZES).ok()?;
+    if sizes.is_empty() || sizes.len() % 4 != 0 { return None; }
     let mut pictures = Vec::new();
-    let mut timeline = Vec::new();
+    let mut timeline = Vec::with_capacity(sizes.len()/4);
     let mut banks = crate::assets::TV_ENDING_BANKS.iter().copied();
     let mut bank: Option<(crate::asset_data::AssetData, usize, usize)> = None;
     for size in sizes.chunks_exact(4) {
-        let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+        let size = u32::from_le_bytes(size.try_into().ok()?) as usize;
         if size > 0 {
             let (data, offset, length) = match bank {
                 Some((data, offset, length)) if offset < length => (data, offset, length),
                 _ => {
-                    let data = banks.next().expect("missing TV ending bank");
+                    let data = banks.next()?;
                     (data, 0, asset_data::size(data))
                 }
             };
-            assert!(offset + size <= length, "TV ending frame overruns bank");
-            pictures
-                .push(AssetSlice::new(data, offset, size).expect("valid TV ending frame slice"));
-            bank = Some((data, offset + size, length));
+            let end = offset.checked_add(size)?;
+            if end > length { return None; }
+            pictures.push(AssetSlice::new(data, offset, size).ok()?);
+            bank = Some((data, end, length));
         }
-        timeline.push(pictures.len() - 1);
+        timeline.push(pictures.len().checked_sub(1)?);
     }
-    assert!(
-        bank.is_none_or(|(_, offset, length)| offset == length) && banks.next().is_none(),
-        "TV ending banks do not match frame sizes"
-    );
-    TvEnding { pictures, timeline }
-});
+    (bank.is_some_and(|(_,offset,length)| offset == length) && banks.next().is_none())
+        .then_some(TvEnding {pictures,timeline})
+}

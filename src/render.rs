@@ -99,7 +99,7 @@ pub struct Quad {
     pub texture: usize,
     /// Save and chapter previews use the bundled artwork.
     pub standard_art: bool,
-    /// Compact timeline previews decode asynchronously into a small texture cache.
+    /// Timeline and save previews decode asynchronously into a small texture cache.
     pub thumbnail: bool,
     /// Keep logical viewport coordinates during menu transitions while fading with the layer.
     pub fixed_in_menu: bool,
@@ -252,14 +252,26 @@ impl Default for TextStyle {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ArtKey {
+    Bundled(usize),
+    Original(original_art::Key),
+}
+
 #[derive(Clone, Default)]
 pub struct Frame {
+    pub(crate) upcoming: Vec<ArtKey>,
+    pub(crate) fast_forward: bool,
     pub original_canvas_bounds: Option<Rect>,
     pub original_pack: Option<std::sync::Arc<original_art::Pack>>,
     pub quads: Vec<Quad>,
+    /// Currently displayed confirmation portrait, or the title's next quit choice.
+    pub dialog_portrait: Option<usize>,
     /// Page-wide layout policy, shared with pointer mapping in the runtime.
     pub ignore_safe_area: bool,
     pub hd_art: bool,
+    /// Large timeline cards can sharpen in place without delaying presentation.
+    pub(crate) refine_thumbnails: bool,
     pub text: Vec<Text>,
     pub fonts: FontPreferences,
     pub text_mode: TextMode,
@@ -1336,6 +1348,9 @@ impl Renderer {
                     } else {
                         &self.pipeline
                     });
+                    if !self.textures.dialog_ready(quad) {
+                        continue;
+                    }
                     pass.set_bind_group(
                         0,
                         self.textures.get(quad, &mut self.presented_artwork),
@@ -1407,6 +1422,9 @@ impl Renderer {
                     } else {
                         &self.pipeline
                     });
+                    if !self.textures.dialog_ready(quad) {
+                        continue;
+                    }
                     pass.set_bind_group(
                         0,
                         self.textures.get(quad, &mut self.presented_artwork),

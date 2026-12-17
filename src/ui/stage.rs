@@ -2,6 +2,91 @@
 use super::*;
 use clannad_remake::direction::{PortraitChange, PortraitMotion};
 
+// Resolve script resource names once per shot, not on every redraw.
+#[derive(Default)]
+pub(super) struct Lookahead {
+    at: Option<(usize, bool)>,
+    pack: Option<std::sync::Weak<crate::render::original_art::Pack>>,
+    background: String,
+    prepared: Option<String>,
+    keys: Vec<crate::render::ArtKey>,
+}
+
+impl Lookahead {
+    pub(super) fn hint(&mut self, director: &Director, frame: &mut Frame) {
+        use clannad_remake::direction::Gate;
+        let state = &director.state;
+        if matches!(director.gate, Gate::Choice | Gate::Finished)
+            || state.effects.movie.is_some() || state.effects.true_credits.is_some()
+        {
+            return;
+        }
+        let at = Some((director.cursor(), frame.fast_forward));
+        if self.at == at && self.background == state.resource
+            && self.prepared == state.effects.background_name
+            && self.pack.as_ref().map(std::sync::Weak::as_ptr)
+                == frame.original_pack.as_ref().map(std::sync::Arc::as_ptr)
+        {
+            frame.upcoming.extend_from_slice(&self.keys);
+            return;
+        }
+        self.at = at;
+        self.background.clone_from(&state.resource);
+        self.prepared.clone_from(&state.effects.background_name);
+        self.pack = frame.original_pack.as_ref().map(std::sync::Arc::downgrade);
+        // Black frames and repeated expressions cost no prefetch slots.
+        // During skip reserve space for the next change of location, even
+        // if a long sequence of portraits precedes it.
+        let mut next_background = None;
+        let limit = if frame.fast_forward { 4 } else { 6 };
+        for (bg, portraits) in director.upcoming_shots() {
+            if frame.fast_forward && next_background.is_none() && bg != state.resource
+                && !matches!(bg, "KURO" | "SIRO" | "AKA" | "CURRENT" | "")
+            {
+                next_background = Some(bg);
+            }
+            if frame.upcoming.len() < limit {
+                hint_artwork(frame, bg, portraits);
+            }
+            if frame.upcoming.len() >= limit && (!frame.fast_forward || next_background.is_some()) {
+                break;
+            }
+        }
+        if let Some(bg) = next_background {
+            let before = frame.upcoming.len();
+            hint_artwork(frame, bg, &[]);
+            if frame.upcoming.len() > before {
+                frame.upcoming[1..].rotate_right(1);
+            }
+        }
+        frame.upcoming.truncate(limit);
+        self.keys.clone_from(&frame.upcoming);
+    }
+}
+
+pub(super) fn hint_artwork(frame: &mut Frame, bg: &str, portraits: &[String]) {
+    use crate::render::{ArtKey, scene_texture};
+    // Lookups here must not read files, set Pack::failure, or add visible quads.
+    let ids = std::iter::once(bg).chain(portraits.iter().map(String::as_str));
+    for (i, id) in ids.take(4).enumerate() {
+        if i == 0 && matches!(id, "KURO" | "SIRO" | "AKA" | "CURRENT" | "") {
+            continue;
+        }
+        let key = if let Some(pack) = &frame.original_pack {
+            pack.key(id).map(ArtKey::Original)
+        } else if i > 0 {
+            clannad_remake::assets::portrait_art(id, bg).map(|a| ArtKey::Bundled(a.texture))
+        } else if let Some(art) = clannad_remake::assets::art(id) {
+            Some(ArtKey::Bundled(art.texture))
+        } else {
+            opening_scene(id).map(scene_texture).filter(|&i| i != 0).map(ArtKey::Bundled)
+        };
+        if let Some(key) = key && !frame.upcoming.contains(&key) {
+            frame.upcoming.push(key);
+        }
+    }
+}
+
 pub(super) struct Effects<'a> {
     pub composition: Option<&'a clannad_remake::direction::Composition>,
     pub filter: &'a str,

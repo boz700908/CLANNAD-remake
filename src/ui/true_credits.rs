@@ -9,9 +9,20 @@ pub(super) fn draw(f: &mut Frame, effects: &StageEffects, now: u64) {
     let Some(start) = effects.true_credits else {
         return;
     };
-    let picture = TV_FILM.picture_at(now.saturating_sub(start));
     let screen = [0., 0., 1280., 720.];
-    f.image(screen, TV_ENDING_TEXTURE + picture, 1.);
+    if TV_FILM.pictures.is_empty() {
+        f.rect(screen, [0.04, 0.06, 0.10, 1.]);
+        f.text(
+            "ending.index_error",
+            "片尾画面损坏，将继续播放声音与字幕。请重新安装完整游戏包。",
+            [64., 330., 1152., 52.],
+            22.,
+            [211, 221, 236, 255],
+        );
+    } else {
+        let picture = TV_FILM.picture_at(now.saturating_sub(start));
+        f.image(screen, TV_ENDING_TEXTURE + picture, 1.);
+    }
     let alpha = skip_fade(effects, now);
     if alpha > 0. {
         f.rect(screen, [1., 1., 1., alpha]);

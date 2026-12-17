@@ -18,6 +18,15 @@ pub mod assets {
     include!(concat!(env!("OUT_DIR"), "/chapter_assets.rs"));
 
     #[cfg(test)]
+    pub(crate) fn assert_standard_payload(art: &Art) {
+        #[cfg(target_os = "ios")]
+        crate::asset_data::mount().expect("mount standard.pak for artwork comparison");
+        let actual = crate::asset_data::load(art.bytes.unwrap()).unwrap();
+        let expected = std::fs::read(standard_path(art)).unwrap();
+        assert_eq!(actual.as_ref(), expected.as_slice(), "{}", art.resource);
+    }
+
+    #[cfg(test)]
     pub fn standard_path(art: &Art) -> std::path::PathBuf {
         if !art.resource.starts_with("CG") {
             return art.path.into();

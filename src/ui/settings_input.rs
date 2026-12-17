@@ -357,6 +357,7 @@ impl Ui {
                 self.settings.instant_text = d.instant_text;
                 self.settings.auto_speed = d.auto_speed;
                 self.settings.skip_unread = d.skip_unread;
+                self.settings.mark_choices = d.mark_choices;
                 self.settings.wheel_advance = d.wheel_advance;
                 self.settings.show_date = d.show_date;
                 self.settings.audio.continue_voice = d.audio.continue_voice;

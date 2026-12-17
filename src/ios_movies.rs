@@ -23,6 +23,10 @@ impl Drop for Reader {
         unsafe { clannad_movie_close(self.handle.as_ptr()) }
     }
 }
+#[path = "movie_stream/playback.rs"]
+mod playback;
+pub(crate) use playback::Playback;
+
 #[derive(Default)]
 pub struct Player(Option<Reader>);
 impl Player {

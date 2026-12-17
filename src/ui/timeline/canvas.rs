@@ -6,6 +6,7 @@ mod atlas;
 mod discovery;
 mod graph;
 mod panels;
+mod discovery;
 const PANEL: [u8; 3] = [39, 45, 60];
 const CARD_INK: [u8; 3] = [48, 55, 71];
 const ACTIVE: [u8; 3] = [200, 217, 235];
@@ -284,6 +285,7 @@ impl Ui {
         let right = s.right();
         let footer = s.footer();
         let z = s.zoom;
+        f.refine_thumbnails = z >= 0.64 && !s.library && !s.dragged && s.mini_drag.is_none();
         let viewport = [s.left(), 64., right - s.left(), s.bottom() - 64.];
         if s.screen_x(MAP.boundary) < s.left() {
             s.book(true);

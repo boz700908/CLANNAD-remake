@@ -11,18 +11,60 @@ pub(super) struct Prompt {
     slot: usize,
     path: PathBuf,
     preview: Option<Card>,
+    pending: Option<Pending>,
     accept: bool,
+}
+
+impl Archive {
+    // Warm only the selected card. Scrolling the album must remain thumbnail-only.
+    pub(in crate::ui) fn hint_selected(&self, frame: &mut Frame) {
+        if frame.original_pack.is_some() { return; }
+        let card = if let Some(prompt) = &self.prompt {
+            prompt.preview.as_ref()
+        } else {
+            self.selection.and_then(|id| {
+                self.visible_slots().into_iter().zip(&self.slots)
+                    .find_map(|(slot, entry)| match entry {
+                        Slot::Saved(card) if slot == id => Some(card),
+                        _ => None,
+                    })
+            })
+        };
+        if let Some(card) = card {
+            for q in card.picture.iter().filter(|q| q.texture != 0 && q.original.is_none()).take(4) {
+                let key = crate::render::ArtKey::Bundled(q.texture);
+                if !frame.upcoming.contains(&key) {
+                    frame.upcoming.push(key);
+                }
+            }
+        }
+    }
+
+    pub(super) fn prompt_loading(&self) -> bool {
+        self.prompt.as_ref().is_some_and(|p| p.pending.is_some())
+    }
 }
 
 impl Ui {
     pub(in crate::ui) fn archive_mode(&mut self, auto: bool) {
-        if self.view != View::Load || self.archive.branches.is_some() == auto {
+        if self.view != View::Load {
+            return;
+        }
+        if self.archive.opening {
+            self.archive.requested_auto = auto;
+            if self.archive.branch_paths.is_some() {
+                self.show_archive_page(None);
+            }
+            return;
+        }
+        if self.archive.branches.is_some() == auto {
             return;
         }
         if auto {
-            let paths = match self.branch_paths() {
-                Ok(paths) => paths,
-                Err(error) => {
+            let paths = match &self.archive.branch_paths {
+                Some(Ok(paths)) => paths.clone(),
+                None => return,
+                Some(Err(error)) => {
                     self.notify(format!("读取分支存档失败：{error}"));
                     return;
                 }
@@ -70,13 +112,24 @@ impl Ui {
 
     fn confirm_archive(&mut self, slot: usize, path: PathBuf) {
         let saving = self.view == View::Save;
-        let preview = match self.read_archive_file(&path, slot) {
-            Slot::Saved(card) => Some(card),
-            _ if saving => None,
-            _ => {
-                self.notify("存档不可用");
-                return;
-            }
+        let cached = self
+            .archive
+            .visible_slots()
+            .into_iter()
+            .zip(&self.archive.slots)
+            .find(|(id, _)| *id == slot && slot != 0)
+            .map(|(_, entry)| entry);
+        let (preview, pending) = match cached {
+            Some(Slot::Saved(card)) => (Some(card.clone()), None),
+            Some(Slot::Unavailable) if saving => (None, None),
+            _ => (
+                None,
+                Some(
+                    self.archive
+                        .reader
+                        .start(Request::Page(vec![(slot, path.clone())])),
+                ),
+            ),
         };
         self.archive.cancel_double_click();
         self.archive.drag = None;
@@ -84,9 +137,31 @@ impl Ui {
             slot,
             path,
             preview,
+            pending,
             accept: false,
         });
         self.buttons.clear();
+    }
+
+    pub(super) fn poll_archive_prompt(&mut self) {
+        let Some(prompt) = &self.archive.prompt else {
+            return;
+        };
+        let Some(pending) = &prompt.pending else {
+            return;
+        };
+        let preview = match pending.events.try_recv() {
+            Ok(ReadEvent::Row(id, data)) => data.and_then(|d| d.card(self, id)),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            _ => None,
+        };
+        if preview.is_none() && self.view == View::Load {
+            self.archive_decide(false);
+            self.notify("存档不可用");
+        } else if let Some(prompt) = &mut self.archive.prompt {
+            prompt.pending = None;
+            prompt.preview = preview;
+        }
     }
 
     pub(in crate::ui) fn read_selected(&mut self) {
@@ -98,6 +173,9 @@ impl Ui {
     }
 
     pub(in crate::ui) fn archive_decide(&mut self, accept: bool) {
+        if accept && self.archive.prompt_loading() {
+            return;
+        }
         if let Some(prompt) = self.archive.prompt.take() {
             self.buttons.clear();
             if accept {
@@ -228,7 +306,7 @@ impl Ui {
             "←  返回",
             [96., 606., 76., 42.],
             Some(Action::Back),
-            Kind::Plain,
+            Kind::Text(None),
         );
         let saving = self.view == View::Save;
         let automatic = self.archive.branches.is_some();
@@ -253,9 +331,9 @@ impl Ui {
                 f,
                 "archive_resume",
                 "继续上次",
-                [764., 606., 116., 41.],
+                [764., 606., 116., 42.],
                 Some(Action::Continue),
-                Kind::Outline,
+                Kind::Text(None),
             );
         }
         let (id, label, x, action) = if saving {
@@ -269,19 +347,18 @@ impl Ui {
             )
         };
         let key = if saving { "F5" } else { "F9" };
-        let shortcut = match (saving, self.mapped_action(key)) {
-            (true, Some(Action::Save(0))) | (false, Some(Action::Load(0))) => {
-                format!("{label}   {key}")
-            }
-            _ => label.to_owned(),
-        };
+        let shortcut = matches!(
+            (saving, self.mapped_action(key)),
+            (true, Some(Action::Save(0))) | (false, Some(Action::Load(0)))
+        )
+        .then_some(key);
         self.archive_button(
             f,
             id,
-            &shortcut,
-            [x, 606., 158., 41.],
+            label,
+            [x, 606., 158., 42.],
             action,
-            Kind::Outline,
+            Kind::Text(shortcut),
         );
         if !saving {
             let read = self.archive.selection.map(|_| Action::ArchiveRead);
@@ -289,11 +366,25 @@ impl Ui {
                 f,
                 "archive_read",
                 "读取存档",
-                [1064., 606., 116., 41.],
+                [1064., 606., 116., 42.],
                 read,
-                Kind::Primary,
+                Kind::Read,
             );
         }
+    }
+
+    fn footer_hover(&mut self, rect: Rect, hot: bool) -> f32 {
+        if self.settings.no_window_animation {
+            return if hot { 1. } else { 0. };
+        }
+        let controls = &mut self.archive.footer_hover;
+        if let Some((_, amount)) = controls.iter().find(|(r, _)| *r == rect) {
+            return *amount;
+        }
+        if hot {
+            controls.push((rect, 0.));
+        }
+        0.
     }
 
     fn archive_button(
@@ -306,30 +397,66 @@ impl Ui {
         kind: Kind,
     ) {
         let [x, y, w, h] = rect;
-        let hot = action.is_some() && contains(rect, self.menu.local_point(false, self.cursor));
+        let enabled = action.is_some();
+        let hot = enabled && contains(rect, self.menu.local_point(false, self.cursor));
         let dark = self.menu.palette.dark;
         let accent = if dark { [166, 212, 235] } else { [45, 97, 125] };
         let color = settings_design::color;
         let mut ink = [accent[0], accent[1], accent[2], 255];
+        let label_height = (24. * f.fonts.size_scale(FontTarget::Ui)).min(h - 10.);
+        let mut label_width = w;
         match kind {
-            Kind::Tab(active) => {
-                if hot || active {
-                    f.rect(rect, color(accent, if active { 0.15 } else { 0.08 }));
+            Kind::Text(_) | Kind::Tab(_) | Kind::Read => {
+                let active = matches!(kind, Kind::Tab(true));
+                let hover = if enabled && !self.archive.confirming() && self.archive.drag.is_none()
+                {
+                    self.footer_hover(rect, hot && self.menu.pointer_ready())
+                } else {
+                    0.
+                };
+                let muted = if dark { [197, 213, 225] } else { [69, 89, 105] };
+                let rest = if active || matches!(kind, Kind::Read) {
+                    accent
+                } else {
+                    muted
+                };
+                let focus = if dark { [230, 247, 255] } else { [17, 81, 117] };
+                for i in 0..3 {
+                    ink[i] =
+                        (rest[i] as f32 + (focus[i] as f32 - rest[i] as f32) * hover).round() as u8;
                 }
-                if active {
-                    f.rect([x, y + h - 3., w, 3.], color(accent, 1.));
+                if !enabled {
+                    ink[3] = 125;
                 }
-            }
-            Kind::Plain => {
-                if hot {
-                    f.rect(rect, color(accent, 0.10));
+                let amount = if active { 1. } else { hover };
+                if amount > 0.005 {
+                    let width = if active { 48. } else { 36. * amount };
+                    f.rect(
+                        [x + (w - width) / 2., y + h - 4., width, 2.],
+                        color(accent, amount),
+                    );
+                }
+                if let Kind::Text(Some(key)) = kind {
+                    label_width -= 28.;
+                    let key_center = x + w / 2. + label_height * 4. / 3. + 4.;
+                    let mut hint = ink;
+                    hint[3] = (ink[3] as f32 * 0.72) as u8;
+                    f.styled_text(
+                        "archive_shortcut",
+                        key,
+                        [key_center - 16., y + (h - 20.) / 2., 32., 22.],
+                        13.,
+                        hint,
+                        TextStyle {
+                            centered: true,
+                            weight: Weight::MEDIUM,
+                            ..Default::default()
+                        },
+                    );
                 }
             }
             Kind::Outline | Kind::Primary => {
-                if action.is_none() {
-                    f.rect(rect, color(accent, 0.11));
-                    ink[3] = 160;
-                } else if matches!(kind, Kind::Primary) {
+                if matches!(kind, Kind::Primary) {
                     f.rect(
                         rect,
                         color(if hot { [31, 78, 105] } else { [51, 105, 132] }, 1.),
@@ -352,12 +479,12 @@ impl Ui {
         f.styled_text(
             id,
             label,
-            [x, y + 5., w, h - 10.],
+            [x, y + (h - label_height) / 2., label_width, label_height],
             16.,
             ink,
             TextStyle {
                 centered: true,
-                weight: if matches!(kind, Kind::Tab(true)) {
+                weight: if matches!(kind, Kind::Tab(true) | Kind::Read) {
                     Weight::BOLD
                 } else {
                     Weight::MEDIUM
@@ -460,7 +587,11 @@ impl Ui {
         } else {
             f.text(
                 "confirm_archive_broken",
-                "此存档无法读取，覆盖后将无法恢复。",
+                if prompt.pending.is_some() {
+                    "读取中…"
+                } else {
+                    "此存档无法读取，覆盖后将无法恢复。"
+                },
                 [403., 400., 475., 28.],
                 15.,
                 p.ink,
@@ -493,7 +624,7 @@ impl Ui {
                 id,
                 label,
                 [x, 446., w, 41.],
-                Some(Action::ArchiveDecide(yes)),
+                (!yes || !self.archive.prompt_loading()).then_some(Action::ArchiveDecide(yes)),
                 if yes == accept {
                     Kind::Primary
                 } else {
@@ -506,8 +637,9 @@ impl Ui {
 
 #[derive(Clone, Copy)]
 enum Kind {
-    Plain,
+    Text(Option<&'static str>),
     Tab(bool),
+    Read,
     Outline,
     Primary,
 }

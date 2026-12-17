@@ -131,6 +131,14 @@ pub struct ReadProgress {
 mod tests {
     use super::*;
     #[test]
+    fn spoiler_protection_defaults_on_and_respects_explicit_opt_out() {
+        assert!(Settings::default().hide_spoilers);
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().hide_spoilers);
+        let saved: Settings = serde_json::from_str(r#"{"hide_spoilers":false}"#).unwrap();
+        assert!(!saved.hide_spoilers);
+    }
+
+    #[test]
     fn legacy_instant_animation_preset_migrates_without_changing_appearance() {
         let mut settings: Settings = serde_json::from_str(r#"{"transition_speed":2}"#).unwrap();
         settings.normalize();

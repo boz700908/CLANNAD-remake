@@ -131,7 +131,7 @@ impl Ui {
             }
             View::LegacyImport if before == View::Extras => self.extras.progress = 1.,
             View::MusicRoom => self.enter_music_room(),
-            View::CgGallery => self.cg_gallery.enter(!self.settings.no_window_animation),
+            View::CgGallery => self.enter_cg_gallery(),
             View::Title if matches!(before, View::Extras | View::Timeline) => {
                 self.focus_title_view(before);
                 if self.settings.no_window_animation {
