@@ -1,14 +1,20 @@
 use super::Completion;
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Backend {
     utterance: Option<Child>,
     stopper: Option<Child>,
     pending: Option<String>,
+    stop_started: Option<Instant>,
+    stop_failed: bool,
 }
 impl Backend {
     pub fn speak(&mut self, text: &str) -> bool {
         self.reap_stopper();
+        if std::mem::take(&mut self.stop_failed) {
+            return false;
+        }
         if self.stopper.is_some() {
             self.pending = Some(text.into());
             return true;
@@ -40,10 +46,14 @@ impl Backend {
                 .stderr(Stdio::null())
                 .spawn()
                 .ok();
+            self.stop_started = self.stopper.as_ref().map(|_| Instant::now());
         }
     }
     pub fn completion(&mut self) -> Completion {
         self.reap_stopper();
+        if std::mem::take(&mut self.stop_failed) {
+            return Completion::Unavailable;
+        }
         if self.stopper.is_some() {
             return Completion::Speaking;
         }
@@ -84,7 +94,36 @@ impl Backend {
             .is_some_and(|c| c.try_wait().ok().flatten().is_some())
         {
             self.stopper = None;
+            self.stop_started = None;
+        } else if self
+            .stop_started
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(2))
+        {
+            if let Some(mut child) = self.stopper.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            self.pending = None;
+            self.stop_started = None;
+            self.stop_failed = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn accessibility_stalled_stop_fails_without_blocking_or_starting_queued_text() {
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let mut backend = Backend::default();
+        backend.stopper = Some(child);
+        backend.stop_started = Some(Instant::now() - Duration::from_secs(3));
+        backend.pending = Some("must not start after a failed stop".into());
+        let start = Instant::now();
+        assert_eq!(backend.completion(), Completion::Unavailable);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(backend.pending.is_none() && backend.stopper.is_none());
     }
 }
 impl Drop for Backend {
@@ -93,7 +132,22 @@ impl Drop for Backend {
             self.stop();
         }
         if let Some(mut child) = self.stopper.take() {
-            let _ = child.wait();
+            // A missing or stalled dispatcher must never block window teardown.
+            // Give the final stop request time to arrive, then reap it off the UI thread.
+            std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                loop {
+                    if child.try_wait().ok().flatten().is_some() {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            });
         }
     }
 }

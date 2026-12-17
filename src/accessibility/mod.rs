@@ -11,7 +11,7 @@ pub use speech::{Completion, Effect, Speech};
 /// Owns the platform channel for the lifetime of the application, including setup.
 pub struct Output {
     pub speech: Speech,
-    backend: backend::Backend,
+    backend: Option<backend::Backend>,
     failed: bool,
     failure_notice: bool,
 }
@@ -19,18 +19,30 @@ impl Default for Output {
     fn default() -> Self {
         Self {
             speech: Speech::default(),
-            backend: backend::Backend::default(),
+            backend: Some(backend::Backend::default()),
             failed: false,
             failure_notice: false,
         }
     }
 }
 impl Output {
+    /// Keep semantic tests independent of installed readers and audio services.
+    pub fn silent() -> Self {
+        Self {
+            speech: Speech::default(),
+            backend: None,
+            failed: false,
+            failure_notice: false,
+        }
+    }
     pub fn take_failure(&mut self) -> bool {
         std::mem::take(&mut self.failure_notice)
     }
     pub fn tick(&mut self, now_ms: u64) {
-        let completion = self.backend.completion();
+        let completion = self
+            .backend
+            .as_mut()
+            .map_or(Completion::Unavailable, |b| b.completion());
         if completion == Completion::Unavailable && self.speech.busy() && !self.failed {
             self.failure_notice = true;
             self.failed = true;
@@ -63,11 +75,14 @@ impl Output {
         self.apply(effects);
     }
     fn apply(&mut self, effects: Vec<Effect>) {
+        let Some(backend) = self.backend.as_mut() else {
+            return;
+        };
         for effect in effects {
             match effect {
-                Effect::Stop => self.backend.stop(),
+                Effect::Stop => backend.stop(),
                 Effect::Speak(text) => {
-                    if !self.backend.speak(&text) {
+                    if !backend.speak(&text) {
                         // An unavailable channel is not an utterance that lasts forever.
                         self.speech.output_failed();
                         if !self.failed {

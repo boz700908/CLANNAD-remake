@@ -248,7 +248,11 @@ pub(super) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            output: Output::default(),
+            output: if cfg!(test) {
+                Output::silent()
+            } else {
+                Output::default()
+            },
             origin: Instant::now(),
             scope: String::new(),
             targets: vec![],

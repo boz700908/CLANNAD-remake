@@ -109,7 +109,11 @@ impl State {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut state = Self {
-            speech: Default::default(),
+            speech: if cfg!(test) {
+                clannad_remake::accessibility::Output::silent()
+            } else {
+                Default::default()
+            },
             spoken_focus: None,
             accessible_focus: None,
             spoken_status: String::new(),
