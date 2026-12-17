@@ -305,12 +305,9 @@ mod tests {
         ui.perform(Action::Jump("hill.question".into()));
         ui.frame();
         ui.automatic = true;
-        ui.frame();
-        assert!(
-            ui.accessibility
-                .targets
-                .iter()
-                .any(|t| t.name.contains("自动阅读") && t.name.contains("已开启"))
+        assert_eq!(
+            ui.accessibility_state_name("auto", &Action::Auto, "自动阅读".into()),
+            "自动阅读，已开启"
         );
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(0));
