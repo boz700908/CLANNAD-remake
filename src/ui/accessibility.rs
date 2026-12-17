@@ -237,6 +237,8 @@ pub(super) struct State {
     vibration: Option<u32>,
     content_epoch: u64,
     content_seen: std::collections::HashSet<String>,
+    content_clock: Option<u64>,
+    refreshing: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -255,6 +257,8 @@ impl Default for State {
             clipboard: Default::default(),
             content_epoch: 0,
             content_seen: Default::default(),
+            content_clock: None,
+            refreshing: false,
             vibration: None,
         }
     }
@@ -269,7 +273,7 @@ impl State {
             .find(|t| Some(&t.id) == self.focus.as_ref())
     }
     fn answer(&mut self, text: String) {
-        if cfg!(feature = "accessibility") && !cfg!(test) && !self.suspended {
+        if cfg!(feature = "accessibility") && !cfg!(test) && !self.suspended && !self.refreshing {
             self.output.respond(text, self.now());
         }
     }
@@ -512,7 +516,10 @@ impl Ui {
         )
     }
     pub(super) fn accessibility_tick(&mut self) {
-        if !cfg!(feature = "accessibility") || self.accessibility.suspended {
+        if !cfg!(feature = "accessibility")
+            || self.accessibility.suspended
+            || self.accessibility.refreshing
+        {
             return;
         }
         let now = self.accessibility.now();
@@ -534,6 +541,7 @@ impl Ui {
                     self.accessibility.output.subtitle(epoch, key, text, now);
                 }
             }
+            self.accessibility.content_clock = Some(self.director.now_ms);
         }
         if self.accessibility.focus.as_deref() == Some("play/body")
             && !self.accessibility.body_read
@@ -581,8 +589,14 @@ impl Ui {
         ) {
             let a = &mut self.accessibility;
             a.output.clear();
-            a.content_seen.clear();
-            a.content_epoch = a.content_epoch.wrapping_add(1);
+            if !matches!(
+                action,
+                Action::Open(_) | Action::Back | Action::CloseHistory
+            ) {
+                a.content_seen.clear();
+                a.content_clock = None;
+                a.content_epoch = a.content_epoch.wrapping_add(1);
+            }
         }
     }
     pub fn accessibility_suspend(&mut self, suspended: bool) {
@@ -595,6 +609,7 @@ impl Ui {
         let a = &mut self.accessibility;
         a.suspended = suspended;
         a.output.clear();
+        a.content_clock = None;
         a.body_read = false;
         let releases = a.gestures.cancel();
         for action in releases {
@@ -902,7 +917,9 @@ impl Ui {
         {
             return None;
         }
+        self.accessibility.refreshing = true;
         self.frame();
+        self.accessibility.refreshing = false;
         let now = self.accessibility.now();
         self.accessibility.output.speech.note_input(now);
         if self.view == View::Timeline

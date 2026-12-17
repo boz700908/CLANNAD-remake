@@ -19,7 +19,8 @@ pub(super) fn events(ui: &Ui) -> Vec<(String, String)> {
             .collect::<Vec<_>>()
             .join("，")
     };
-    let mut result = true_credits::accessible_captions(fx, now, mode);
+    let mut result =
+        true_credits::accessible_captions(fx, now, mode, ui.accessibility.content_clock);
     if let Some(calendar) = &state.calendar
         && calendar.parts_started_ms.is_some()
     {

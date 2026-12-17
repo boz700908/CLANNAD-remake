@@ -1,6 +1,6 @@
-# 无障碍实施方案（完整待审版）
+# 无障碍实施方案（已批准）
 
-状态：已合并代码审查及全部问题答复，待完整方案最终批准，尚未批准实施。时间线统一树见 `timeline-accessibility-plan.md`，三种输入的完整映射见 `accessibility-input-plan.md`，代码证据和平台例外见 `accessibility-code-review.md`。触屏通过探索屏幕入口切换区域，不新增手势。完整方案经用户确认前，不修改功能代码。提问全部使用提问工具，并保持对话运行等待回答。
+状态：用户已批准完整修订方案，当前处于实现、自测和平台适配阶段；用户实际验收通过后才完成。时间线统一树见 `timeline-accessibility-plan.md`，三种输入的完整映射见 `accessibility-input-plan.md`，代码证据和平台例外见 `accessibility-code-review.md`。触屏通过探索屏幕入口切换区域，不新增手势。
 
 本轮逐页及跨平台代码核对的发现、证据和修订见 `accessibility-code-review.md`，作为本方案组成部分。包含独立首次引导、旧存档导入、确认框、音乐鉴赏、日期/图文字幕、上下屏、原生窗口、Switch 单 Joy-Con、朗读完成状态，以及用户提供的 Android 读屏触摸浏览接口。
 

@@ -44,6 +44,9 @@ impl Speech {
         self.input_pending = true;
     }
     pub fn respond(&mut self, text: String, now: u64) -> Vec<Effect> {
+        if clean(&text).is_empty() {
+            return vec![];
+        }
         if std::mem::take(&mut self.input_pending) {
             self.answer(text, now)
         } else {
