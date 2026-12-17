@@ -25,8 +25,10 @@ pub const TITLE_RUBY_TEXTURE: usize = 13;
 pub const TITLE_COPYRIGHT_TEXTURE: usize = 14;
 pub const TITLE_BACKGROUND_ASSET: &str = "assets/art/title-v1/grove.png";
 // Keep UI art after the generated chapter and opening sequence indices.
-pub const STAFF_ALBUM_TEXTURE: usize =
-    17 + clannad_remake::assets::CHAPTER_ART.len() + clannad_remake::movies::SLOTS + clannad_remake::credits::PHOTO_COUNT;
+pub const STAFF_ALBUM_TEXTURE: usize = 17
+    + clannad_remake::assets::CHAPTER_ART.len()
+    + clannad_remake::movies::SLOTS
+    + clannad_remake::credits::PHOTO_COUNT;
 pub const STAFF_ORNAMENTS_TEXTURE: usize = STAFF_ALBUM_TEXTURE + 1;
 pub const STAFF_DEDICATION_TEXTURE: usize = STAFF_ALBUM_TEXTURE + 2;
 pub const TITLE_LETTERS_TEXTURE: usize = STAFF_DEDICATION_TEXTURE + 1;
@@ -44,8 +46,17 @@ pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
 pub enum UiIcon {
     ChevronDown = 2,
     ImportSaves = 5,
+    Search,
+    Fork,
+    Star,
+    StarFill,
+    Book,
+    Ribbon,
+    Forward,
+    Close,
+    Listen,
+    Stop,
 }
-const UI_ICON_COUNT: usize = 6;
 pub type Rect = [f32; 4];
 
 pub fn scene_texture(scene: Scene) -> usize {
@@ -124,10 +135,17 @@ impl Text {
         // Keep menu labels inside their authored cells. The window transform still
         // applies afterwards, so resizing and pointer coordinates share one scale.
         let width = self.rect[2].max(1.);
-        let lines: f32 = self.value.split('\n').map(|line| {
-            let units: f32 = line.chars().map(|c| if c.is_ascii() { 0.6 } else { 1. }).sum();
-            (units * preferred / width).ceil().max(1.)
-        }).sum();
+        let lines: f32 = self
+            .value
+            .split('\n')
+            .map(|line| {
+                let units: f32 = line
+                    .chars()
+                    .map(|c| if c.is_ascii() { 0.6 } else { 1. })
+                    .sum();
+                (units * preferred / width).ceil().max(1.)
+            })
+            .sum();
         preferred.min((self.rect[3] / (lines * 1.5)).max(self.size))
     }
     fn effective_color(&self, fonts: &FontPreferences) -> [u8; 4] {
@@ -288,8 +306,13 @@ impl Frame {
     pub fn icon(&mut self, rect: Rect, icon: UiIcon, tint: [f32; 4]) {
         self.image(rect, UI_ICONS_TEXTURE, tint[3]);
         let quad = self.quads.last_mut().unwrap();
-        let cell = 1. / UI_ICON_COUNT as f32;
-        quad.uv = [icon as u8 as f32 * cell, 0., cell, 1.];
+        let index = icon as u8;
+        quad.uv = [
+            (index % 8) as f32 / 8.,
+            (index / 8) as f32 / 2.,
+            1. / 8.,
+            0.5,
+        ];
         quad.tint = tint;
         quad.bottom_tint = tint;
     }
@@ -569,37 +592,70 @@ impl Renderer {
             ..Default::default()
         });
         let (mut texture_bytes, hd_sources): (Vec<_>, Vec<_>) = base_textures()
-        .into_iter()
-        .chain(
-            clannad_remake::assets::CHAPTER_ART
-                .iter()
-                .map(|art| (art.bytes, Some(art.path))),
-        )
-        .unzip();
+            .into_iter()
+            .chain(
+                clannad_remake::assets::CHAPTER_ART
+                    .iter()
+                    .map(|art| (art.bytes, Some(art.path))),
+            )
+            .unzip();
         texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::movies::SLOTS));
-        texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::credits::PHOTO_COUNT));
+        texture_bytes.extend(std::iter::repeat_n(
+            None,
+            clannad_remake::credits::PHOTO_COUNT,
+        ));
         texture_bytes.extend([
-            Some(AssetData::Embedded(include_bytes!("../assets/branding/staff/album.png").as_slice())),
-            Some(AssetData::Embedded(include_bytes!("../assets/branding/staff/ornaments.png").as_slice())),
-            Some(AssetData::Embedded(include_bytes!("../assets/branding/staff/dedication.png").as_slice())),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/branding/staff/album.png").as_slice(),
+            )),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/branding/staff/ornaments.png").as_slice(),
+            )),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/branding/staff/dedication.png").as_slice(),
+            )),
             None, // Title letter masks are generated from the bundled font.
-            Some(AssetData::Embedded(include_bytes!("../assets/art/title-v1/lights.png").as_slice())),
-            Some(AssetData::Embedded(include_bytes!("../assets/cg-gallery/thumbnails.jpg").as_slice())),
-            Some(AssetData::Embedded(include_bytes!("../assets/ui/achievements/icons.png").as_slice())),
-            None, None, None, // Three navigation maps, rasterized from the story layout on demand.
-            Some(AssetData::Embedded(include_bytes!("../assets/ui/icons/controls.png").as_slice())),
-            Some(AssetData::Embedded(include_bytes!("../assets/ui/gamepad/controllers.png").as_slice())),
-            Some(AssetData::Embedded(include_bytes!("../assets/ui/confirm/blossom.png").as_slice())),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/art/title-v1/lights.png").as_slice(),
+            )),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/cg-gallery/thumbnails.jpg").as_slice(),
+            )),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/ui/achievements/icons.png").as_slice(),
+            )),
+            None,
+            None,
+            None, // Three navigation maps, rasterized from the story layout on demand.
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/ui/icons/controls.png").as_slice(),
+            )),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/ui/gamepad/controllers.png").as_slice(),
+            )),
+            Some(AssetData::Embedded(
+                include_bytes!("../assets/ui/confirm/blossom.png").as_slice(),
+            )),
         ]);
         debug_assert_eq!(texture_bytes.len(), HD_HELP_TEXTURE);
         #[cfg(any(target_os = "macos", test))]
-        texture_bytes.push(Some(AssetData::Embedded(include_bytes!("../assets/ui/help/hd-zip-install-guide.png"))));
+        texture_bytes.push(Some(AssetData::Embedded(include_bytes!(
+            "../assets/ui/help/hd-zip-install-guide.png"
+        ))));
         #[cfg(not(any(target_os = "macos", test)))]
         texture_bytes.push(None);
         debug_assert_eq!(texture_bytes.len(), HILL_ENVIRONMENT_TEXTURE);
-        texture_bytes.push(Some(AssetData::Embedded(include_bytes!("../assets/cinematics/hill/environment.png"))));
+        texture_bytes.push(Some(AssetData::Embedded(include_bytes!(
+            "../assets/cinematics/hill/environment.png"
+        ))));
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
-        texture_bytes.extend(clannad_remake::movies::TV_FILM.pictures.iter().copied().map(|bytes| Some(AssetData::Embedded(bytes))));
+        texture_bytes.extend(
+            clannad_remake::movies::TV_FILM
+                .pictures
+                .iter()
+                .copied()
+                .map(|bytes| Some(AssetData::Embedded(bytes))),
+        );
         let textures = textures::TextureCache::new(layout, sampler, texture_bytes, hd_sources)?;
         let fonts = fonts::font_system();
         let cache = Cache::new(&device);
@@ -1098,7 +1154,12 @@ impl Renderer {
                     let top = (oy + y * scale).ceil() as u32;
                     let right = ((ox + (x + w) * scale).floor() as u32).min(self.config.width);
                     let bottom = ((oy + (y + h) * scale).floor() as u32).min(self.config.height);
-                    pass.set_scissor_rect(left, top, right.saturating_sub(left), bottom.saturating_sub(top));
+                    pass.set_scissor_rect(
+                        left,
+                        top,
+                        right.saturating_sub(left),
+                        bottom.saturating_sub(top),
+                    );
                 }
                 // Glyphon also binds vertex slot 0. Restore our compositor
                 // vertices before drawing the quads of the next layer.

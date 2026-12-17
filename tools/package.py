@@ -13,6 +13,7 @@ FONT_NOTICES = [
 ]
 parser=argparse.ArgumentParser()
 parser.add_argument('--profile',choices=['release','debug'],default='release')
+parser.add_argument('--accessibility',action='store_true',help='package the accessibility feature build')
 parser.add_argument('--signing-config', type=Path, help='local publisher signing.json (never packaged)')
 parser.add_argument('--bundle-resource-root', type=Path,
                     help='macOS only: explicitly authorized local resources, for personal testing (no publisher signing)')
@@ -33,6 +34,13 @@ release=metadata()
 identity=signing_identity(args.signing_config) if args.profile=='release' and not local_bundle else None
 arch=native_macos_arch() if system=='darwin' else platform.machine().lower()
 name=f'clannad-remake-v{release.version}-{system}-{arch}'
+if args.accessibility:
+    name+='-accessibility'
+    FONT_NOTICES.extend([
+        ('packaging/accessibility/README.zh-CN.txt','README-Accessibility.txt'),
+        ('assets/accessibility/NOTICE.txt','licenses/CPyMO-FEEDBACK-NOTICE.txt'),
+        ('assets/accessibility/LICENSE.txt','licenses/CPyMO-LICENSE.txt'),
+    ])
 if local_bundle:
     name += '-local'
     if args.bundle_resource_root is not None:

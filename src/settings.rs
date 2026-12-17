@@ -19,6 +19,8 @@ pub struct Settings {
     pub window_opacity: f32,
     pub show_date: bool,
     pub skip_unread: bool,
+    pub mark_choices: bool,
+    pub hide_spoilers: bool,
     pub wheel_advance: bool,
     pub bindings: crate::bindings::Bindings,
     pub gamepad: clannad_remake::gamepad::Config,
@@ -44,6 +46,8 @@ impl Default for Settings {
             window_opacity: 0.86,
             show_date: true,
             skip_unread: false,
+            mark_choices: false,
+            hide_spoilers: false,
             wheel_advance: true,
             bindings: Default::default(),
             gamepad: Default::default(),
@@ -149,7 +153,10 @@ mod tests {
     fn generic_settings_json_keeps_previous_value_on_serialization_failure() {
         struct FailingValue;
         impl Serialize for FailingValue {
-            fn serialize<S: serde::Serializer>(&self, _: S) -> std::result::Result<S::Ok, S::Error> {
+            fn serialize<S: serde::Serializer>(
+                &self,
+                _: S,
+            ) -> std::result::Result<S::Ok, S::Error> {
                 Err(serde::ser::Error::custom("synthetic serialization failure"))
             }
         }
@@ -170,8 +177,14 @@ mod tests {
         let expected = serde_json::json!({"fixture": [1, 2, 3]});
         write_json(&path, &expected).unwrap();
         assert!(write_json(&path, &FailingValue).is_err());
-        assert_eq!(read_json::<serde_json::Value>(&path).unwrap(), Some(expected.clone()));
-        assert_eq!(fs::read(&path).unwrap(), serde_json::to_vec_pretty(&expected).unwrap());
+        assert_eq!(
+            read_json::<serde_json::Value>(&path).unwrap(),
+            Some(expected.clone())
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            serde_json::to_vec_pretty(&expected).unwrap()
+        );
         assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
     }
 

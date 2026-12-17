@@ -7,7 +7,17 @@ use std::collections::HashMap;
 use winit::keyboard::{Key, NamedKey};
 
 pub(super) fn is_menu(view: View) -> bool {
-    !matches!(view, View::Play | View::Title | View::Extras | View::LegacyImport | View::MusicRoom | View::CgGallery | View::Achievements | View::Timeline)
+    !matches!(
+        view,
+        View::Play
+            | View::Title
+            | View::Extras
+            | View::LegacyImport
+            | View::MusicRoom
+            | View::CgGallery
+            | View::Achievements
+            | View::Timeline
+    )
 }
 const PANEL: Rect = [26., 30., 330., 660.];
 const SHEET: Rect = [70., 55., 1140., 610.];
@@ -258,7 +268,15 @@ impl MenuState {
         self.drawer.change(view == View::Pause, animate, true);
         self.sheet
             .change(is_menu(view) && view != View::Pause, animate, false);
-        if matches!(view, View::Title | View::Extras | View::MusicRoom | View::CgGallery | View::Achievements | View::Timeline) {
+        if matches!(
+            view,
+            View::Title
+                | View::Extras
+                | View::MusicRoom
+                | View::CgGallery
+                | View::Achievements
+                | View::Timeline
+        ) {
             self.amount = 0.;
             self.target = 0.;
             self.drawer = SurfaceMotion::default();
@@ -422,17 +440,39 @@ fn source(ui: &Ui) -> (usize, Option<AssetData>, [f32; 2], [u8; 3]) {
     }
     let scene = resource_scene(resource);
     let bytes: Option<AssetData> = match scene {
-        Scene::Hill => Some(AssetData::Embedded(include_bytes!("../../assets/art/hill.png"))),
-        Scene::Snow => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/snow.png"))),
-        Scene::Road => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/road.png"))),
-        Scene::Gate => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/gate.png"))),
-        Scene::Sky => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/sky.png"))),
-        Scene::NagisaA => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/nagisa-a.png"))),
-        Scene::NagisaB => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/nagisa-b.png"))),
-        Scene::NagisaC => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/nagisa-c.png"))),
-        Scene::NagisaD => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v3/nagisa-d.png"))),
-        Scene::NagisaE => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v4/nagisa-e.png"))),
-        Scene::Uphill => Some(AssetData::Embedded(include_bytes!("../../assets/art/opening-v4/uphill.png"))),
+        Scene::Hill => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/hill.png"
+        ))),
+        Scene::Snow => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/snow.png"
+        ))),
+        Scene::Road => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/road.png"
+        ))),
+        Scene::Gate => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/gate.png"
+        ))),
+        Scene::Sky => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/sky.png"
+        ))),
+        Scene::NagisaA => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/nagisa-a.png"
+        ))),
+        Scene::NagisaB => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/nagisa-b.png"
+        ))),
+        Scene::NagisaC => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/nagisa-c.png"
+        ))),
+        Scene::NagisaD => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v3/nagisa-d.png"
+        ))),
+        Scene::NagisaE => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v4/nagisa-e.png"
+        ))),
+        Scene::Uphill => Some(AssetData::Embedded(include_bytes!(
+            "../../assets/art/opening-v4/uphill.png"
+        ))),
         _ => None,
     };
     (
@@ -629,12 +669,11 @@ impl Ui {
     }
     pub(super) fn pause_menu(&mut self, f: &mut Frame) {
         // The backdrop stays fixed while the drawer moves. Its controls take hit priority.
-        self.buttons.push(Button {
-            rect: self
-                .menu
+        self.buttons.push(Button::new(
+            self.menu
                 .local_rect(true, [0., 0., crate::render::W, crate::render::H]),
-            action: Action::Back,
-        });
+            Action::Back,
+        ));
         self.menu_surface(f, PANEL);
         let p = self.menu.palette;
         f.image(
@@ -647,10 +686,8 @@ impl Ui {
         }
         line(f, [310., 65.], [320., 75.], p.foreground(0.85));
         line(f, [320., 65.], [310., 75.], p.foreground(0.85));
-        self.buttons.push(Button {
-            rect: [298., 54., 34., 34.],
-            action: Action::Back,
-        });
+        self.buttons
+            .push(Button::new([298., 54., 34., 34.], Action::Back));
         f.text(
             "panel_heading",
             "暂停片刻",
@@ -702,10 +739,12 @@ impl Ui {
                 if i < 4 { 24. } else { 23. },
                 p.ink,
             );
-            self.buttons.push(Button {
+            self.buttons.push(Button::named(
+                format!("pause/{i}"),
+                label,
                 rect,
-                action: pause_action(i),
-            });
+                pause_action(i),
+            ));
         }
         f.rect([48., 455., 286., 1.], p.line(0.22));
         self.menu.stationary_start = Some((f.quads.len(), f.text.len()));
@@ -1174,7 +1213,12 @@ mod tests {
             let back = ui
                 .buttons
                 .iter()
-                .find(|b| matches!(b.action, Action::Back | Action::ReturnFromSettings | Action::CloseHistory))
+                .find(|b| {
+                    matches!(
+                        b.action,
+                        Action::Back | Action::ReturnFromSettings | Action::CloseHistory
+                    )
+                })
                 .unwrap();
             let local = ui.menu.local_rect(false, back.rect);
             let screen = ui.menu.transform(false).rect(local);

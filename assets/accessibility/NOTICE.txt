@@ -1,0 +1,6 @@
+Accessibility feedback sounds: enter.wav, menu.wav, select.wav.
+Copied without modification from cpymo-backends/sdl2 in the user's reference:
+https://github.com/boz700908/CPyMO/tree/ee5b466cd8a831300035b44235843a3e580b236a
+The CPyMO repository supplies GNU AGPL version 3; a copy is in LICENSE.txt.
+These are navigation feedback sounds, not CLANNAD original-game audio.
+The exact SHA-256 values are checked by tools/verify_audio_policy.py.

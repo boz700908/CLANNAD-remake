@@ -1,0 +1,13 @@
+# macOS 无障碍验证记录
+
+当前为实现和自测阶段，尚未完成用户验收。
+
+- 在原 `macos_platform` 分支接入共享朗读调度、语义焦点、剧情与历史、统一时间线树、键盘和手柄导航。
+- 保留 macOS 原有外部资源描述符、启动资源目录原生选择、ZIP 素材直读及音频加载流程。原生窗口使用系统辅助技术。
+- macOS 朗读使用主线程上的 `NSSpeechSynthesizer`，共享层负责排队、原配音等待和取消。
+- Linux 容器的 `cargo check --offline --features accessibility` 已通过，日志为 `target/macos-original-branch-check-2.log`。这验证共享代码类型，不代表 macOS 原生运行通过。
+- 时间线导出一致性检查通过：6700 场景点、310 选项、7993 连接。影片暂存打包的两项 Python 测试通过。
+- 共享状态机、UI、候选目录和三种输入联动测试正在构建，结果待补充。
+- `.github/workflows/accessibility-native.yml` 在 macOS runner 上测试、构建、检查 Mach-O 并打包无障碍应用；原生结果待补充。
+
+待实际设备验证：中文和日文听感、原配音与 TTS 完成顺序、自动阅读、VoiceOver 下原生资源选择器、焦点返回和手柄震动。当前 Windows 主机不能代替这些验收。

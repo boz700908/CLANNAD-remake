@@ -37,10 +37,7 @@ fn word(f: &mut Frame, id: &str, value: &str, r: Rect, size: f32, ink: [u8; 3]) 
     f.text(id, value, r, size, [ink[0], ink[1], ink[2], 255]);
 }
 fn hot(buttons: &mut Vec<Button>, rect: Rect, c: Control) {
-    buttons.push(Button {
-        rect,
-        action: Action::Gallery(c),
-    });
+    buttons.push(Button::new(rect, Action::Gallery(c)));
 }
 fn fit(r: Rect, size: [f32; 2]) -> Rect {
     let scale = (r[2] / size[0]).min(r[3] / size[1]);
@@ -88,10 +85,7 @@ fn back_button(f: &mut Frame, buttons: &mut Vec<Button>, p: &Palette, full: bool
         17.,
         p.ink,
     );
-    buttons.push(Button {
-        rect: [1100., 3., 175., 50.],
-        action: Action::Back,
-    });
+    buttons.push(Button::new([1100., 3., 175., 50.], Action::Back));
 }
 
 impl State {
@@ -438,8 +432,11 @@ mod tests {
             assert!(!frame.text.is_empty());
             for text in &frame.text {
                 assert_eq!(text.font, crate::fonts::FontTarget::Ui);
-                assert!((text.effective_size(&frame.fonts) - text.size * 0.9).abs() < 0.001,
-                    "{} must follow the UI font preferences", text.id);
+                assert!(
+                    (text.effective_size(&frame.fonts) - text.size * 0.9).abs() < 0.001,
+                    "{} must follow the UI font preferences",
+                    text.id
+                );
             }
         }
     }

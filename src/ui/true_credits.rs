@@ -9,9 +9,20 @@ pub(super) fn draw(f: &mut Frame, effects: &StageEffects, now: u64) {
     let Some(start) = effects.true_credits else {
         return;
     };
-    let picture = TV_FILM.picture_at(now.saturating_sub(start));
     let screen = [0., 0., 1280., 720.];
-    f.image(screen, TV_ENDING_TEXTURE + picture, 1.);
+    if TV_FILM.pictures.is_empty() {
+        f.rect(screen, [0.04, 0.06, 0.10, 1.]);
+        f.text(
+            "ending.index_error",
+            "片尾画面损坏，将继续播放声音与字幕。请重新安装完整游戏包。",
+            [64., 330., 1152., 52.],
+            22.,
+            [211, 221, 236, 255],
+        );
+    } else {
+        let picture = TV_FILM.picture_at(now.saturating_sub(start));
+        f.image(screen, TV_ENDING_TEXTURE + picture, 1.);
+    }
     let alpha = skip_fade(effects, now);
     if alpha > 0. {
         f.rect(screen, [1., 1., 1., alpha]);
@@ -131,6 +142,51 @@ const CAPTIONS: &[(u64, u64, CaptionStyle, &str)] = {
         ),
     ]
 };
+
+/// Emit starts crossed by a frame. A seek/resume without a previous clock only
+/// emits captions still visible, never the whole elapsed movie transcript.
+pub(super) fn accessible_captions(
+    effects: &StageEffects,
+    now: u64,
+    mode: crate::fonts::TextMode,
+    previous: Option<u64>,
+) -> Vec<(String, String)> {
+    let Some(start) = effects.true_credits else {
+        return vec![];
+    };
+    if !mode.languages().contains(&FontTarget::Game) {
+        return vec![];
+    }
+    let elapsed = now.saturating_sub(start);
+    CAPTIONS
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.0 <= elapsed
+                && previous
+                    .filter(|&time| time <= now)
+                    .map_or(elapsed < c.1, |time| start.saturating_add(c.0) > time)
+        })
+        .map(|(i, c)| (format!("tv/{start}/{i}"), c.3.to_owned()))
+        .collect()
+}
+
+#[cfg(test)]
+mod accessible_tests {
+    use super::*;
+    #[test]
+    fn accessibility_movie_catches_crossed_starts_without_replaying_before_a_seek() {
+        let mut effects = StageEffects::default();
+        effects.true_credits = Some(1000);
+        let mode = crate::fonts::TextMode::Chinese;
+        let crossed = accessible_captions(&effects, 19000, mode, Some(1000));
+        assert_eq!(crossed.len(), 4);
+        let restored = accessible_captions(&effects, 19000, mode, None);
+        assert_eq!(restored.len(), 1);
+        assert!(restored[0].0.ends_with("/3"));
+        assert!(accessible_captions(&effects, 19000, mode, Some(19000)).is_empty());
+    }
+}
 
 pub(super) fn draw_subtitles(f: &mut Frame, effects: &StageEffects, now: u64) {
     let Some(start) = effects.true_credits else {

@@ -9,6 +9,22 @@ use std::{
     process::Command,
 };
 
+// Git for Windows may check a media symlink out as its short target name.
+fn media_path(path: &Path) -> PathBuf {
+    if fs::metadata(path).is_ok_and(|m| m.len() < 260)
+        && let Ok(name) = fs::read_to_string(path)
+        && !name.is_empty()
+        && !name.contains(['\0', '\n', '\r'])
+        && Path::new(&name).is_relative()
+        && Path::new(&name).extension() == path.extension()
+    {
+        let resolved = path.with_file_name(name);
+        println!("cargo:rerun-if-changed={}", resolved.display());
+        return resolved;
+    }
+    path.to_owned()
+}
+
 #[path = "build_support/resource_descriptor.rs"]
 mod resource_descriptor;
 
@@ -115,13 +131,22 @@ mod q98;
 
 fn main() {
     let base = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    for input in ["assets/ui/timeline", "assets/story/timeline.json", "assets/story/opening.json",
-                  "assets/direction/opening.json", "tools/build_timeline_layout.mjs"] {
+    for input in [
+        "assets/ui/timeline",
+        "assets/story/timeline.json",
+        "assets/story/opening.json",
+        "assets/direction/opening.json",
+        "tools/build_timeline_layout.mjs",
+    ] {
         println!("cargo:rerun-if-changed={input}");
     }
     let layout = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("timeline-layout.json");
-    let status = Command::new("node").arg("tools/build_timeline_layout.mjs").arg(layout)
-        .current_dir(&base).status().expect("Node.js 18+ is required to build the timeline layout");
+    let status = Command::new("node")
+        .arg("tools/build_timeline_layout.mjs")
+        .arg(layout)
+        .current_dir(&base)
+        .status()
+        .expect("Node.js 18+ is required to build the timeline layout");
     assert!(status.success(), "timeline layout generation failed");
     let mut embedded = EmbeddedBytes::new();
     // Public builds embed resource identifiers only, never original-game audio bytes.
@@ -300,15 +325,23 @@ fn main() {
         // canonical regular target, not the alias, to match the strict runtime
         // resource store; never resolve a target outside the source root.
         let external = canonical_base.as_ref().map(|root| {
-            let descriptor = resource_descriptor::external_descriptor(root, file)
-                .unwrap_or_else(|error| panic!("external resource descriptor {}: {error}", file.display()));
+            let descriptor =
+                resource_descriptor::external_descriptor(root, file).unwrap_or_else(|error| {
+                    panic!("external resource descriptor {}: {error}", file.display())
+                });
             println!("cargo:rerun-if-changed={}", descriptor.canonical.display());
             descriptor
         });
-        let read_path = external.as_ref().map_or(file.as_path(), |d| d.canonical.as_path());
+        let local_path = media_path(file);
+        let read_path = external
+            .as_ref()
+            .map_or(local_path.as_path(), |d| d.canonical.as_path());
         let mut bytes = [0u8; 24];
         use std::io::Read;
-        fs::File::open(read_path).unwrap().read_exact(&mut bytes).unwrap();
+        fs::File::open(read_path)
+            .unwrap()
+            .read_exact(&mut bytes)
+            .unwrap();
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
         let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
@@ -347,22 +380,34 @@ fn main() {
         };
         let payload = q98_file.as_deref().unwrap_or(file);
         let external = match (&canonical_base, &q98_file) {
-            (Some(root), Some(webp)) => Some(resource_descriptor::external_descriptor(root, webp)
-                .unwrap_or_else(|e| panic!("external Q98 descriptor {}: {e}", webp.display()))),
+            (Some(root), Some(webp)) => Some(
+                resource_descriptor::external_descriptor(root, webp)
+                    .unwrap_or_else(|e| panic!("external Q98 descriptor {}: {e}", webp.display())),
+            ),
             _ => external,
         };
         let data = if let Some(descriptor) = &external {
             let relative = &descriptor.relative;
             let length = descriptor.length;
-            format!("crate::asset_data::AssetData::External {{ relative: {relative:?}, length: {length} }}")
+            format!(
+                "crate::asset_data::AssetData::External {{ relative: {relative:?}, length: {length} }}"
+            )
         } else {
-            format!("crate::asset_data::AssetData::Embedded({})", embedded.slice(payload))
+            format!(
+                "crate::asset_data::AssetData::Embedded({})",
+                embedded.slice(payload)
+            )
         };
         source.push_str(&format!("Art {{resource:{resource:?},texture:{},path:{path:?},bytes:Some({data}),size:[{width}.,{height}.],sprite_rect:{rect:?}}},\n", i+17));
     }
     println!("cargo:rerun-if-changed=src/render/original_art/picture_list.rs");
     for (i, picture) in picture_list::OVERLAYS.iter().enumerate() {
-        let picture_list::Picture { id, path, size: [width, height], layer } = *picture;
+        let picture_list::Picture {
+            id,
+            path,
+            size: [width, height],
+            layer,
+        } = *picture;
         assert!(layer < 3, "unexpected credit layer for {id}");
         source.push_str(&format!(
             "Art {{resource:{id:?},texture:{},path:{path:?},bytes:None,size:[{width}.,{height}.],sprite_rect:[0.,0.,1280.,720.]}},\n",
@@ -370,7 +415,11 @@ fn main() {
         ));
     }
     hd.push_str("];\n");
-    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hd_sources.rs"), hd).unwrap();
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hd_sources.rs"),
+        hd,
+    )
+    .unwrap();
     source.push_str(
         r#"];
 pub fn art(resource:&str)->Option<&'static Art>{
@@ -383,13 +432,23 @@ pub fn art(resource:&str)->Option<&'static Art>{
     );
     println!("cargo:rerun-if-changed=assets/cinematics/tv-ending");
     println!("cargo:rerun-if-changed=tools/import_tv_ending.py");
-    let tv_folder = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("tv-ending");
+    let tv_folder = base.join(".build-deps").join("tv-ending");
     let python = if cfg!(windows) { "python" } else { "python3" };
-    let status = Command::new(python).arg("tools/import_tv_ending.py").arg(&tv_folder)
-        .current_dir(&base).status().expect("Python is required to prepare the ending movie");
-    assert!(status.success(), "could not prepare the two ending clips with FFmpeg");
-    let mut banks: Vec<_> = fs::read_dir(&tv_folder).unwrap().map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "mjpg")).collect();
+    let status = Command::new(python)
+        .arg("tools/import_tv_ending.py")
+        .arg(&tv_folder)
+        .current_dir(&base)
+        .status()
+        .expect("Python is required to prepare the ending movie");
+    assert!(
+        status.success(),
+        "could not prepare the two ending clips with FFmpeg"
+    );
+    let mut banks: Vec<_> = fs::read_dir(&tv_folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "mjpg"))
+        .collect();
     banks.sort();
     assert!(!banks.is_empty(), "missing TV ending frames");
     source.push_str("pub static TV_ENDING_BANKS: &[&[u8]] = &[\n");

@@ -366,7 +366,7 @@ impl Ui {
             },
         );
         if let Some(action) = action {
-            self.buttons.push(Button { rect, action });
+            self.buttons.push(Button::named(id, label, rect, action));
         }
     }
 

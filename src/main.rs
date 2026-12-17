@@ -3,19 +3,19 @@
     windows_subsystem = "windows"
 )]
 mod audio;
-mod movie_stream;
 mod bindings;
 mod fonts;
 #[cfg(target_os = "macos")]
 mod macos_resources;
+mod movie_stream;
 mod render;
 mod settings;
-mod ui;
 mod title_lettering;
+mod ui;
 mod window_size;
 use anyhow::{Context, Result};
-use clannad_remake::story::{OPENING_SHOTS, Scene};
 use clannad_remake::gamepad;
+use clannad_remake::story::{OPENING_SHOTS, Scene};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -133,19 +133,42 @@ impl App {
                 if let Some(setup) = &mut self.audio_setup {
                     let key = match event {
                         gamepad::Event::Navigate(direction) => Some(match direction {
-                            gamepad::Direction::Up => NamedKey::ArrowUp, gamepad::Direction::Down => NamedKey::ArrowDown,
-                            gamepad::Direction::Left => NamedKey::ArrowLeft, gamepad::Direction::Right => NamedKey::ArrowRight }),
-                        gamepad::Event::Button { button, pressed: true, .. } => match self.ui.settings.gamepad.owner(button) {
+                            gamepad::Direction::Up => NamedKey::ArrowUp,
+                            gamepad::Direction::Down => NamedKey::ArrowDown,
+                            gamepad::Direction::Left => NamedKey::ArrowLeft,
+                            gamepad::Direction::Right => NamedKey::ArrowRight,
+                        }),
+                        gamepad::Event::Button {
+                            button,
+                            pressed: true,
+                            ..
+                        } => match self.ui.settings.gamepad.owner(button) {
                             Some(gamepad::Action::Confirm) => Some(NamedKey::Enter),
-                            Some(gamepad::Action::Cancel | gamepad::Action::Pause) => Some(NamedKey::Escape), _ => None },
+                            Some(gamepad::Action::Cancel | gamepad::Action::Pause) => {
+                                Some(NamedKey::Escape)
+                            }
+                            _ => None,
+                        },
                         _ => None,
                     };
-                    if !self.awaiting_startup_title && let Some(key) = key && setup.key(&Key::Named(key)) { events.exit(); }
+                    if !self.awaiting_startup_title
+                        && let Some(key) = key
+                        && setup.key(&Key::Named(key))
+                    {
+                        events.exit();
+                    }
                 } else {
                     let signal = self.ui.gamepad(event);
                     self.signal(signal, events);
                 }
             }
+        }
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        if let (Some(duration), Some(gamepads)) = (
+            self.ui.take_accessibility_vibration(),
+            self.gamepads.as_mut(),
+        ) {
+            gamepads.vibrate(duration);
         }
     }
     fn setup_event(&mut self, event: &WindowEvent, events: &ActiveEventLoop) -> bool {
@@ -153,7 +176,9 @@ impl App {
             return false;
         };
         match event {
-            WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) | WindowEvent::MouseWheel { .. }
+            WindowEvent::KeyboardInput { .. }
+            | WindowEvent::Ime(_)
+            | WindowEvent::MouseWheel { .. }
                 if self.awaiting_startup_title => {}
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(renderer) = &self.renderer {
@@ -364,20 +389,25 @@ impl ApplicationHandler for App {
                 // X11 reads the window icon; Wayland shells resolve the matching
                 // desktop entry by app ID instead.
                 const APP_ID: &str = "org.springhill.clannad-remake";
-                let image = image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
-                    .context("decode Linux application icon")?
-                    .thumbnail(256, 256)
-                    .into_rgba8();
+                let image =
+                    image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
+                        .context("decode Linux application icon")?
+                        .thumbnail(256, 256)
+                        .into_rgba8();
                 let (width, height) = image.dimensions();
                 let icon = winit::window::Icon::from_rgba(image.into_raw(), width, height)?;
                 let attributes = attributes.with_window_icon(Some(icon));
                 if winit::platform::x11::ActiveEventLoopExtX11::is_x11(events) {
                     winit::platform::x11::WindowAttributesExtX11::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 } else {
                     winit::platform::wayland::WindowAttributesExtWayland::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 }
             };
@@ -415,9 +445,9 @@ impl ApplicationHandler for App {
             Err(error) => {
                 #[cfg(target_os = "macos")]
                 {
-                    self.external_resource_error = error.downcast_ref::<
-                        clannad_remake::resource_image::ExternalImageFailure
-                    >().is_some();
+                    self.external_resource_error = error
+                        .downcast_ref::<clannad_remake::resource_image::ExternalImageFailure>()
+                        .is_some();
                 }
                 self.error = Some(format!("{error:#}"));
                 events.exit();
@@ -446,10 +476,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                self.ui.accessibility_suspend(value || !self.focused);
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
+                self.ui.accessibility_suspend(!focused || self.occluded);
                 self.ui.audio.set_focused(focused);
                 if !focused {
                     self.ui.blur_text_search();
@@ -462,7 +494,9 @@ impl ApplicationHandler for App {
                 if let Some(r) = &self.renderer {
                     let pointer = r.logical_pointer(position.x as f32, position.y as f32);
                     let mut grip = WindowGrip::at(&r.window, position);
-                    if grip == WindowGrip::Move && (self.ui.gallery_hit(pointer) || self.ui.timeline_header_hit(pointer)) {
+                    if grip == WindowGrip::Move
+                        && (self.ui.gallery_hit(pointer) || self.ui.timeline_header_hit(pointer))
+                    {
                         grip = WindowGrip::Content;
                     }
                     if grip != self.window_grip {
@@ -511,7 +545,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.ui.set_settings_shift(modifiers.state().shift_key());
-                self.ui.set_settings_ctrl(modifiers.state().control_key() || modifiers.state().super_key());
+                self.ui.set_settings_ctrl(
+                    modifiers.state().control_key() || modifiers.state().super_key(),
+                );
             }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
@@ -533,7 +569,9 @@ impl ApplicationHandler for App {
                 self.ui.mouse_activity();
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) if self.ui.view == View::Timeline => (p.y / 60.) as f32,
+                    MouseScrollDelta::PixelDelta(p) if self.ui.view == View::Timeline => {
+                        (p.y / 60.) as f32
+                    }
                     MouseScrollDelta::PixelDelta(p) => p.y as f32,
                 };
                 let signal = self.ui.wheel(y);
@@ -552,7 +590,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 self.ui.keyboard_activity();
-                if self.ui.controller_key(&event.logical_key) { return; }
+                if self.ui.controller_key(&event.logical_key) {
+                    return;
+                }
                 if event.repeat
                     && !self.ui.text_search_active()
                     && !(matches!(self.ui.view, View::Settings | View::Fonts)
@@ -604,7 +644,9 @@ impl ApplicationHandler for App {
                     if self.setup_smoke.is_some() {
                         assert_eq!(self.setup_smoke_stage, 2);
                         assert_eq!(
-                            audio::setup::remembered(&self.audio_config).unwrap().map(|s|s.original_directory),
+                            audio::setup::remembered(&self.audio_config)
+                                .unwrap()
+                                .map(|s| s.original_directory),
                             verified.root
                         );
                         println!(
@@ -615,13 +657,22 @@ impl ApplicationHandler for App {
                     if let Some(db) = verified.text.take()
                         && let Err(e) = self.ui.bind_original(db)
                     {
-                        *setup = ui::audio_setup::State::recover(self.audio_config.clone(),self.force_original,format!("{e:#}"));
-                        if let Some(renderer)=&self.renderer { setup.set_window(Arc::clone(&renderer.window)); }
+                        *setup = ui::audio_setup::State::recover(
+                            self.audio_config.clone(),
+                            self.force_original,
+                            format!("{e:#}"),
+                        );
+                        if let Some(renderer) = &self.renderer {
+                            setup.set_window(Arc::clone(&renderer.window));
+                        }
                         return;
                     }
                     let warning = setup.warning.take();
                     let offer_legacy_import = std::mem::take(&mut self.offer_legacy_import);
-                    let original_root = verified.root.as_deref().or_else(|| setup.selected_directory());
+                    let original_root = verified
+                        .root
+                        .as_deref()
+                        .or_else(|| setup.selected_directory());
                     let has_original_root = original_root.is_some();
                     if let Some(root) = original_root {
                         self.ui.legacy_import_source(root);
@@ -649,7 +700,11 @@ impl ApplicationHandler for App {
                     self.stage_started = Instant::now();
                 }
                 let showing_setup = self.audio_setup.is_some() && !self.awaiting_startup_title;
-                let frame = if let Some(setup) = &mut self.audio_setup && showing_setup {
+                self.ui
+                    .accessibility_suspend(showing_setup || !self.focused || self.occluded);
+                let frame = if let Some(setup) = &mut self.audio_setup
+                    && showing_setup
+                {
                     let title = (self.ui.view == View::Title).then(|| self.ui.frame());
                     setup.frame(self.ui.settings.hd_art, title)
                 } else {
@@ -707,12 +762,17 @@ impl ApplicationHandler for App {
                     }
                     if self.audio_setup.is_none()
                         && (self.ui.view != View::Title || self.ui.title_menu_ready())
-                        && let Some(message) = self.background_import.after_present(&self.audio_config)
+                        && let Some(message) =
+                            self.background_import.after_present(&self.audio_config)
                     {
                         self.ui.notify(message);
                     }
-                    if self.awaiting_startup_title && self.ui.title_menu_ready()
-                        && self.audio_setup.as_ref().is_none_or(|setup| !setup.silent())
+                    if self.awaiting_startup_title
+                        && self.ui.title_menu_ready()
+                        && self
+                            .audio_setup
+                            .as_ref()
+                            .is_none_or(|setup| !setup.silent())
                     {
                         self.awaiting_startup_title = false;
                         if self.setup_smoke.is_some() {
@@ -758,7 +818,9 @@ impl ApplicationHandler for App {
             return;
         }
         if self.occluded {
-            events.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));
+            events.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(100),
+            ));
             return;
         }
         if Instant::now() >= self.next_frame {
@@ -789,7 +851,9 @@ fn main() -> Result<()> {
     if std::env::args_os().any(|arg| arg == "--resource-descriptors") {
         clannad_remake::asset_data::manifest::write_external_inventory(
             std::io::stdout().lock(),
-            clannad_remake::assets::CHAPTER_ART.iter().filter_map(|art| art.bytes),
+            clannad_remake::assets::CHAPTER_ART
+                .iter()
+                .filter_map(|art| art.bytes),
         )?;
         return Ok(());
     }
@@ -803,15 +867,27 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
-        println!("CLANNAD {} — {}", env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"));
+        println!(
+            "CLANNAD {} — {}",
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_AUTHORS")
+        );
         return Ok(());
     }
     let arguments: Vec<_> = std::env::args_os().collect();
-    let original_directory = if let Some(position) = arguments.iter().position(|a| a == "--original-audio") {
-        let path = arguments.get(position + 1).context("--original-audio 后需要原版游戏目录")?;
-        anyhow::ensure!(!path.to_string_lossy().starts_with("--"), "--original-audio 后需要原版游戏目录");
-        Some(std::path::PathBuf::from(path))
-    } else { None };
+    let original_directory =
+        if let Some(position) = arguments.iter().position(|a| a == "--original-audio") {
+            let path = arguments
+                .get(position + 1)
+                .context("--original-audio 后需要原版游戏目录")?;
+            anyhow::ensure!(
+                !path.to_string_lossy().starts_with("--"),
+                "--original-audio 后需要原版游戏目录"
+            );
+            Some(std::path::PathBuf::from(path))
+        } else {
+            None
+        };
     let check_original = arguments.iter().any(|a| a == "--check-original-audio");
     let force_original = check_original || arguments.iter().any(|a| a == "--force-original-audio");
     if check_original || arguments.iter().any(|a| a == "--check-audio-playback") {
@@ -854,7 +930,10 @@ fn main() -> Result<()> {
         .ok()
         .flatten()
         .map(|s| s.original_directory);
-    if let Some(root) = original_directory.as_deref().or(remembered_art_root.as_deref()) {
+    if let Some(root) = original_directory
+        .as_deref()
+        .or(remembered_art_root.as_deref())
+    {
         ui.legacy_import_source(root);
     }
     ui.artwork_directory(

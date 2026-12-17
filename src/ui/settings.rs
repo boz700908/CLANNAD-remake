@@ -19,6 +19,7 @@ pub enum SettingChange {
     WindowOpacity(f32),
     ShowDate,
     SkipUnread,
+    MarkChoices,
     WheelAdvance,
     ClickSkipTransitions,
     ReduceCpu,
@@ -178,7 +179,12 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            self.buttons.push(Button { rect, action });
+            let name = if let Action::Setting(change) = &action {
+                format!("{}，{label}", Self::accessibility_setting_name(change))
+            } else {
+                label.into()
+            };
+            self.buttons.push(Button::named(id, name, rect, action));
         }
     }
 
@@ -502,7 +508,8 @@ impl Ui {
             self.settings.text_mode,
             [x + 16., y + 46., w - 32., h - 56.],
             22.,
-            1, &self.font_preferences,
+            1,
+            &self.font_preferences,
         );
         // Anchor the speaker badge to the actual text, including bilingual
         // layouts, instead of leaving it at a fixed height over a short line.

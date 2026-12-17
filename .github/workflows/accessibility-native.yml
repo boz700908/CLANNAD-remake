@@ -1,0 +1,32 @@
+name: Native macOS accessibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos_platform]
+    paths-ignore: ['**/*.md']
+permissions:
+  contents: read
+concurrency:
+  group: accessibility-macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash .github/ci/macos-ffmpeg.sh
+      - run: cargo test --locked --features accessibility --lib --bin clannad-remake accessibility -- --test-threads=1
+      - run: cargo build --locked --features accessibility --bin clannad-remake
+      - run: python3 .github/ci/check-macos-layout.py target/debug/clannad-remake
+      - run: python3 tools/package.py --profile debug --accessibility
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clannad-macos-accessibility-dev
+          path: dist/*-accessibility.zip
+          if-no-files-found: error

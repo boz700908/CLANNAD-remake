@@ -138,6 +138,14 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 }
 
 impl Ui {
+    pub(super) fn accessibility_legacy_editing(&self) -> bool {
+        self.view == View::LegacyImport
+            && self.legacy_import.input_focused
+            && matches!(self.legacy_import.stage, Stage::Editing)
+    }
+    pub(super) fn accessibility_legacy_blur(&mut self) {
+        self.legacy_import.input_focused = false;
+    }
     pub(crate) fn legacy_import_source(&mut self, root: &Path) {
         if root.join(legacy::ENGINE_EXE).is_file() {
             self.legacy_import.original_root = Some(root.to_path_buf());
@@ -596,10 +604,12 @@ impl Ui {
                 f.rect(field, [0.973, 0.980, 0.965, 1.]);
                 outline(f, field, if state.input_focused { ACCENT } else { BORDER });
                 let input = [299., 221., 573., 54.];
-                buttons.push(Button {
-                    rect: input,
-                    action: Action::LegacyImport(Control::Focus),
-                });
+                buttons.push(Button::named(
+                    "import/source",
+                    format!("原存档位置，{}", state.root),
+                    input,
+                    Action::LegacyImport(Control::Focus),
+                ));
                 let placeholder = state.root.is_empty();
                 let path = if placeholder {
                     "输入或粘贴原版安装目录或存档文件夹".to_owned()
@@ -855,10 +865,6 @@ fn draw_preview(
             if contains(rect, cursor) || preview.focused == Some(index) {
                 f.rect(rect, [0.90, 0.94, 0.88, 0.60]);
             }
-            buttons.push(Button {
-                rect,
-                action: Action::LegacyImport(Control::Toggle(index)),
-            });
         }
         let square = [271., row_y + 11., 16., 16.];
         if selected {
@@ -904,6 +910,14 @@ fn draw_preview(
         } else {
             "跳过"
         };
+        if available {
+            buttons.push(Button::named(
+                format!("import/slot/{}", slot.source_index),
+                format!("{description}，目标档位{target}，{status}"),
+                rect,
+                Action::LegacyImport(Control::Toggle(index)),
+            ));
+        }
         for (column, value, rect, right) in [
             (
                 "source",
@@ -1024,7 +1038,7 @@ fn import_button(
         false,
     );
     f.text.last_mut().unwrap().style.centered = true;
-    buttons.push(Button { rect, action });
+    buttons.push(Button::named(id, caption, rect, action));
 }
 
 fn field_tail(value: &str) -> String {

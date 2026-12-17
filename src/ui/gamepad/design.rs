@@ -129,6 +129,7 @@ impl Ui {
             );
             if unlocked {
                 self.buttons.push(Hit {
+                    semantic: None,
                     rect,
                     action: Action::Controller(Control::Surface(pad)),
                 });
@@ -152,6 +153,7 @@ impl Ui {
         );
         if unlocked {
             self.buttons.push(Hit {
+                semantic: None,
                 rect: [910., 235., 98., 30.],
                 action: Action::Controller(Control::Follow),
             });
@@ -283,6 +285,7 @@ impl Ui {
         );
         if !editing {
             self.buttons.push(Hit {
+                semantic: None,
                 rect: [120., 284., 190., 24.],
                 action: Action::Controller(Control::Icons),
             });
@@ -335,6 +338,7 @@ impl Ui {
         if self.controller.pending.is_none() {
             self.buttons
                 .extend(diagram.keys.iter().rev().map(|key| Hit {
+                    semantic: None,
                     rect: placement.rect(key_bounds(key, family)),
                     action: Action::Controller(Control::Pick(key.button)),
                 }));
@@ -444,6 +448,7 @@ impl Ui {
             );
             if self.controller.pending.is_none() {
                 self.buttons.push(Hit {
+                    semantic: None,
                     rect,
                     action: Action::Controller(Control::Capture(action)),
                 });
@@ -493,6 +498,7 @@ impl Ui {
                     true,
                 );
                 self.buttons.push(Hit {
+                    semantic: None,
                     rect,
                     action: Action::Controller(control),
                 });

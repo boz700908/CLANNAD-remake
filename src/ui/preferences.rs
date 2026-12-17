@@ -33,6 +33,7 @@ impl Ui {
             }
             WindowOpacity(delta) => self.settings.window_opacity += delta,
             ShowDate => self.settings.show_date = !self.settings.show_date,
+            MarkChoices => self.settings.mark_choices = !self.settings.mark_choices,
             SkipUnread => self.settings.skip_unread = !self.settings.skip_unread,
             WheelAdvance => self.settings.wheel_advance = !self.settings.wheel_advance,
             ClickSkipTransitions => {
@@ -172,7 +173,17 @@ impl Ui {
     }
 
     pub(super) fn update_skipping(&mut self) {
-        if self.director.state.effects.true_credits.is_some() || self.director.state.effects.movie.as_ref().is_some_and(|m| m.resource == "SZZC") { return; }
+        if self.director.state.effects.true_credits.is_some()
+            || self
+                .director
+                .state
+                .effects
+                .movie
+                .as_ref()
+                .is_some_and(|m| m.resource == "SZZC")
+        {
+            return;
+        }
         if !self.is_fast_forwarding() {
             return;
         }
@@ -205,7 +216,12 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
-        if self.hd_import.help { return Signal::None; }
+        if y != 0. {
+            self.accessibility_note_input();
+        }
+        if self.hd_import.help {
+            return Signal::None;
+        }
         if self.hd_import.prompt.is_some() && y != 0. {
             self.hd_control(super::hd_import::Control::Page(if y > 0. { -1 } else { 1 }));
             return Signal::None;
@@ -214,7 +230,7 @@ impl Ui {
             return Signal::None;
         }
         if self.view == View::Timeline {
-            self.timeline.wheel(y,self.cursor);
+            self.timeline.wheel(y, self.cursor);
             return Signal::None;
         }
         if self.view == View::Continue {

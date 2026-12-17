@@ -106,7 +106,10 @@ impl Ui {
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
-        if self.hd_import.help { return; }
+        self.accessibility_note_input();
+        if self.hd_import.help {
+            return;
+        }
         if self.is_fast_forwarding() {
             self.stop_skipping();
             self.inputs.skip_clicks.insert(button);
@@ -165,11 +168,17 @@ impl Ui {
         output: &mut impl Write,
     ) -> Signal {
         if self.hd_import.help {
-            if button == MouseButton::Left { self.hd_help_click(); }
+            if button == MouseButton::Left {
+                self.hd_help_click();
+            }
             return Signal::None;
         }
         let skip_click = self.inputs.skip_clicks.remove(&button);
-        if !skip_click && button == MouseButton::Left && self.view == View::Timeline && self.timeline.release() {
+        if !skip_click
+            && button == MouseButton::Left
+            && self.view == View::Timeline
+            && self.timeline.release()
+        {
             return Signal::None;
         }
         let gallery_compared = button == MouseButton::Left && self.cg_gallery.release_mouse();
@@ -184,7 +193,9 @@ impl Ui {
         let slider_released = button == MouseButton::Left && self.finish_slider();
         self.release_input(super::HeldInput::Mouse(button));
         let open_review = self.view == View::Timeline
-            && self.timeline.double_clicked_node_word(button == MouseButton::Left && !skip_click, self.cursor);
+            && self
+                .timeline
+                .double_clicked_node_word(button == MouseButton::Left && !skip_click, self.cursor);
         let hit = (button == MouseButton::Left && self.menu.pointer_ready())
             .then(|| {
                 if open_review {
@@ -488,28 +499,52 @@ impl Ui {
                 "  movie={:?} route_credits={:?} light_gain={:?} cursor_hidden={}",
                 effects.movie, effects.route_credits, effects.light_gain, effects.cursor_hidden
             );
-            let _ = writeln!(out, "  movie_fade_to_white={:?}", effects.movie_fade_to_white);
-            if effects.movie.as_ref().is_some_and(|m| m.resource == "SZZC") { let _ = writeln!(out, "  memory_captions={:?}", effects.graphic_captions); }
-            if let Some((id,start))=&effects.caption_voice {let _=writeln!(out,"  caption_voice={id} started_ms={start} elapsed_ms={}",now.saturating_sub(*start));}
+            let _ = writeln!(
+                out,
+                "  movie_fade_to_white={:?}",
+                effects.movie_fade_to_white
+            );
+            if effects.movie.as_ref().is_some_and(|m| m.resource == "SZZC") {
+                let _ = writeln!(out, "  memory_captions={:?}", effects.graphic_captions);
+            }
+            if let Some((id, start)) = &effects.caption_voice {
+                let _ = writeln!(
+                    out,
+                    "  caption_voice={id} started_ms={start} elapsed_ms={}",
+                    now.saturating_sub(*start)
+                );
+            }
             if let Some(start) = effects.true_credits {
-                let elapsed=now.saturating_sub(start);
+                let elapsed = now.saturating_sub(start);
                 let picture = clannad_remake::movies::TV_FILM.picture_at(elapsed);
-                let _ = writeln!(out, "  true_credits=Some({start}) elapsed_ms={elapsed} movie=TV_ENDING picture={picture} true_credits_skip_fade={:?}", effects.true_credits_skip_fade);
+                let _ = writeln!(
+                    out,
+                    "  true_credits=Some({start}) elapsed_ms={elapsed} movie=TV_ENDING picture={picture} true_credits_skip_fade={:?}",
+                    effects.true_credits_skip_fade
+                );
             }
             if let Some(movie) = &effects.movie {
-                let index = clannad_remake::movies::frame_index(&movie.resource, now.saturating_sub(movie.started_ms));
-                let _ = writeln!(out, "  render overlay resource={} frame={index} asset={}", movie.resource, clannad_remake::movies::frame_file(&movie.resource, index));
+                let index = clannad_remake::movies::frame_index(
+                    &movie.resource,
+                    now.saturating_sub(movie.started_ms),
+                );
+                let _ = writeln!(
+                    out,
+                    "  render overlay resource={} frame={index} asset={}",
+                    movie.resource,
+                    clannad_remake::movies::frame_file(&movie.resource, index)
+                );
             }
             if let Some(start) = effects.route_credits {
-                if clannad_remake::credits::misae_prelude(&director.state.flags) && now.saturating_sub(start) < 10000 {
+                if clannad_remake::credits::misae_prelude(&director.state.flags)
+                    && now.saturating_sub(start) < 10000
+                {
                     let _ = writeln!(out, "  route_credits prelude=BG043B caption=FGMS15");
                 }
-                for sheet in clannad_remake::credits::SchoolRoll::from_flags(&director.state.flags).sheets {
-                    let _ = writeln!(
-                        out,
-                        "  render overlay {}",
-                        resource(sheet)
-                    );
+                for sheet in
+                    clannad_remake::credits::SchoolRoll::from_flags(&director.state.flags).sheets
+                {
+                    let _ = writeln!(out, "  render overlay {}", resource(sheet));
                 }
             }
             if effects.light_gain.is_some() {
@@ -810,8 +845,12 @@ mod tests {
         ui.perform(Action::Advance);
         ui.tick_choices(220);
         ui.frame();
-        let [x, y, w, h] = ui.buttons.iter()
-            .find(|b| matches!(b.action, Action::Choice(0))).unwrap().rect;
+        let [x, y, w, h] = ui
+            .buttons
+            .iter()
+            .find(|b| matches!(b.action, Action::Choice(0)))
+            .unwrap()
+            .rect;
         ui.pointer_moved((x + w / 2., y + h / 2.));
         let ctrl = super::super::HeldInput::Key(KeyCode::ControlLeft.into());
         assert!(ui.hold_skip_input("Ctrl", ctrl));
@@ -889,7 +928,9 @@ mod tests {
         assert_eq!(ui.engine.node().id, "hill.00360");
         assert!(ui.reveal_all && output.flushed);
         assert_eq!(text.matches("[CLICK #").count(), 1);
-        assert!(text.contains("shown_art=[opening-v3/nagisa-a.png:4x, opening-v3/road.png:standard]"));
+        assert!(
+            text.contains("shown_art=[opening-v3/nagisa-a.png:4x, opening-v3/road.png:standard]")
+        );
         assert!(text.contains("cg=FGNG01A") && text.contains("assets/art/opening-v3/nagisa-a.png"));
         assert!(text.contains("seen0414.ss:") && text.contains("text_id=360"));
         assert!(text.contains("voice_id=041400020") && text.contains("assets/audio/voice-020.ogg"));

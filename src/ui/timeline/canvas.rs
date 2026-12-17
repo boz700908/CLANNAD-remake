@@ -1,7 +1,9 @@
 use super::*;
-use crate::ui::settings_design::color;
+use crate::render::UiIcon;
+use crate::ui::settings_design::{color, rounded_all_corners};
 
 mod atlas;
+mod discovery;
 mod graph;
 mod panels;
 const PANEL: [u8; 3] = [39, 45, 60];
@@ -76,10 +78,7 @@ fn control(
     );
     f.text.last_mut().unwrap().clip = Some(r);
     if enabled {
-        buttons.push(Button {
-            rect: r,
-            action: Action::Timeline(c),
-        });
+        buttons.push(Button::named(key, name, r, Action::Timeline(c)));
     }
 }
 fn picture(
@@ -126,13 +125,14 @@ fn short(value: &str, width: f32, size: f32) -> String {
 }
 fn hit(buttons: &mut Vec<Button>, r: Rect, viewport: Rect, c: Control) {
     if let Some(rect) = intersect(r, viewport) {
-        buttons.push(Button {
-            rect,
-            action: Action::Timeline(c),
-        });
+        buttons.push(Button::new(rect, Action::Timeline(c)));
     }
 }
 fn still(f: &mut Frame, engine: &Engine, s: &Timeline, i: usize, r: Rect) {
+    if s.hidden(i) {
+        discovery::unread(f, r, false);
+        return;
+    }
     let start = f.quads.len();
     let definition = &MAP.nodes[i];
     if let Some(v) = s.bookmarks.get(&i).map(|&j| &s.journal.visits[j])
@@ -156,10 +156,9 @@ fn still(f: &mut Frame, engine: &Engine, s: &Timeline, i: usize, r: Rect) {
                 .filter_map(|q| archive::thumbnail_quad(q, r, 0.5)),
         );
     }
-    if s.zoom < 0.64 && !s.library {
-        for quad in &mut f.quads[start..] {
-            quad.thumbnail = quad.texture != 0;
-        }
+    // Even at full zoom, the map must remain drawable with a cold cache.
+    for quad in &mut f.quads[start..] {
+        quad.thumbnail = quad.texture != 0;
     }
 }
 
@@ -340,7 +339,11 @@ impl Ui {
             outline(f, range, 1., [255, 226, 171]);
             hit(&mut self.buttons, r, viewport, Control::Blank);
         }
-        panels::directory(f, &mut self.buttons, s);
+        if cfg!(feature = "accessibility") && !s.explore.listing() {
+            s.draw_accessible_tree(f, &mut self.buttons);
+        } else {
+            panels::directory(f, &mut self.buttons, s, &self.engine);
+        }
         f.rect([s.left(), 64., viewport[2], 40.], color(PANEL, 1.));
         f.rect([s.left(), 103., viewport[2], 1.], color(RULE, 1.));
         let mut x = s.left() + 10.;
@@ -448,52 +451,13 @@ impl Ui {
             20.,
             ink(PAPER_INK),
         );
-        let back = [1131., 12., 138., 40.];
-        let back_text = match self.navigation.last() {
-            Some(View::Extras) => "← 返回特别收录",
-            Some(View::Play) => "← 返回剧情",
-            _ => "← 返回标题",
+        let back = match self.navigation.last() {
+            Some(View::Extras) => "返回特别收录",
+            Some(View::Play) => "返回剧情",
+            Some(View::History) => "返回历史",
+            _ => "返回标题",
         };
-        label(
-            f,
-            "tl-back",
-            back_text,
-            [1138., 20., 131., 28.],
-            16.,
-            ink(PAPER_INK),
-        );
-        self.buttons.push(Button {
-            rect: back,
-            action: Action::Timeline(Control::Exit),
-        });
-        let route = MAP.route(s.current);
-        let current_day = &MAP.days[MAP.points[s.current].group].name;
-        label(
-            f,
-            "tl-route",
-            &format!("当前路线　{route}"),
-            [349., 5., 412., 29.],
-            19.,
-            ink(PAPER_INK),
-        );
-        let section = self
-            .engine
-            .node_by_id(&MAP.nodes[s.current].entry_message)
-            .and_then(|n| self.archive.scene_title(n))
-            .unwrap_or(&MAP.nodes[s.current].title);
-        let context = if let Some(answer) = &s.current_choice {
-            format!("{current_day} · {section} · 上次选择「{answer}」")
-        } else {
-            format!("{current_day} · {section}")
-        };
-        label(
-            f,
-            "tl-position",
-            &short(&context, 396., 13.),
-            [349., 35., 408., 23.],
-            13.,
-            ink([82, 103, 90]),
-        );
+        discovery::toolbar(f, &mut self.buttons, s, self.cursor, back);
         let percent = if z < 0.001 {
             format!("{:.2}%", 100. * z)
         } else if z < 0.01 {
@@ -555,16 +519,36 @@ impl Ui {
         if s.details
             && let Some(i) = s.selected
         {
-            panels::details(f, &mut self.buttons, &self.engine, s, i);
+            panels::details(
+                f,
+                &mut self.buttons,
+                &self.engine,
+                s,
+                i,
+                &self.audio,
+                self.cursor,
+            );
         }
         f.rect([0., 680., 1280., 40.], color(PANEL, 1.));
         f.rect([0., 680., 1280., 1.], color(RULE, 1.));
         let word = node_word_rect();
-        label(f, "tl-count", &format!("全部 {} 个", MAP.nodes.len()),
-              [16., word[1], word[0] - 16., word[3]], 14., ink(QUIET));
+        label(
+            f,
+            "tl-count",
+            &format!("全部 {} 个", MAP.nodes.len()),
+            [16., word[1], word[0] - 16., word[3]],
+            14.,
+            ink(QUIET),
+        );
         label(f, "tl-node-word", "节点", word, 14., ink(QUIET));
-        label(f, "tl-visited", &format!("　·　已走过 {}", s.bookmarks.len()),
-              [word[0] + word[2], word[1], 240., word[3]], 14., ink(QUIET));
+        label(
+            f,
+            "tl-visited",
+            &format!("　·　已走过 {}", s.bookmarks.len()),
+            [word[0] + word[2], word[1], 240., word[3]],
+            14.,
+            ink(QUIET),
+        );
         let hovering = if s.dragged || s.library || z < 0.085 {
             None
         } else {
