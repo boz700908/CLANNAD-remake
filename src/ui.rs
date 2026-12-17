@@ -763,6 +763,9 @@ impl Ui {
             self.inputs.edit = None;
             self.buttons.clear();
             self.menu_view_changed();
+            if cfg!(feature = "accessibility") {
+                self.frame();
+            }
         }
     }
     fn perform_inner(&mut self, action: Action) -> Signal {
@@ -1239,6 +1242,11 @@ impl Ui {
                 if self.skipping {
                     self.automatic = false;
                 }
+                self.notify(if self.skipping {
+                    "快进已开启"
+                } else {
+                    "快进已关闭"
+                });
             }
             Action::HistoryJump(index) => self.begin_history_jump(index),
             Action::FinishHistoryJump => {}

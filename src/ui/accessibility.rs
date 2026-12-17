@@ -288,6 +288,52 @@ mod tests {
     use super::super::tests::temporary_ui;
     use super::*;
     #[test]
+    fn accessibility_title_enter_only_places_focus_before_activation() {
+        let (mut ui, path) = temporary_ui("a11y-title-enter");
+        ui.settings.no_window_animation = true;
+        ui.title.elapsed_ms = 0;
+        ui.frame();
+        let before = ui.director.snapshot();
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert_eq!(ui.view, View::Title);
+        assert_eq!(ui.director.snapshot(), before);
+        assert!(ui.accessibility.focus.is_some());
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(ui.title.pending.is_some() || ui.view != View::Title);
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_status_names_follow_auto_skip_and_selected_settings_values() {
+        let (mut ui, path) = temporary_ui("a11y-status-names");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.frame();
+        ui.automatic = true;
+        ui.frame();
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|t| t.name.contains("自动阅读") && t.name.contains("已开启"))
+        );
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(0));
+        ui.frame();
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|t| t.name.contains("显示与画面"))
+        );
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|t| t.name.contains("已选中"))
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn accessibility_story_navigation_never_advances_and_history_text_only_reads() {
         let (mut ui, path) = temporary_ui("a11y-story-history");
         ui.settings.no_window_animation = true;
@@ -360,6 +406,114 @@ mod tests {
 }
 
 impl Ui {
+    fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
+        let mut spoken = name;
+        if self.view == View::Settings {
+            const TABS: [&str; 6] = [
+                "显示与画面",
+                "声音",
+                "角色语音",
+                "系统",
+                "文本与字体",
+                "阅读与操作",
+            ];
+            if let Some(index) = id
+                .strip_prefix("settings/tab/")
+                .and_then(|v| v.parse::<usize>().ok())
+            {
+                spoken = format!(
+                    "{}，{}",
+                    TABS.get(index).copied().unwrap_or("设置"),
+                    if self.settings_tab == index {
+                        "已选中"
+                    } else {
+                        "未选中"
+                    }
+                );
+            } else if id.starts_with("display_mode/") {
+                spoken = format!("画面模式，{}", spoken);
+            } else if id.starts_with("art_style/") {
+                spoken = format!("游戏美术，{}", spoken);
+            } else if id.starts_with("transition_speed/") {
+                spoken = format!("场景转场，{}", spoken);
+            } else if id.starts_with("auto_speed/") {
+                spoken = format!("自动阅读等待，{}", spoken);
+            } else if id.starts_with("text_mode/") {
+                spoken = format!("显示语言，{}", spoken);
+            } else if !id.starts_with("settings/") {
+                spoken = format!(
+                    "{}，{}",
+                    TABS.get(self.settings_tab).copied().unwrap_or("设置"),
+                    spoken
+                );
+            }
+            let selected = id
+                .split('/')
+                .nth(1)
+                .and_then(|v| v.parse::<usize>().ok())
+                .and_then(|index| {
+                    if id.starts_with("display_mode/") {
+                        Some(index == usize::from(self.settings.fullscreen))
+                    } else if id.starts_with("art_style/") {
+                        Some(index == usize::from(self.settings.original_art))
+                    } else if id.starts_with("transition_speed/") {
+                        Some(
+                            index
+                                == if self.settings.no_transition_animation {
+                                    2
+                                } else {
+                                    self.settings.transition_speed
+                                },
+                        )
+                    } else if id.starts_with("auto_speed/") {
+                        Some(index == self.settings.auto_speed)
+                    } else if id.starts_with("text_mode/") {
+                        Some(
+                            crate::fonts::TextMode::ALL
+                                .iter()
+                                .position(|m| *m == self.settings.text_mode)
+                                == Some(index),
+                        )
+                    } else {
+                        None
+                    }
+                });
+            if let Some(selected) = selected {
+                spoken.push_str(if selected {
+                    "，已选中"
+                } else {
+                    "，未选中"
+                });
+            }
+        }
+        match action {
+            Action::Auto => format!(
+                "自动阅读，{}",
+                if self.automatic {
+                    "已开启"
+                } else {
+                    "已关闭"
+                }
+            ),
+            Action::Skip => format!(
+                "快进，{}",
+                if self.is_fast_forwarding() {
+                    "已开启"
+                } else {
+                    "已关闭"
+                }
+            ),
+            Action::ToggleDialogue => format!(
+                "对话框，{}",
+                if self.hidden {
+                    "已隐藏"
+                } else {
+                    "已显示"
+                }
+            ),
+            _ => spoken,
+        }
+    }
     pub(super) fn accessibility_note_input(&mut self) {
         if cfg!(feature = "accessibility") {
             let now = self.accessibility.now();
@@ -653,6 +807,7 @@ impl Ui {
                 }
             });
             if let Some((id, name)) = semantic {
+                let name = self.accessibility_state_name(&id, &b.action, name);
                 if targets.iter().all(|t| t.id != id) {
                     targets.push(Target {
                         id: id.clone(),
@@ -908,9 +1063,24 @@ impl Ui {
         {
             return None;
         }
+        if self.view == View::Title
+            && matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space))
+            && !self.title.ready()
+        {
+            self.title.finish();
+            self.frame();
+            return Some(Signal::None);
+        }
         self.accessibility.refreshing = true;
         self.frame();
         self.accessibility.refreshing = false;
+        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space))
+            && self.accessibility.focus.is_none()
+        {
+            self.accessibility.focus = self.accessibility.targets.first().map(|t| t.id.clone());
+            self.accessibility_announce();
+            return Some(Signal::None);
+        }
         let now = self.accessibility.now();
         self.accessibility.output.speech.note_input(now);
         if self.view == View::Timeline
