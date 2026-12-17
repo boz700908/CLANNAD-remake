@@ -244,18 +244,19 @@ impl Ui {
 }
 
 #[cfg(test)]
+pub(super) fn wait_for_load(ui: &mut Ui) {
+    use std::time::Duration;
+    let start = Instant::now();
+    while ui.loader.busy() {
+        ui.poll_load();
+        assert!(start.elapsed() < Duration::from_secs(15));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    fn wait(ui: &mut Ui) {
-        let start = Instant::now();
-        while ui.loader.busy() {
-            ui.poll_load();
-            assert!(start.elapsed() < Duration::from_secs(15));
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
 
     #[test]
     fn skipping_warms_future_art_and_only_flushes_new_read_ids() {
@@ -320,14 +321,14 @@ mod tests {
         saved.history.push("unknown".into());
         persistence::write_snapshot(&ui.slot(2), &saved).unwrap();
         ui.perform(Action::Load(2));
-        wait(&mut ui);
+        wait_for_load(&mut ui);
         assert_eq!(ui.engine.node().id, "chapter1.01100");
         assert_eq!(ui.director.snapshot(), start);
         let started = Instant::now();
         ui.perform(Action::Load(1));
         let submit = started.elapsed();
         assert_eq!(ui.director.snapshot(), start);
-        wait(&mut ui);
+        wait_for_load(&mut ui);
         eprintln!(
             "256 entries: queued in {submit:?}, restored in {:?}",
             started.elapsed()

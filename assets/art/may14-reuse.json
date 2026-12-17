@@ -272,7 +272,7 @@
     {
       "resource": "CGAK11",
       "output": "assets/art/april27/CGAK11.png",
-      "sha256": "2d180d6dc496b869c332ebe899f9514a71a22052454637bebb720d24edf35d11",
+      "sha256": "ae73a2531e1637b9ff4ff73384f7538a0654317aec3180da88660a7e66432add",
       "new": false
     },
     {
@@ -284,7 +284,7 @@
     {
       "resource": "CGAK14",
       "output": "assets/art/april26/CGAK14.png",
-      "sha256": "586b7f3977a7d9d15f55cb0dff0f8acbc4db06dbc91abac113c962cd596f8c8f",
+      "sha256": "6de5ac09c788aa7bab8d4fac53bfaa86491f85d212c62bd59f028d5b9b42d4ad",
       "new": false
     },
     {
@@ -296,7 +296,7 @@
     {
       "resource": "CGAK19",
       "output": "assets/art/april16-18/CGAK19.png",
-      "sha256": "527f0a11679270036fa5e6f706f9e3dca7de72ce9e36a3c2fc657a59cd2a3e9e",
+      "sha256": "078393d264963bb3e8dd81b5e9dbe1ac20c1dca259951f93dd2e269a82405648",
       "new": false
     },
     {

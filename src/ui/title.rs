@@ -1,4 +1,6 @@
 //! Title menu adapted from _system_title.ss to 16:9.
+mod orbs;
+
 use super::settings_design::color;
 use super::*;
 use crate::title_lettering::{SIZE, Word};
@@ -49,23 +51,6 @@ const TRAVEL_MS_PER_EM: f32 = 56.;
 const LIFT_SCALE: f32 = 1.22;
 const LIFT_Y: f32 = -0.2 * SIZE;
 
-// Centers in the original 1280 × 960 grove, in collection order. Each atlas cell
-// contains only the light so the repainted grass remains visible through its halo.
-const ORB_CENTERS: [(u16, u16); 13] = [
-    (274, 759),
-    (367, 776),
-    (261, 836),
-    (227, 651),
-    (367, 847),
-    (448, 902),
-    (162, 740),
-    (411, 719),
-    (430, 785),
-    (311, 659),
-    (250, 899),
-    (165, 647),
-    (361, 687),
-];
 const SIGNAL_FADE_MS: u64 = 4000;
 static TITLE_SIGNAL: LazyLock<HashMap<usize, MusicState>> = LazyLock::new(|| {
     HashMap::from([(
@@ -78,16 +63,6 @@ static TITLE_SIGNAL: LazyLock<HashMap<usize, MusicState>> = LazyLock::new(|| {
         },
     )])
 });
-
-// STT_LUM00.gan holds the peak between its two ramps, then rests before repeating.
-fn full_orb_pulse(ms: u64) -> f32 {
-    match ms % 3780 {
-        t @ 200..1160 => (t - 200) as f32 / 960.,
-        1160..1320 => 1.,
-        t @ 1320..2280 => (2280 - t) as f32 / 960.,
-        _ => 0.,
-    }
-}
 
 #[derive(Default, Clone, Copy)]
 struct LetterMotion {
@@ -318,7 +293,10 @@ mod tests {
             assert!(ui.title_background());
             assert_eq!(ui.director.snapshot(), before);
             if view == View::Timeline {
-                assert!(ui.frame().text.iter().any(|t| t.value == "← 返回标题"));
+                assert!(ui.frame().text.iter().any(|t| t.id == "tl-back" && t.value == "返回标题"));
+                assert!(ui.buttons.iter().any(|b| {
+                    matches!(b.action, Action::Timeline(super::timeline::Control::Exit))
+                }));
                 ui.perform(Action::Timeline(super::timeline::Control::Exit));
                 assert_eq!(ui.view, View::Title);
                 assert_eq!(ui.title.focused(), Some(index));
@@ -489,7 +467,7 @@ impl Ui {
             .get("@光")
             .copied()
             .unwrap_or(0)
-            .clamp(0, ORB_CENTERS.len() as i32) as usize
+            .clamp(0, orbs::COUNT as i32) as usize
     }
     pub(super) fn start_title_audio(&mut self) {
         self.title.orb_elapsed_ms = 0;
@@ -499,7 +477,7 @@ impl Ui {
         if self.audio.available() {
             self.heard_music("title");
         }
-        if self.title_orb_count() == ORB_CENTERS.len() {
+        if self.title_orb_count() == orbs::COUNT {
             self.audio.sync_ambient(&TITLE_SIGNAL, 0);
         }
     }
@@ -507,7 +485,7 @@ impl Ui {
         if self.title.ending_intro.is_some() { return; }
         let previous = self.title.orb_elapsed_ms;
         self.title.orb_elapsed_ms = previous.saturating_add(delta);
-        if previous < SIGNAL_FADE_MS && self.title_orb_count() == ORB_CENTERS.len() {
+        if previous < SIGNAL_FADE_MS && self.title_orb_count() == orbs::COUNT {
             self.audio
                 .sync_ambient(&TITLE_SIGNAL, self.title.orb_elapsed_ms);
         }
@@ -700,31 +678,16 @@ impl Ui {
         let art = self.title_art();
         let height = 1280. * art.size[1] / art.size[0];
         frame.image([0., (720. - height) * 0.5, 1280., height], art.texture, 1.);
-        let count = self.title_orb_count();
-        let ms = self.title.orb_elapsed_ms;
-        for (i, &(x, y)) in ORB_CENTERS.iter().take(count).enumerate() {
-            let alpha = if self.settings.no_window_animation {
-                0.78
-            } else if count == ORB_CENTERS.len() {
-                0.58 + 0.42 * full_orb_pulse(ms)
-            } else {
-                let period = 3900 + 137 * i as u64;
-                let phase = (ms % period) as f32 / period as f32 + i as f32 * 0.37;
-                0.73 + 0.08 * (TAU * phase).sin()
-            };
-            // Scale uniformly by height, then align the cluster with the new tree roots.
-            frame.image(
-                [
-                    65. + (f32::from(x) - 64.) * 0.75,
-                    -22. + (f32::from(y) - 64.) * 0.75,
-                    96.,
-                    96.,
-                ],
-                crate::render::TITLE_LIGHTS_TEXTURE,
-                alpha,
-            );
+        let lights = orbs::rects(
+            self.title_orb_count(),
+            self.title.orb_elapsed_ms,
+            !self.settings.no_window_animation,
+            [0., 0., 1280., 720.],
+        );
+        for rect in lights {
+            frame.image(rect, crate::render::TITLE_LIGHTS_TEXTURE, 0.78);
             let light = frame.quads.last_mut().unwrap();
-            light.uv = [(i % 4) as f32 * 0.25, (i / 4) as f32 * 0.25, 0.25, 0.25];
+            light.uv = orbs::SOFT_GLOW_UV;
             light.additive = true;
         }
     }

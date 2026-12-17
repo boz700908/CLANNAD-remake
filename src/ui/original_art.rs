@@ -165,7 +165,13 @@ impl Ui {
             .as_ref()
             .and_then(|pack| pack.failure.lock().unwrap().take());
         if let Some(error) = error {
-            self.artwork_error(format!("原版美术读取失败，已恢复重绘：{error}"));
+            if self.view == super::View::CgGallery {
+                // A gallery decode failure must not change the story's artwork preference.
+                self.cg_gallery.disable_original();
+                self.notify(format!("无法读取原版 CG，已恢复重绘：{error}"));
+            } else {
+                self.artwork_error(format!("原版美术读取失败，已恢复重绘：{error}"));
+            }
         }
     }
     pub(super) fn cancel_artwork_selection(&mut self) {

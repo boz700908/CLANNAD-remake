@@ -1317,6 +1317,7 @@ mod tests {
         ui.autosave();
         assert_eq!(normal, std::fs::read(ui.resume_path()).unwrap());
         ui.perform(Action::Continue);
+        crate::ui::restore::wait_for_load(&mut ui);
         assert!(!ui.review_mode);
         std::fs::remove_dir_all(p).unwrap();
     }
@@ -1419,6 +1420,7 @@ mod tests {
         assert!(saved.history.len() > 350);
         ui.perform(Action::Start(false));
         ui.perform(Action::Continue);
+        crate::ui::restore::wait_for_load(&mut ui);
         assert_eq!(ui.view, View::Title);
         assert_eq!(ui.engine.node().id, saved.node_id);
         assert_eq!(ui.direction_history.len(), saved.history.len());
@@ -1485,6 +1487,7 @@ mod tests {
         assert_eq!(saved.direction.as_ref(), Some(&ui.director.snapshot()));
         ui.perform(Action::Start(false));
         ui.perform(Action::Continue);
+        crate::ui::restore::wait_for_load(&mut ui);
         assert_eq!(ui.view, View::Title);
         assert_eq!(ui.engine.node().id, saved.node_id);
         assert_eq!(ui.direction_history.len(), saved.history.len());
@@ -1531,19 +1534,22 @@ mod tests {
         ui.reveal_all = true;
         ui.perform(Action::Advance);
         assert_eq!(ui.director.gate, Gate::Choice);
-        let labels: Vec<_> = ui
-            .director
-            .choice_options()
-            .iter()
-            .map(|o| o.text.clone())
-            .collect();
-        assert_eq!(labels, ["来当顾客", "来帮忙的"]);
+        let options = |ui: &Ui| {
+            ui.director
+                .choice_options()
+                .iter()
+                .map(|o| o.text_id)
+                .collect::<Vec<_>>()
+        };
+        let ids = options(&ui);
+        assert_eq!(ids, [Some(18063730), Some(18063740)]);
         let saved = ui.director.snapshot();
         ui.save(1);
         ui.perform(Action::Choice(0));
         let first_branch = ui.director.snapshot();
         ui.load(1);
         assert_eq!(ui.director.snapshot(), saved);
+        assert_eq!(options(&ui), ids);
         assert!(ui.review_mode);
         ui.perform(Action::Choice(1));
         assert_ne!(ui.director.snapshot(), first_branch);

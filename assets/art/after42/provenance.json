@@ -54,18 +54,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK11B.png",
       "reference": "reference/original/images/cgak11b/cgak11b.png",
-      "prompt": "沿用完整头型、细呆毛与红棕发束，按原版核对灰棕高领衫及自然偏亮的肤色和表情。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/cgak11b-lighter-face-v2.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK11B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/april16-18/CGAK10.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "31e5065cdd2cda082bb2463bca0dbaaa049440ae078e7cae6803a245ca53e2f1"
+          "path": "assets/art/after42/CGAK11B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak11b/cgak11b.png",
@@ -83,9 +88,9 @@
         1174,
         1086
       ],
-      "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "sha256": "24d77e5fe54c8bc28b5fc84c8177d61b58c76f91de2383710352fe8593a68766",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -95,16 +100,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "8e1ba433b422b4a6186764d23a0e20eb5a679cd2bedb4f93a86e7162d882ebae",
+      "previous_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
       "references": [
-        "assets/art/april16-18/CGAK10.png",
+        "assets/art/after42/CGAK11B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak11b/cgak11b.png"
       ],
-      "generation_reference": "assets/art/april16-18/CGAK10.png",
-      "generation_reference_sha256": "31e5065cdd2cda082bb2463bca0dbaaa049440ae078e7cae6803a245ca53e2f1",
+      "generation_reference": "assets/art/after42/CGAK11B.png",
+      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
       "mode": "RGBA",
-      "revision": "akio-cgak11b-turtleneck-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-cgak11b-turtleneck-v1"
     },
     {
       "resource": "CGSN12BH",
@@ -234,18 +241,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK12B.png",
       "reference": "reference/original/images/cgak12b/cgak12b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK12B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK12B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK12B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "363c3d91d90ae973725db3591c2f12016c1d675b6c39b2b81403ea6f688267c8"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak12b/cgak12b.png",
@@ -263,9 +275,9 @@
         1174,
         1086
       ],
-      "sha256": "363c3d91d90ae973725db3591c2f12016c1d675b6c39b2b81403ea6f688267c8",
+      "sha256": "3fda195590b457d447b60058ae25909ef5554b8e551997e76fa85bcecc4c049e",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -275,16 +287,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "4bee25bfa60dbc0901585eb1181da1881897d29f59366ce58a5b80b1ac328f62",
+      "previous_sha256": "363c3d91d90ae973725db3591c2f12016c1d675b6c39b2b81403ea6f688267c8",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK12B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak12b/cgak12b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK12B.png",
+      "generation_reference_sha256": "363c3d91d90ae973725db3591c2f12016c1d675b6c39b2b81403ea6f688267c8",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK13B",
@@ -292,18 +306,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK13B.png",
       "reference": "reference/original/images/cgak13b/cgak13b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK13B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK13B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK13B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "f832747ec6d81574b1f430a4c09b5530c0f87799d1040049cfb119aef0e2b6f1"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak13b/cgak13b.png",
@@ -321,9 +340,9 @@
         1174,
         1086
       ],
-      "sha256": "f832747ec6d81574b1f430a4c09b5530c0f87799d1040049cfb119aef0e2b6f1",
+      "sha256": "0575ca4a9836a13d19a677968af130a7dffeae3ad55f7b869fd6c657d1b932b6",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -333,16 +352,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "8070483c4aa69aba606434fa411cbc977a1a9343bd96b67bcfc5e933fb9652f8",
+      "previous_sha256": "f832747ec6d81574b1f430a4c09b5530c0f87799d1040049cfb119aef0e2b6f1",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK13B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak13b/cgak13b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK13B.png",
+      "generation_reference_sha256": "f832747ec6d81574b1f430a4c09b5530c0f87799d1040049cfb119aef0e2b6f1",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK14B",
@@ -350,18 +371,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK14B.png",
       "reference": "reference/original/images/cgak14b/cgak14b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK14B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK14B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK14B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "276659c56b3930a850d7c7871d37d3dcea1577bb3660e858dd79e0e830e3e981"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak14b/cgak14b.png",
@@ -379,9 +405,9 @@
         1174,
         1086
       ],
-      "sha256": "276659c56b3930a850d7c7871d37d3dcea1577bb3660e858dd79e0e830e3e981",
+      "sha256": "1c3220fe9439dce6a25f24f6cf25b5f627f5b72db1051cab3f48074f13d88315",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -391,16 +417,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "efdb398e9be54b7411fd2e63d8b792eb60e7657d417e3f2b7f6801fdd5532fd0",
+      "previous_sha256": "276659c56b3930a850d7c7871d37d3dcea1577bb3660e858dd79e0e830e3e981",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK14B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak14b/cgak14b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK14B.png",
+      "generation_reference_sha256": "276659c56b3930a850d7c7871d37d3dcea1577bb3660e858dd79e0e830e3e981",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK15B",
@@ -408,18 +436,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK15B.png",
       "reference": "reference/original/images/cgak15b/cgak15b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK15B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK15B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK15B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "bc0c1a7307e3871efb294423ef4f824bf3a2a5ae9b4507f002a8971f4fb9b92c"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak15b/cgak15b.png",
@@ -437,9 +470,9 @@
         1174,
         1086
       ],
-      "sha256": "bc0c1a7307e3871efb294423ef4f824bf3a2a5ae9b4507f002a8971f4fb9b92c",
+      "sha256": "95865d7129d754973a2430f5266266a6da809e42a4044b78838d2ec6d80fbba2",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -449,16 +482,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "f77de0f73199eea7d985482c411329d82ff22cbba3365d06106c7f18f1543fd9",
+      "previous_sha256": "bc0c1a7307e3871efb294423ef4f824bf3a2a5ae9b4507f002a8971f4fb9b92c",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK15B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak15b/cgak15b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK15B.png",
+      "generation_reference_sha256": "bc0c1a7307e3871efb294423ef4f824bf3a2a5ae9b4507f002a8971f4fb9b92c",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK18B",
@@ -466,18 +501,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK18B.png",
       "reference": "reference/original/images/cgak18b/cgak18b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK18B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK18B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK18B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "88f4313c306090f57856bba5bbc8c4ca268b1c20d647bfca6215660b116f57c2"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak18b/cgak18b.png",
@@ -495,9 +535,9 @@
         1174,
         1086
       ],
-      "sha256": "88f4313c306090f57856bba5bbc8c4ca268b1c20d647bfca6215660b116f57c2",
+      "sha256": "3d69b9edbb4ca2874c04bbdae523c67a89cbacb48735599474cadc54bfb98d48",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -507,16 +547,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "fdf0ddd313234ef01939e74b71730096b45a72fd84861bccd1b8dcee88997efa",
+      "previous_sha256": "88f4313c306090f57856bba5bbc8c4ca268b1c20d647bfca6215660b116f57c2",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK18B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak18b/cgak18b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK18B.png",
+      "generation_reference_sha256": "88f4313c306090f57856bba5bbc8c4ca268b1c20d647bfca6215660b116f57c2",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK19B",
@@ -524,18 +566,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK19B.png",
       "reference": "reference/original/images/cgak19b/cgak19b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK19B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK19B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK19B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "42889e4c65c9cb8e6a0c5932f99ba3de54139a950cf2cfec41d890d23f0cb3c0"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak19b/cgak19b.png",
@@ -553,9 +600,9 @@
         1174,
         1086
       ],
-      "sha256": "42889e4c65c9cb8e6a0c5932f99ba3de54139a950cf2cfec41d890d23f0cb3c0",
+      "sha256": "27f2d4c171d79a02a21dbd66b7de1504c2fd187f4c7ae6d5a790c14bd37c5b76",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -565,16 +612,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "f36464ad1f52251f73e5c0dc6c2eedc3fc5a932d7e49c94a771332e57bcb6b10",
+      "previous_sha256": "42889e4c65c9cb8e6a0c5932f99ba3de54139a950cf2cfec41d890d23f0cb3c0",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK19B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak19b/cgak19b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK19B.png",
+      "generation_reference_sha256": "42889e4c65c9cb8e6a0c5932f99ba3de54139a950cf2cfec41d890d23f0cb3c0",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK22B",
@@ -582,18 +631,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK22B.png",
       "reference": "reference/original/images/cgak22b/cgak22b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK22B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK22B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK22B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "e8cdc217697df809c3e21d7baa5e68b0a45e1c4d1639fe0eb2427b2763fede1e"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak22b/cgak22b.png",
@@ -611,9 +665,9 @@
         1174,
         1086
       ],
-      "sha256": "e8cdc217697df809c3e21d7baa5e68b0a45e1c4d1639fe0eb2427b2763fede1e",
+      "sha256": "82d2753deee41a6d7a40e23065b961d695473bc9f3b76559efd10ce362f219eb",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -623,16 +677,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "8da8c17a10961cbd0888f976ed17833c9947809377b8097fccbbc8004c658462",
+      "previous_sha256": "e8cdc217697df809c3e21d7baa5e68b0a45e1c4d1639fe0eb2427b2763fede1e",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK22B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak22b/cgak22b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK22B.png",
+      "generation_reference_sha256": "e8cdc217697df809c3e21d7baa5e68b0a45e1c4d1639fe0eb2427b2763fede1e",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK23B",
@@ -640,18 +696,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK23B.png",
       "reference": "reference/original/images/cgak23b/cgak23b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK23B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK23B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK23B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "2911273357e56bb1c3aedcaa6686019de7e1eaa5202f39048dd44dbf8834b71c"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak23b/cgak23b.png",
@@ -669,9 +730,9 @@
         1174,
         1086
       ],
-      "sha256": "2911273357e56bb1c3aedcaa6686019de7e1eaa5202f39048dd44dbf8834b71c",
+      "sha256": "1baebcfe37b02f73d5a26d342922646e6e49632557616eafd81b8e23d52f036b",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -681,16 +742,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "bcc38d6eef22bccd54d50c65d7c3ba8c836af8aca2b45814b867b99a178ee98c",
+      "previous_sha256": "2911273357e56bb1c3aedcaa6686019de7e1eaa5202f39048dd44dbf8834b71c",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK23B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak23b/cgak23b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK23B.png",
+      "generation_reference_sha256": "2911273357e56bb1c3aedcaa6686019de7e1eaa5202f39048dd44dbf8834b71c",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGAK26B",
@@ -698,18 +761,23 @@
       "alpha": true,
       "output": "assets/art/after42/CGAK26B.png",
       "reference": "reference/original/images/cgak26b/cgak26b.png",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "people": [
         "古河秋生"
       ],
       "layout_reference": "CGAK11A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-turtleneck-expression-v1/CGAK26B.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after42/CGAK26B.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK11B.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb"
+          "path": "assets/art/after42/CGAK26B.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "45e5c8f10d1fec35f32b2cbae93ebf11e4a4a2fb98ceeb977734a043b7fe52bc"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak26b/cgak26b.png",
@@ -727,9 +795,9 @@
         1174,
         1086
       ],
-      "sha256": "45e5c8f10d1fec35f32b2cbae93ebf11e4a4a2fb98ceeb977734a043b7fe52bc",
+      "sha256": "e85a1ecddda50f69a67a6627d58728f6bf4809389d466c6197e592bae72ddc66",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         231,
@@ -739,16 +807,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "b53064b0f49f359a5f27be7d7e0f3bba4a0ccd7ce4532150fa1303c81e436e80",
+      "previous_sha256": "45e5c8f10d1fec35f32b2cbae93ebf11e4a4a2fb98ceeb977734a043b7fe52bc",
       "references": [
-        "assets/art/after42/CGAK11B.png",
+        "assets/art/after42/CGAK26B.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak26b/cgak26b.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK11B.png",
-      "generation_reference_sha256": "47e885d3e86a40605d10b5759be7aba66d25183b6fbdc763736965c3f45490fb",
+      "generation_reference": "assets/art/after42/CGAK26B.png",
+      "generation_reference_sha256": "45e5c8f10d1fec35f32b2cbae93ebf11e4a4a2fb98ceeb977734a043b7fe52bc",
       "mode": "RGBA",
-      "revision": "akio-turtleneck-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-turtleneck-expression-v1"
     },
     {
       "resource": "CGSN11B",

@@ -161,6 +161,11 @@ impl State {
                 );
             }
             thumb(f, id, r, if active { 1. } else { 0.81 });
+            if self.favorites.contains(id) {
+                let d = height.min(16.).min(width);
+                f.rect([x + width - d, y, d, d], color(p.paper, 0.96));
+                controls::star(f, [x + width - d, y, d, d], true, p);
+            }
             if self.seen.contains(id) {
                 f.rect(
                     [x + 2., y + height - 4., 5., 2.],
@@ -206,8 +211,8 @@ impl State {
             .take(VISIBLE)
         {
             let g = &ALBUM.groups[row];
-            let y = 108. + (position - self.offset) as f32 * 72.;
-            let r = [0., y, RAIL - 1., 72.];
+            let y = 152. + (position - self.offset) as f32 * 76.;
+            let r = [0., y, RAIL - 1., 76.];
             let selected = row == self.group;
             if selected || contains(r, mouse) {
                 f.rect(r, color(p.paper, if selected { 0.8 } else { 0.36 }));
@@ -226,29 +231,30 @@ impl State {
                 17.,
                 p.ink,
             );
+            let visible = self.visible_frames_of(row).len();
             let seen = g
                 .frames
                 .iter()
-                .filter(|id| self.seen.contains(**id))
+                .filter(|id| self.matches(id) && self.seen.contains(**id))
                 .count();
             word(
                 f,
                 &format!("album.s{row}"),
-                &format!("{} 张  ·  已看 {}", g.frames.len(), seen),
+                &format!("{} 张  ·  已看 {}", visible, seen),
                 [106., y + 38., 150., 24.],
                 13.,
                 p.soft,
             );
             hot(buttons, r, Control::Group(row));
         }
-        if !groups.is_empty() {
-            let top = 109. + self.offset as f32 / groups.len() as f32 * 576.;
+        if groups.len() > VISIBLE {
+            let top = 152. + self.offset as f32 / groups.len() as f32 * 532.;
             f.rect(
                 [
                     RAIL - 3.,
                     top,
                     2.,
-                    576. * VISIBLE as f32 / groups.len() as f32,
+                    532. * VISIBLE as f32 / groups.len() as f32,
                 ],
                 color(p.ink, 0.42),
             );
@@ -256,7 +262,12 @@ impl State {
         word(
             f,
             "album.seen",
-            &format!("剧情已看  {} / {}", self.seen.len(), ALBUM.pictures.len()),
+            &format!(
+                "{} {} 组　{} 张",
+                if self.only_favorites { "收藏" } else { "共" },
+                groups.len(),
+                ALBUM.pictures.keys().filter(|id| self.matches(id)).count()
+            ),
             [18., 689., 174., 28.],
             14.,
             p.soft,
@@ -279,10 +290,14 @@ impl State {
             p.ink,
         );
         back_button(f, buttons, p, false);
-        if !self.has_content() {
+        if !self.has_content() && !self.filtered() {
             return;
         }
         self.rail(f, buttons, p, mouse);
+        if !self.has_content() {
+            self.no_matches(f, buttons, p, mouse);
+            return;
+        }
         let frames = self.visible_frames_of(self.group);
         let bounds = [300., 87., 948., 526.];
         let pic = &ALBUM.pictures[self.id()];
@@ -328,7 +343,7 @@ impl State {
             15.,
             p.soft,
         );
-        self.strip(f, buttons, p, [512., 636., 563., 46.]);
+        self.strip(f, buttons, p, [512., 636., 501., 46.]);
         word(
             f,
             "album.count",
@@ -413,7 +428,7 @@ impl State {
                 ink,
             );
         }
-        self.strip(f, buttons, p, [240., 652., 762., 55.]);
+        self.strip(f, buttons, p, [240., 652., 670., 55.]);
         word(
             f,
             "album.full.count",
@@ -434,7 +449,9 @@ impl Ui {
         let s = &self.cg_gallery;
         let content = s.has_content();
         let p = Palette::new(content && s.current().dark & (1 << s.shown()) != 0);
-        if !content {
+        if !content && s.filtered() {
+            f.rect(SCREEN, color(p.paper, 1.));
+        } else if !content {
             s.empty(f, &mut self.buttons, self.cursor);
         } else if !s.clean {
             s.backdrop(f, &p);
@@ -444,7 +461,7 @@ impl Ui {
         } else {
             s.page(f, &mut self.buttons, &p, self.cursor);
         }
-        if content {
+        if content || s.filtered() {
             s.controls(f, &mut self.buttons, &p, self.cursor);
         }
     }
@@ -471,7 +488,7 @@ mod tests {
             } else {
                 s.page(&mut frame, &mut buttons, &palette, (-1., -1.));
             }
-            s.picker = Some((Picker::Version, false));
+            s.picker = Some((Picker::Version, 0));
             s.controls(&mut frame, &mut buttons, &palette, (-1., -1.));
             s.empty(&mut frame, &mut buttons, (-1., -1.));
             assert!(frame.text.iter().any(|text| text.id == "album.original"));

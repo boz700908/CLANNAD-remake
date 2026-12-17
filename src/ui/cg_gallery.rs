@@ -12,7 +12,11 @@ use std::{
 };
 use winit::keyboard::{Key, NamedKey};
 
-const VISIBLE: usize = 8;
+const VISIBLE: usize = 7;
+type Cast = Vec<(&'static str, HashSet<&'static str>)>;
+static PEOPLE: LazyLock<Cast> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../assets/cg-gallery/people.json")).expect("CG people")
+});
 const INTERVAL: u64 = 4000;
 const DISSOLVE: u64 = 190;
 const COMPARE: Rect = [24., 649., 160., 51.];
@@ -64,6 +68,7 @@ static ALBUM: LazyLock<Album> = LazyLock::new(|| {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picker {
+    Person,
     Scope,
     Version,
 }
@@ -78,6 +83,10 @@ pub enum Control {
     Clean,
     Open(Picker),
     Choose(Picker, bool),
+    Person(Option<usize>),
+    OnlyFavorites,
+    Favorite,
+    ResetFilters,
     Dismiss,
 }
 
@@ -102,7 +111,11 @@ pub(super) struct State {
     show_locked: bool,
     original: bool,
     // The keyboard highlight is provisional until the player confirms.
-    picker: Option<(Picker, bool)>,
+    picker: Option<(Picker, usize)>,
+    person: Option<usize>,
+    only_favorites: bool,
+    favorites: HashSet<&'static str>,
+    favorite_dir: PathBuf,
 }
 
 impl State {
@@ -128,6 +141,10 @@ impl State {
             show_locked: false,
             original: false,
             picker: None,
+            person: None,
+            only_favorites: false,
+            favorites: Self::read_seen(&dir.join("favorite-cg")),
+            favorite_dir: dir.join("favorite-cg"),
         }
     }
     fn read_seen(folder: &Path) -> HashSet<&'static str> {
@@ -155,13 +172,54 @@ impl State {
             }
         }
     }
+
+    fn eligible(&self, id: &str) -> bool {
+        (self.show_locked || self.seen.contains(id))
+            && (!self.only_favorites || self.favorites.contains(id))
+    }
+    fn matches(&self, id: &str) -> bool {
+        self.eligible(id) && self.person.is_none_or(|i| PEOPLE[i].1.contains(id))
+    }
+    fn people(&self) -> Vec<(Option<usize>, usize)> {
+        let mut options = vec![(
+            None,
+            ALBUM.pictures.keys().filter(|id| self.eligible(id)).count(),
+        )];
+        for (i, (_, ids)) in PEOPLE.iter().enumerate() {
+            let n = ids.iter().filter(|id| self.eligible(id)).count();
+            if n > 0 || self.person == Some(i) {
+                options.push((Some(i), n))
+            }
+        }
+        options
+    }
+    fn toggle_favorite(&mut self) -> std::io::Result<()> {
+        let Some(id) = self.visible_frame_id() else {
+            return Ok(());
+        };
+        let path = self.favorite_dir.join(id);
+        if self.favorites.contains(id) {
+            match fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {
+                    self.favorites.remove(id);
+                }
+            }
+        } else {
+            fs::create_dir_all(&self.favorite_dir)?;
+            fs::File::create(path)?;
+            self.favorites.insert(id);
+        }
+        self.playing = false;
+        self.calibrate();
+        Ok(())
+    }
     fn frame_visible(&self, group: usize, frame: usize) -> bool {
-        self.show_locked
-            || ALBUM
-                .groups
-                .get(group)
-                .and_then(|g| g.frames.get(frame))
-                .is_some_and(|id| self.seen.contains(id))
+        ALBUM
+            .groups
+            .get(group)
+            .and_then(|g| g.frames.get(frame))
+            .is_some_and(|id| self.matches(id))
     }
     fn visible_frames_of(&self, group: usize) -> Vec<usize> {
         ALBUM
@@ -171,27 +229,25 @@ impl State {
                 g.frames
                     .iter()
                     .enumerate()
-                    .filter(|(_, id)| self.show_locked || self.seen.contains(*id))
-                    .map(|(frame, _)| frame)
+                    .filter_map(|(i, id)| self.matches(id).then_some(i))
                     .collect()
             })
             .unwrap_or_default()
     }
     fn visible_groups(&self) -> Vec<usize> {
-        (0..ALBUM.groups.len())
-            .filter(|&i| {
-                self.show_locked
-                    || ALBUM.groups[i]
-                        .frames
-                        .iter()
-                        .any(|id| self.seen.contains(id))
-            })
+        ALBUM
+            .groups
+            .iter()
+            .enumerate()
+            .filter_map(|(i, g)| g.frames.iter().any(|id| self.matches(id)).then_some(i))
             .collect()
     }
     fn has_content(&self) -> bool {
-        self.show_locked || !self.seen.is_empty()
+        self.frame_visible(self.group, self.frame)
     }
-    /// Raw catalog indices are preserved; this position only drives visible labels.
+    fn filtered(&self) -> bool {
+        self.only_favorites || self.person.is_some()
+    }
     fn visible_position(&self) -> Option<usize> {
         self.visible_frames_of(self.group)
             .iter()
@@ -227,10 +283,7 @@ impl State {
             self.fade = DISSOLVE;
             self.clear_compare();
         }
-        if self
-            .previous
-            .is_some_and(|id| !self.seen.contains(id) && !self.show_locked)
-        {
+        if self.previous.is_some_and(|id| !self.matches(id)) {
             self.previous = None;
         }
         if let Some(last) = self.last_frame
@@ -349,6 +402,8 @@ impl State {
                 .ok();
         }
         self.picker = None;
+        self.person = None;
+        self.only_favorites = false;
         self.full = false;
         self.clean = false;
         self.clear_compare();
@@ -557,8 +612,13 @@ impl Ui {
             Control::Open(picker) => {
                 s.clear_compare();
                 let choice = match picker {
-                    Picker::Scope => s.show_locked,
-                    Picker::Version => s.original,
+                    Picker::Scope => s.show_locked as usize,
+                    Picker::Person => s
+                        .people()
+                        .iter()
+                        .position(|(person, _)| *person == s.person)
+                        .unwrap_or(0),
+                    Picker::Version => s.original as usize,
                 };
                 s.picker = Some((picker, choice));
             }
@@ -572,7 +632,25 @@ impl Ui {
                     self.toggle_gallery_original();
                 }
             }
-            Control::Dismiss => {}
+            Control::OnlyFavorites => {
+                s.only_favorites = !s.only_favorites;
+                s.calibrate();
+            }
+            Control::Person(person) => {
+                s.person = person;
+                s.calibrate();
+            }
+            Control::Favorite => {
+                if let Err(e) = s.toggle_favorite() {
+                    self.notify(format!("无法保存 CG 收藏：{e}"));
+                }
+            }
+            Control::ResetFilters => {
+                s.only_favorites = false;
+                s.person = None;
+                s.calibrate();
+            }
+            Control::Choose(Picker::Person, _) | Control::Dismiss => {}
         }
     }
     pub(super) fn gallery_wheel(&mut self, y: f32) {
@@ -615,11 +693,32 @@ impl Ui {
         if let Some((picker, highlight)) = self.cg_gallery.picker {
             match k {
                 NamedKey::Escape => self.cg_gallery.picker = None,
-                NamedKey::ArrowUp | NamedKey::ArrowDown => {
-                    self.cg_gallery.picker = Some((picker, !highlight))
+                NamedKey::ArrowUp
+                | NamedKey::ArrowDown
+                | NamedKey::ArrowLeft
+                | NamedKey::ArrowRight => {
+                    let (n, step) = if picker == Picker::Person {
+                        (self.cg_gallery.people().len(), 2)
+                    } else {
+                        (2, 1)
+                    };
+                    let delta = match k {
+                        NamedKey::ArrowDown => step,
+                        NamedKey::ArrowUp => -step,
+                        NamedKey::ArrowLeft => -1,
+                        _ => 1,
+                    };
+                    let next = (highlight as isize + delta).rem_euclid(n as isize) as usize;
+                    self.cg_gallery.picker = Some((picker, next))
                 }
                 NamedKey::Enter | NamedKey::Space => {
-                    self.gallery_control(Control::Choose(picker, highlight))
+                    if picker == Picker::Person {
+                        if let Some(&(person, _)) = self.cg_gallery.people().get(highlight) {
+                            self.gallery_control(Control::Person(person))
+                        }
+                    } else {
+                        self.gallery_control(Control::Choose(picker, highlight != 0))
+                    }
                 }
                 _ => {}
             }
@@ -771,7 +870,7 @@ mod tests {
         assert!(!s.full);
         s.select(67);
         s.scroll(500);
-        assert_eq!(s.offset, 60);
+        assert_eq!(s.offset + VISIBLE, ALBUM.groups.len());
         s.tick(INTERVAL, true);
         assert_eq!(s.frame, 0);
         assert!(s.seen.is_empty());
@@ -933,6 +1032,27 @@ mod tests {
     }
 
     #[test]
+    fn gallery_decode_failure_does_not_disable_story_artwork() {
+        let (mut ui, root) = gallery_ui("original-decode-failure");
+        let art = original_art_directory(&root, &["BG011", "FGNG01A"]);
+        let pack = Arc::new(Pack::open(&art).unwrap());
+        ui.artwork.pack = Some(pack.clone());
+        ui.settings.original_art = true;
+        ui.settings.original_art_directory = Some(art.clone());
+        mark_seen(&mut ui, &["FGNG01A"]);
+        ui.view = View::CgGallery;
+        ui.enter_cg_gallery();
+        assert!(ui.cg_gallery.original());
+        *pack.failure.lock().unwrap() = Some("decode error".into());
+        ui.poll_artwork();
+        assert!(!ui.cg_gallery.original());
+        assert!(ui.settings.original_art);
+        assert_eq!(ui.settings.original_art_directory.as_ref(), Some(&art));
+        assert!(Arc::ptr_eq(ui.artwork.pack.as_ref().unwrap(), &pack));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn gallery_missing_original_frame_falls_back_without_clearing_the_pack() {
         let (mut ui, root) = gallery_ui("missing-frame");
         let art = original_art_directory(&root, &["BG011", "FGNG01A"]);
@@ -1048,5 +1168,41 @@ mod tests {
                 .is_some_and(|(message, _)| message.contains("原版美术不可用"))
         );
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    #[test]
+    fn shared_picture_is_saved_once_and_filters_respect_unlocks() {
+        let dir = std::env::temp_dir().join(format!("cg-filter-{}", std::process::id()));
+        let mut s = State::load(&dir);
+        for (_, ids) in PEOPLE.iter() {
+            assert!(ids.iter().all(|id| ALBUM.pictures.contains_key(id)));
+        }
+        s.seen.extend(["FGKY04C", "FGKY04I"]);
+        s.person = PEOPLE.iter().position(|p| p.0 == "藤林椋");
+        s.calibrate();
+        assert_eq!(s.visible_frame_id(), Some("FGKY04C"));
+        s.step(1);
+        assert_eq!(s.id(), "FGKY04C");
+        s.toggle_favorite().unwrap();
+        let mut s = State::load(&dir);
+        s.only_favorites = true;
+        s.calibrate();
+        assert!(!s.has_content());
+        s.toggle_locked();
+        for name in ["藤林椋", "藤林杏"] {
+            s.person = PEOPLE.iter().position(|p| p.0 == name);
+            s.calibrate();
+            assert_eq!(s.visible_frame_id(), Some("FGKY04C"));
+            assert_eq!(s.visible_frames_of(s.group).len(), 1);
+        }
+        s.full = true;
+        s.toggle_favorite().unwrap();
+        assert!(!s.full && !s.has_content());
+        assert!(State::load(&dir).favorites.is_empty());
+        fs::remove_dir_all(dir).unwrap();
     }
 }
