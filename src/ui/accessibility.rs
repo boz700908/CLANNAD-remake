@@ -272,6 +272,50 @@ mod tests {
     use super::super::tests::temporary_ui;
     use super::*;
     #[test]
+    fn accessibility_secondary_pages_keep_story_unchanged_while_browsing_focus() {
+        let (mut ui, path) = temporary_ui("a11y-secondary-pages");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        for page in [
+            View::Pause,
+            View::Save,
+            View::Load,
+            View::Settings,
+            View::Fonts,
+            View::Extras,
+            View::MusicRoom,
+            View::CgGallery,
+            View::Achievements,
+            View::Credits,
+            View::Continue,
+            View::LegacyImport,
+            View::Timeline,
+        ] {
+            ui.perform(Action::Open(page));
+            ui.menu.tick(2000, false);
+            ui.frame();
+            assert!(
+                !ui.accessibility.targets.is_empty(),
+                "no focus targets on {page:?}"
+            );
+            let before = ui.director.snapshot();
+            let current = ui.view;
+            for _ in 0..8 {
+                ui.key_pressed(&Key::Named(NamedKey::Tab));
+                ui.frame();
+                let target = ui.accessibility.current().expect("focus must stay valid");
+                assert!(!target.name.trim().is_empty(), "unnamed target on {page:?}");
+                assert_eq!(
+                    ui.director.snapshot(),
+                    before,
+                    "focus changed story on {page:?}"
+                );
+                assert_eq!(ui.view, current, "focus activated a control on {page:?}");
+            }
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn accessibility_story_navigation_never_advances_and_history_text_only_reads() {
         let (mut ui, path) = temporary_ui("a11y-story-history");
         ui.settings.no_window_animation = true;
