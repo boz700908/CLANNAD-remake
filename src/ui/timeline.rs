@@ -1474,8 +1474,19 @@ mod tests {
         let bounds = wide.ui_bounds();
         let left_point = (bounds[0] + 20., bounds[1] + 125.);
         assert!(left_point.0 < 0.);
-        assert!(ui.buttons.iter().any(|b| contains(b.rect, left_point)
-            && matches!(b.action, Action::Timeline(Control::Route(None)))));
+        if cfg!(feature = "accessibility") {
+            use clannad_remake::accessibility::gesture::Phase;
+            let row = ui.timeline.accessible_tree.visible()[ui.timeline.accessible_scroll];
+            let expected = ui.timeline.accessible_tree.nodes[row].id.clone();
+            let story = ui.director.snapshot();
+            ui.accessibility_touch(11, Phase::Start, left_point.0, left_point.1);
+            ui.accessibility_touch(11, Phase::End, left_point.0, left_point.1);
+            assert_eq!(ui.timeline.accessible_tree.focus, Some(expected));
+            assert_eq!(ui.director.snapshot(), story);
+        } else {
+            assert!(ui.buttons.iter().any(|b| contains(b.rect, left_point)
+                && matches!(b.action, Action::Timeline(Control::Route(None)))));
+        }
 
         let tablet =
             Layout::new([1600., 1200.], [48., 24., 1520., 1122.], true).without_safe_area();
