@@ -5,6 +5,17 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const LANGUAGE_GAP: f32 = 6.;
 
+/// Display stacks the secondary block first. Speech always starts with the
+/// selected primary language, independently of visual block order.
+pub(super) fn speech_languages(mode: TextMode) -> &'static [FontTarget] {
+    match mode {
+        TextMode::Chinese => &[FontTarget::Game],
+        TextMode::Japanese => &[FontTarget::Japanese],
+        TextMode::BilingualChinese => &[FontTarget::Game, FontTarget::Japanese],
+        TextMode::BilingualJapanese => &[FontTarget::Japanese, FontTarget::Game],
+    }
+}
+
 pub(super) struct LanguageBlock {
     pub target: FontTarget,
     pub text: String,
@@ -70,11 +81,12 @@ pub(super) fn language_blocks(
     min_primary_lines: usize,
     fonts: &FontPreferences,
 ) -> Vec<LanguageBlock> {
-    while text_height(zh, ja, mode, rect[2], size, min_primary_lines, fonts) > rect[3] && size > 10. {
+    while text_height(zh, ja, mode, rect[2], size, min_primary_lines, fonts) > rect[3] && size > 10.
+    {
         size *= 0.94;
     }
-    let mut y =
-        rect[1] + (rect[3] - text_height(zh, ja, mode, rect[2], size, min_primary_lines, fonts)).max(0.);
+    let mut y = rect[1]
+        + (rect[3] - text_height(zh, ja, mode, rect[2], size, min_primary_lines, fonts)).max(0.);
     mode.languages()
         .iter()
         .map(|&target| {
@@ -102,9 +114,23 @@ pub(super) fn language_blocks(
         .collect()
 }
 
-pub(super) fn story_dialogue_blocks(zh: &str, ja: &str, mode: TextMode, size: f32, fonts: &FontPreferences) -> Vec<LanguageBlock> {
+pub(super) fn story_dialogue_blocks(
+    zh: &str,
+    ja: &str,
+    mode: TextMode,
+    size: f32,
+    fonts: &FontPreferences,
+) -> Vec<LanguageBlock> {
     let height = text_height(zh, ja, mode, 1080., size, 2, fonts).min(360.);
-    language_blocks(zh, ja, mode, [100., 669. - height, 1080., height], size, 2, fonts)
+    language_blocks(
+        zh,
+        ja,
+        mode,
+        [100., 669. - height, 1080., height],
+        size,
+        2,
+        fonts,
+    )
 }
 
 pub(super) fn draw_blocks(
@@ -227,7 +253,13 @@ impl Ui {
         let node = self.engine.node();
         let zh = self.resolve_node_names(node, &node.text, false);
         let ja = self.resolve_node_names(node, node.japanese(), true);
-        story_dialogue_blocks(&zh, &ja, self.settings.text_mode, node.text_size, &self.font_preferences)
+        story_dialogue_blocks(
+            &zh,
+            &ja,
+            self.settings.text_mode,
+            node.text_size,
+            &self.font_preferences,
+        )
     }
     pub(super) fn dialogue_speaker(&self, node: &Node) -> String {
         let zh = self.resolve_node_names(node, &node.speaker, false);
@@ -248,7 +280,6 @@ impl Ui {
             main.to_string()
         }
     }
-
 }
 
 #[cfg(test)]

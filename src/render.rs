@@ -1,6 +1,6 @@
 mod frost;
-pub(crate) mod layout;
 pub(crate) mod hd_art;
+pub(crate) mod layout;
 pub(crate) mod original_art;
 mod textures;
 use crate::fonts::{self, FontPreferences, FontTarget, TextMode};
@@ -55,16 +55,20 @@ pub const HILL_ENVIRONMENT_TEXTURE: usize = CONFIRM_TEXTURE + 1;
 pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
-    // The sheet of controls that the settings screens draw from, one cell per
-    // glyph, in this order. The timeline keeps its chevron in the third cell.
-    Reset = 0,
-    Selected = 1,
     ChevronDown = 2,
-    Folder = 3,
-    Spinner = 4,
     ImportSaves = 5,
+    Search,
+    Fork,
+    Star,
+    StarFill,
+    Book,
+    Ribbon,
+    Forward,
+    Close,
+    Listen,
+    Stop,
 }
-const UI_ICON_COUNT: usize = 6;
+
 pub type Rect = [f32; 4];
 
 pub fn scene_texture(scene: Scene) -> usize {
@@ -145,10 +149,17 @@ impl Text {
         // Keep menu labels inside their authored cells. The window transform still
         // applies afterwards, so resizing and pointer coordinates share one scale.
         let width = self.rect[2].max(1.);
-        let lines: f32 = self.value.split('\n').map(|line| {
-            let units: f32 = line.chars().map(|c| if c.is_ascii() { 0.6 } else { 1. }).sum();
-            (units * preferred / width).ceil().max(1.)
-        }).sum();
+        let lines: f32 = self
+            .value
+            .split('\n')
+            .map(|line| {
+                let units: f32 = line
+                    .chars()
+                    .map(|c| if c.is_ascii() { 0.6 } else { 1. })
+                    .sum();
+                (units * preferred / width).ceil().max(1.)
+            })
+            .sum();
         preferred.min((self.rect[3] / (lines * 1.5)).max(self.size))
     }
     fn effective_color(&self, fonts: &FontPreferences) -> [u8; 4] {
@@ -345,8 +356,13 @@ impl Frame {
     pub fn icon(&mut self, rect: Rect, icon: UiIcon, tint: [f32; 4]) {
         self.image(rect, UI_ICONS_TEXTURE, tint[3]);
         let quad = self.quads.last_mut().unwrap();
-        let cell = 1. / UI_ICON_COUNT as f32;
-        quad.uv = [icon as u8 as f32 * cell, 0., cell, 1.];
+        let index = icon as u8;
+        quad.uv = [
+            (index % 8) as f32 / 8.,
+            (index / 8) as f32 / 2.,
+            1. / 8.,
+            0.5,
+        ];
         quad.tint = tint;
         quad.bottom_tint = tint;
     }
@@ -470,7 +486,11 @@ impl Frame {
 // A complete canvas image or matte represents a screen background. Smaller UI
 // surfaces and previews keep their authored geometry; portraits opt in explicitly.
 fn screen_placement(rect: Rect) -> Placement {
-    if rect == [0., 0., W, H] { Placement::Background } else { Placement::Ui }
+    if rect == [0., 0., W, H] {
+        Placement::Background
+    } else {
+        Placement::Ui
+    }
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -728,7 +748,10 @@ impl Renderer {
         }
         macro_rules! artwork {
             ($path:literal) => {
-                (asset_slice!(include_bytes!(concat!("../", $path))), Some($path))
+                (
+                    asset_slice!(include_bytes!(concat!("../", $path))),
+                    Some($path),
+                )
             };
         }
         let (mut texture_bytes, hd_sources): (Vec<_>, Vec<_>) = [
@@ -771,14 +794,22 @@ impl Renderer {
             asset_slice!(include_bytes!("../assets/art/title-v1/lights.png")),
             asset_slice!(include_bytes!("../assets/cg-gallery/thumbnails.jpg")),
             asset_slice!(include_bytes!("../assets/ui/achievements/icons.png")),
-            None, None, None, // Three navigation maps, rasterized from the story layout on demand.
+            None,
+            None,
+            None, // Three navigation maps, rasterized from the story layout on demand.
             asset_slice!(include_bytes!("../assets/ui/icons/controls.png")),
             asset_slice!(include_bytes!("../assets/ui/gamepad/controllers.png")),
             asset_slice!(include_bytes!("../assets/ui/confirm/blossom.png")),
             asset_slice!(include_bytes!("../assets/cinematics/hill/environment.png")),
         ]);
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
-        texture_bytes.extend(clannad_remake::movies::TV_FILM.pictures.iter().copied().map(Some));
+        texture_bytes.extend(
+            clannad_remake::movies::TV_FILM
+                .pictures
+                .iter()
+                .copied()
+                .map(Some),
+        );
         let textures = textures::TextureCache::new(layout, sampler, texture_bytes, hd_sources)?;
         #[cfg(any(target_os = "android", target_os = "ios"))]
         eprintln!("Graphics pipeline: text");
@@ -910,31 +941,47 @@ impl Renderer {
         };
         let [left, top, right, bottom] = bounds;
         let adaptive = cfg!(any(target_os = "android", target_os = "ios"));
-        let layout = Layout::new([width, height], [left, top, right - left, bottom - top], adaptive);
-        if ignore_safe_area { layout.without_safe_area() } else { layout }
+        let layout = Layout::new(
+            [width, height],
+            [left, top, right - left, bottom - top],
+            adaptive,
+        );
+        if ignore_safe_area {
+            layout.without_safe_area()
+        } else {
+            layout
+        }
     }
     pub fn draw(&mut self, frame: &Frame) -> Result<bool> {
         let layout = self.screen_layout(frame.ignore_safe_area);
         let scale = layout.ui.scale;
         let (scene_quad, scene_text, frost_amount) = frame.frost.unwrap_or((0, 0, 0.));
-        let (underlay_quad, underlay_text) = frame.menu_underlay_end.unwrap_or((scene_quad, scene_text));
+        let (underlay_quad, underlay_text) =
+            frame.menu_underlay_end.unwrap_or((scene_quad, scene_text));
         if !self.textures.prepare(
-            &self.device, &self.queue, &frame.quads, frame.original_pack.as_ref(),
-            frame.hd_art, layout.background.scale.max(scale),
+            &self.device,
+            &self.queue,
+            &frame.quads,
+            frame.original_pack.as_ref(),
+            frame.hd_art,
+            layout.background.scale.max(scale),
         )? {
             return Ok(false);
         }
         let mut vertices = Vec::with_capacity(frame.quads.len() * 6);
         for (index, quad) in frame.quads.iter().enumerate() {
-            let inset = frame.underlay_clip.is_some() && index >= scene_quad && index < underlay_quad;
+            let inset =
+                frame.underlay_clip.is_some() && index >= scene_quad && index < underlay_quad;
             let transform = layout.transform(quad.placement, inset);
             let [x, y, w, h] = quad.rect;
             for (u, v) in [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)] {
                 let dx = x + u * w - quad.pivot[0];
                 let dy = y + v * h - quad.pivot[1];
                 let (sin, cos) = quad.rotation.sin_cos();
-                let [px, py] = transform.point([quad.pivot[0] + dx * cos - dy * sin,
-                                               quad.pivot[1] + dx * sin + dy * cos]);
+                let [px, py] = transform.point([
+                    quad.pivot[0] + dx * cos - dy * sin,
+                    quad.pivot[1] + dx * sin + dy * cos,
+                ]);
                 let blend = if quad.horizontal_gradient { u } else { v };
                 vertices.push(Vertex {
                     position: [
@@ -968,7 +1015,8 @@ impl Renderer {
             self.queue.write_buffer(&self.vertices, 0, bytes);
         }
         for (index, text) in frame.text.iter().enumerate() {
-            let inset = frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
+            let inset =
+                frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
             let scale = layout.transform(text.placement, inset).scale;
             let family = text.effective_family(&frame.fonts);
             let caption = text.caption.map(|(start, size)| {
@@ -1095,7 +1143,8 @@ impl Renderer {
         let mut areas = Vec::with_capacity(frame.text.len());
         let mut area_offsets = Vec::with_capacity(frame.text.len() + 1);
         for (index, text) in frame.text.iter().enumerate() {
-            let inset = frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
+            let inset =
+                frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
             let transform = layout.transform(text.placement, inset);
             let (scale, [ox, oy]) = (transform.scale, transform.origin);
             let layer_clip = if inset { frame.underlay_clip } else { None };
@@ -1337,7 +1386,11 @@ impl Renderer {
                 if layer == 2 && frame.overlay_start.is_none() {
                     break;
                 }
-                let clip = if layer == 0 { frame.underlay_clip } else { None };
+                let clip = if layer == 0 {
+                    frame.underlay_clip
+                } else {
+                    None
+                };
                 // Glyphon also binds vertex slot 0. Restore our compositor
                 // vertices before drawing the quads of the next layer.
                 pass.set_vertex_buffer(0, self.vertices.slice(..));

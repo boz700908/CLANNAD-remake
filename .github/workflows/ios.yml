@@ -53,11 +53,11 @@ jobs:
       - name: Build unsigned app and verify matching pack
         env:
           CARGO_INCREMENTAL: "0"
-        run: python3 packaging/ios/build.py --prune-sources --build-number "$GITHUB_RUN_NUMBER"
+        run: python3 packaging/ios/build.py --accessibility --prune-sources --build-number "$GITHUB_RUN_NUMBER"
       - name: Upload app
         uses: actions/upload-artifact@v4
         with:
-          name: clannad-remake-ipad-unsigned
+          name: clannad-remake-ipad-accessibility-unsigned
           path: dist/*.ipa
           if-no-files-found: error
           retention-days: 7

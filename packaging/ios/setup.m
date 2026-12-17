@@ -468,8 +468,13 @@ static UIStackView *StepHead(UILabel *badge, NSString *title, UILabel *state, UI
     hero.alignment = UIStackViewAlignmentCenter;
     hero.spacing = 10;
 
+#if CLANNAD_ACCESSIBILITY
+    UILabel *lead = Line(@"这是无障碍版。进入游戏后由游戏处理手势和朗读：上下滑移动焦点，双击确认，长按或双指下滑返回。如手势被 VoiceOver 截获，请进入游戏后关闭 VoiceOver；本准备界面和文件选择仍可用系统读屏。",
+                         UIFontTextStyleBody, UIColor.secondaryLabelColor);
+#else
     UILabel *lead = Line(@"重制版只附带程序，游戏内容由下面两项组成。两项都完成后才能进入游戏。",
                          UIFontTextStyleSubheadline, UIColor.secondaryLabelColor);
+#endif
     self.progress = Line(@"", UIFontTextStyleCaption1, Accent());
 
     // Step one: the media pack.

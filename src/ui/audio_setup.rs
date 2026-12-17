@@ -39,6 +39,11 @@ const FOCUS: [Control; 8] = [
 const CARD_HEIGHT: f32 = 452.;
 
 pub struct State {
+    speech: clannad_remake::accessibility::Output,
+    spoken_focus: Option<Control>,
+    accessible_focus: Option<Control>,
+    spoken_status: String,
+    accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
     caret: usize,
     anchor: Option<usize>,
@@ -104,6 +109,15 @@ impl State {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut state = Self {
+            speech: if cfg!(test) {
+                clannad_remake::accessibility::Output::silent()
+            } else {
+                Default::default()
+            },
+            spoken_focus: None,
+            accessible_focus: None,
+            spoken_status: String::new(),
+            accessible_clipboard: Default::default(),
             caret: path.len(),
             path,
             anchor: None,
@@ -290,6 +304,10 @@ impl State {
         None
     }
     pub fn focused(&mut self, focused: bool) {
+        if !focused {
+            self.speech.clear();
+            self.spoken_focus = None;
+        }
         self.window_focused = focused;
         if !focused {
             self.preedit.clear();
@@ -335,6 +353,8 @@ impl State {
             return false;
         }
         if let Some(control) = hit {
+            self.accessible_focus = Some(control);
+            self.spoken_focus = None;
             return self.activate(control);
         }
         false
@@ -461,6 +481,9 @@ impl State {
         Err("当前平台的剪贴板尚未接入。".into())
     }
     pub fn key(&mut self, key: &Key) -> bool {
+        if let Some(result) = self.accessible_key(key) {
+            return result;
+        }
         if matches!(key, Key::Named(NamedKey::Tab)) {
             self.focus = (self.focus
                 + if self.modifiers.shift_key() {
@@ -583,6 +606,153 @@ impl State {
         }
         false
     }
+    fn accessible_name(&self, control: Control) -> String {
+        match control {
+            Control::Input => format!(
+                "原版游戏位置，{}",
+                if self.path.is_empty() {
+                    "未填写"
+                } else {
+                    &self.path
+                }
+            ),
+            Control::Choose => "选择文件夹".into(),
+            Control::Auto => "自动查找 Steam 安装位置".into(),
+            Control::Import => format!(
+                "游戏资源加速，{}",
+                if self.import_audio {
+                    "开启"
+                } else {
+                    "关闭"
+                }
+            ),
+            Control::Help => if self.help {
+                "收起目录查找帮助"
+            } else {
+                "目录查找帮助"
+            }
+            .into(),
+            Control::Details => format!(
+                "{}，{}项问题",
+                if self.details {
+                    "收起检测详情"
+                } else {
+                    "查看检测详情"
+                },
+                self.progress.errors.len()
+            ),
+            Control::Quit => "退出游戏".into(),
+            Control::Check => "检查目录".into(),
+            Control::Cancel => "取消检查".into(),
+            Control::Candidate(index) => self
+                .candidates
+                .get(index)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        }
+    }
+    fn accessible_tick(&mut self) {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.picker.is_some() {
+            return;
+        }
+        let now = self.started.elapsed().as_millis() as u64;
+        if !cfg!(test) {
+            self.speech.tick(now);
+        }
+        if self.speech.take_failure() {
+            self.warning = Some("无障碍朗读不可用，请检查读屏或系统语音服务。".into());
+        }
+        let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
+        if self.spoken_focus != Some(current) {
+            let name = self.accessible_name(current);
+            if !cfg!(test) {
+                self.speech.answer(name, now);
+            }
+            self.spoken_focus = Some(current);
+        }
+        if !self.progress.message.is_empty() && self.spoken_status != self.progress.message {
+            self.spoken_status = self.progress.message.clone();
+            let message = if self.progress.errors.is_empty() {
+                self.spoken_status.clone()
+            } else {
+                format!(
+                    "{}。{}项问题，可选择查看检测详情。",
+                    self.spoken_status,
+                    self.progress.errors.len()
+                )
+            };
+            if !cfg!(test) {
+                self.speech.automatic(message, now);
+            }
+        }
+    }
+    fn accessible_key(&mut self, key: &Key) -> Option<bool> {
+        if !cfg!(feature = "accessibility") {
+            return None;
+        }
+        let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
+        let delta = match key {
+            Key::Named(NamedKey::Tab) => Some(if self.modifiers.shift_key() { -1 } else { 1 }),
+            Key::Named(NamedKey::ArrowUp) => Some(-1),
+            Key::Named(NamedKey::ArrowDown) => Some(1),
+            _ => None,
+        };
+        if let Some(delta) = delta {
+            // Enabled controls and candidates, in the page's declared order.
+            let mut controls: Vec<_> = FOCUS
+                .into_iter()
+                .filter(|c| self.buttons.iter().any(|(b, _)| b == c))
+                .collect();
+            controls.extend((0..self.candidates.len()).map(Control::Candidate));
+            if self.buttons.iter().any(|(c, _)| *c == Control::Cancel) {
+                controls.push(Control::Cancel);
+            }
+            if controls.is_empty() {
+                return Some(false);
+            }
+            let at = controls.iter().position(|c| *c == current).unwrap_or(0);
+            let next = controls[(at as i32 + delta).rem_euclid(controls.len() as i32) as usize];
+            self.accessible_focus = Some(next);
+            if let Control::Candidate(index) = next {
+                if index < self.candidate_scroll {
+                    self.candidate_scroll = index;
+                } else if index >= self.candidate_scroll + 4 {
+                    self.candidate_scroll = index.saturating_sub(3);
+                }
+            }
+            if let Some(index) = FOCUS.iter().position(|c| *c == next) {
+                self.focus = index;
+            }
+            if let Some((_, rect)) = self.buttons.iter().find(|(c, _)| *c == next) {
+                if rect[1] < 80. {
+                    self.scroll = (self.scroll + rect[1] - 80.).max(0.);
+                } else if rect[1] + rect[3] > 680. {
+                    self.scroll = (self.scroll + rect[1] + rect[3] - 680.).min(self.max_scroll());
+                }
+            }
+            self.accessible_tick();
+            return Some(false);
+        }
+        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && current != Control::Input
+        {
+            let result = self.activate(current);
+            let now = self.started.elapsed().as_millis() as u64;
+            if current == Control::Details && self.details {
+                if !cfg!(test) {
+                    self.speech.answer(self.progress.errors.join("。"), now);
+                }
+            } else if current == Control::Help && self.help {
+                if !cfg!(test) {
+                    self.speech.answer("在 Steam 库中右键 CLANNAD，选择管理，浏览本地文件。请选择包含 dat、g00、mov、bgm、koe 和 wav 的游戏目录。",now);
+                }
+            } else {
+                self.spoken_focus = None;
+                self.accessible_tick();
+            }
+            return Some(result);
+        }
+        None
+    }
     pub fn wheel(&mut self, delta: f32) {
         if !self.candidates.is_empty() {
             self.candidate_scroll = (self.candidate_scroll as i32 - delta.signum() as i32)
@@ -630,6 +800,11 @@ impl State {
         (64. + CARD_HEIGHT + self.extra_height() - 690.).max(0.)
     }
     pub fn frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
+        let frame = self.visual_frame(hd, title);
+        self.accessible_tick();
+        frame
+    }
+    fn visual_frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
         self.scroll = self.scroll.min(self.max_scroll());
         let offset = self.scroll;
         let y = 64. - offset;
@@ -992,8 +1167,12 @@ impl State {
         } else {
             frame.text.last_mut().unwrap().style.centered = true;
         }
-        let keyboard = FOCUS[self.focus];
-        if enabled && keyboard == control && self.focus != 0 {
+        let keyboard = if cfg!(feature = "accessibility") {
+            self.accessible_focus.unwrap_or(FOCUS[self.focus])
+        } else {
+            FOCUS[self.focus]
+        };
+        if enabled && keyboard == control && control != Control::Input {
             outline(frame, rect, ACCENT);
         }
     }
@@ -1072,6 +1251,35 @@ fn contains(rect: Rect, p: (f32, f32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_reaches_candidates_beyond_the_visible_page_without_checking_them() {
+        let config = std::env::temp_dir()
+            .join(format!("clannad-a11y-candidates-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.candidates = (0..7)
+            .map(|i| PathBuf::from(format!("/games/candidate-{i}")))
+            .collect();
+        state.frame(false, None);
+        state.accessible_focus = Some(Control::Candidate(0));
+        for index in 1..7 {
+            state.key(&Key::Named(NamedKey::ArrowDown));
+            state.frame(false, None);
+            assert_eq!(state.accessible_focus, Some(Control::Candidate(index)));
+            assert!(
+                state
+                    .buttons
+                    .iter()
+                    .any(|(c, _)| *c == Control::Candidate(index))
+            );
+            assert!(!state.busy && state.worker.is_none());
+            assert!(!config.exists());
+        }
+        state.key(&Key::Named(NamedKey::ArrowUp));
+        assert_eq!(state.accessible_focus, Some(Control::Candidate(5)));
+    }
     #[test]
     fn checklist_only_shows_results_for_a_selected_directory() {
         let mut state = State::new(

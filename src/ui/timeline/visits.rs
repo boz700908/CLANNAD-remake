@@ -17,6 +17,9 @@ pub(in crate::ui) struct Visit {
     pub date: String,
     pub after: bool,
     pub options: Vec<String>,
+    // Persist at the instant a choice is accepted, even if no child is visited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chosen: Vec<usize>,
     pub stage: PlaybackSnapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_art: Option<(String, Vec<String>)>,
@@ -27,6 +30,7 @@ pub(in crate::ui) struct Journal {
     pub visits: Vec<Visit>,
     pub by_id: HashMap<u64, usize>,
     pub cursor: Option<Cursor>,
+    menus: HashMap<String, Vec<usize>>,
     pub resume: Option<u64>,
     pub imported: bool,
     dir: PathBuf,
@@ -71,10 +75,69 @@ impl Journal {
                 }
             }
         }
+        // Older saves only recorded the exit on the child. Wait until all
+        // parents are indexed, independent of directory traversal order.
+        for i in 0..journal.visits.len() {
+            let child = &journal.visits[i];
+            if let (Some(id), Some(exit)) = (child.parent, child.option)
+                && let Some(&parent) = journal.by_id.get(&id)
+            {
+                let visit = &mut journal.visits[parent];
+                if exit < visit.options.len() && !visit.chosen.contains(&exit) {
+                    visit.chosen.push(exit);
+                }
+            }
+        }
         journal
+    }
+    pub fn choose(&mut self, index: usize) -> bool {
+        let Some((id, exit)) = &mut self.cursor else {
+            return true;
+        };
+        let Some(&j) = self.by_id.get(id) else {
+            return true;
+        };
+        let v = &mut self.visits[j];
+        if index >= v.options.len() {
+            return true;
+        }
+        *exit = Some(index);
+        if v.chosen.contains(&index) {
+            return true;
+        }
+        v.chosen.push(index);
+        self.persist(&self.visits[j])
+    }
+    pub fn was_chosen(&self, director: &Director, index: usize) -> bool {
+        let Some(message) = director.state.message.as_deref() else {
+            return false;
+        };
+        let options = director.choice_options();
+        let matches = |v: &Visit| {
+            v.chosen.contains(&index) && v.options.iter().eq(options.iter().map(|o| &o.text))
+        };
+        let tried = |id: &str| {
+            self.menus
+                .get(id)
+                .is_some_and(|items| items.iter().any(|&j| matches(&self.visits[j])))
+        };
+        tried(message)
+            || MAP.menus.get(message).is_some_and(|nodes| {
+                nodes.iter().any(|&i| {
+                    let n = &MAP.nodes[i];
+                    n.matches_options(options)
+                        && (tried(&n.entry_message) || n.entry_messages.iter().any(|id| tried(id)))
+                })
+            })
     }
     fn insert(&mut self, visit: Visit) {
         if !self.by_id.contains_key(&visit.id) {
+            if !visit.options.is_empty() {
+                self.menus
+                    .entry(visit.message.clone())
+                    .or_default()
+                    .push(self.visits.len());
+            }
             self.by_id.insert(visit.id, self.visits.len());
             self.visits.push(visit);
         }
@@ -122,6 +185,7 @@ impl Journal {
                 date,
                 after,
                 options,
+                chosen: Vec::new(),
                 stage: stage.clone(),
                 preview_art: None,
             };
@@ -130,7 +194,7 @@ impl Journal {
         }
         self.cursor = Some((key, None));
     }
-    fn persist(&self, visit: &Visit) {
+    fn persist(&self, visit: &Visit) -> bool {
         let key = visit.id;
         let dest = self.dir.join(format!("{key:016x}.json"));
         let tmp = self
@@ -140,7 +204,9 @@ impl Journal {
             crate::settings::write_json(&tmp, visit).and_then(|_| Ok(fs::rename(tmp, dest)?))
         {
             eprintln!("无法写入时间线：{e}");
+            return false;
         }
+        true
     }
     pub fn scene(&mut self, message: &str, stage: &PlaybackSnapshot) {
         if !MAP.scenes.contains_key(message)
@@ -246,7 +312,13 @@ impl Journal {
         }
     }
     pub fn rewind(&mut self, target: &PlaybackSnapshot) {
-        while let Some(v) = self.current() {
+        self.cursor = self.cursor_at(target);
+    }
+    pub(super) fn cursor_at(&self, target: &PlaybackSnapshot) -> Option<Cursor> {
+        let mut cursor = self.cursor;
+        let visit = |c: Option<Cursor>| self.visits.get(*self.by_id.get(&c?.0)?);
+        for _ in 0..self.visits.len() {
+            let Some(v) = visit(cursor) else { break };
             if v.stage.now_ms < target.now_ms
                 || (v.stage.now_ms == target.now_ms
                     && (v.stage.state.message == target.state.message
@@ -254,15 +326,16 @@ impl Journal {
             {
                 break;
             }
-            self.cursor = v.parent.map(|parent| (parent, v.option));
+            cursor = v.parent.map(|parent| (parent, v.option));
         }
         if target.gate == Gate::Choice
-            && self.current().is_some_and(|v| {
+            && visit(cursor).is_some_and(|v| {
                 !v.options.is_empty() && Some(&v.message) == target.state.message.as_ref()
             })
-            && let Some(cursor) = &mut self.cursor
+            && let Some(value) = &mut cursor
         {
-            cursor.1 = None;
+            value.1 = None;
         }
+        cursor
     }
 }

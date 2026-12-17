@@ -93,7 +93,9 @@ pub(super) struct State {
 
 impl State {
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub(super) fn list_at(&self, point: (f32, f32)) -> bool { !self.full && point.0 < layout::RAIL }
+    pub(super) fn list_at(&self, point: (f32, f32)) -> bool {
+        !self.full && point.0 < layout::RAIL
+    }
 
     pub(super) fn load(dir: &Path) -> Self {
         let mut s = Self {
@@ -283,6 +285,77 @@ impl State {
     }
 }
 impl Ui {
+    pub(super) fn accessibility_gallery_control(
+        &self,
+        control: &Control,
+    ) -> Option<(String, String)> {
+        let s = &self.cg_gallery;
+        let name = match control {
+            Control::Group(index) => ALBUM.groups.get(*index)?.title.to_owned(),
+            Control::Frame(index) => format!("第{}张图片", index + 1),
+            Control::Step(direction) => if *direction < 0 {
+                "上一张"
+            } else {
+                "下一张"
+            }
+            .into(),
+            Control::Rotate => if s.playing {
+                "停止轮播"
+            } else {
+                "开始轮播"
+            }
+            .into(),
+            Control::Enlarge => if s.full {
+                "返回相簿"
+            } else {
+                "放大图片"
+            }
+            .into(),
+            Control::Clean => if s.clean {
+                "显示界面"
+            } else {
+                "隐藏界面"
+            }
+            .into(),
+        };
+        Some((format!("gallery/{control:?}"), name))
+    }
+    pub(super) fn accessibility_gallery_targets(&self) -> Vec<accessibility::Target> {
+        let s = &self.cg_gallery;
+        if s.clean {
+            return vec![accessibility::Target {
+                id: "gallery/show".into(),
+                name: "显示界面".into(),
+                rect: [0., 0., 1280., 720.],
+                action: Action::Gallery(Control::Clean),
+            }];
+        }
+        if s.full {
+            return vec![];
+        }
+        ALBUM
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(position, _)| accessibility::Target {
+                id: format!("gallery/{:?}", Control::Group(position)),
+                name: ALBUM.groups[position].title.into(),
+                rect: [
+                    0.,
+                    109. + (position as f32 - s.offset as f32) * 72.,
+                    266.,
+                    72.,
+                ],
+                action: Action::Gallery(Control::Group(position)),
+            })
+            .collect()
+    }
+    pub(super) fn accessibility_gallery_reveal(&mut self, index: usize) {
+        let s = &mut self.cg_gallery;
+        if let Some(pos) = (0..ALBUM.groups.len()).position(|i| i == index) {
+            s.offset = s.offset.clamp(pos.saturating_sub(VISIBLE - 1), pos);
+        }
+    }
     pub(super) fn gallery_control(&mut self, c: Control) {
         if self.view != View::CgGallery {
             return;

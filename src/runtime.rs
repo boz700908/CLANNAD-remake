@@ -321,20 +321,25 @@ impl ApplicationHandler for App {
                 // X11 reads the window icon; Wayland shells resolve the matching
                 // desktop entry by app ID instead.
                 const APP_ID: &str = "org.springhill.clannad-remake";
-                let image = image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
-                    .context("decode Linux application icon")?
-                    .thumbnail(256, 256)
-                    .into_rgba8();
+                let image =
+                    image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
+                        .context("decode Linux application icon")?
+                        .thumbnail(256, 256)
+                        .into_rgba8();
                 let (width, height) = image.dimensions();
                 let icon = winit::window::Icon::from_rgba(image.into_raw(), width, height)?;
                 let attributes = attributes.with_window_icon(Some(icon));
                 if winit::platform::x11::ActiveEventLoopExtX11::is_x11(events) {
                     winit::platform::x11::WindowAttributesExtX11::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 } else {
                     winit::platform::wayland::WindowAttributesExtWayland::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 }
             };
@@ -393,21 +398,35 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         #[cfg(target_os = "ios")]
-        if !crate::ios_resources::ready() && matches!(event, WindowEvent::Touch(_) |
-            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } |
-            WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) | WindowEvent::CursorMoved { .. }) {
+        if !crate::ios_resources::ready()
+            && matches!(
+                event,
+                WindowEvent::Touch(_)
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::Ime(_)
+                    | WindowEvent::CursorMoved { .. }
+            )
+        {
             return;
         }
 
-        if matches!(&event, WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }) {
+        if matches!(
+            &event,
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+        ) {
             self.ui.mouse_activity();
         }
         // A page switch can change its geometry while the mouse stays still.
         // Re-map the physical position before the next click or scroll.
-        if matches!(&event, WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. })
-            && let (Some(renderer), Some((x, y))) = (&self.renderer, self.mouse_position)
+        if matches!(
+            &event,
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+        ) && let (Some(renderer), Some((x, y))) = (&self.renderer, self.mouse_position)
         {
-            self.ui.pointer_moved(renderer.logical_pointer(x, y, self.ui.ignores_safe_area()));
+            self.ui
+                .pointer_moved(renderer.logical_pointer(x, y, self.ui.ignores_safe_area()));
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -432,10 +451,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                self.ui.accessibility_suspend(value);
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.ui.audio.set_focused(focused);
+                self.ui.accessibility_suspend(!focused || self.occluded);
                 #[cfg(any(target_os = "android", target_os = "ios"))]
                 if self.renderer.is_some() {
                     self.set_active(focused);
@@ -452,7 +473,11 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_position = Some((position.x as f32, position.y as f32));
                 if let Some(r) = &self.renderer {
-                    let pointer = r.logical_pointer(position.x as f32, position.y as f32, self.ui.ignores_safe_area());
+                    let pointer = r.logical_pointer(
+                        position.x as f32,
+                        position.y as f32,
+                        self.ui.ignores_safe_area(),
+                    );
                     let mut grip = WindowGrip::at(&r.window, position);
                     if grip == WindowGrip::Move
                         && (self.ui.gallery_hit(pointer) || self.ui.timeline_header_hit(pointer))
@@ -554,7 +579,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 self.ui.keyboard_activity();
-                if self.ui.controller_key(&event.logical_key) { return; }
+                if self.ui.controller_key(&event.logical_key) {
+                    return;
+                }
                 if event.repeat
                     && !self.ui.text_search_active()
                     && !(matches!(self.ui.view, View::Settings | View::Fonts)
@@ -611,7 +638,8 @@ impl ApplicationHandler for App {
                 let ignore_safe_area = self.ui.ignores_safe_area();
                 if let Some(renderer) = &self.renderer {
                     self.ui.set_display_bounds(
-                        renderer.ui_bounds(ignore_safe_area), renderer.surface_bounds(ignore_safe_area),
+                        renderer.ui_bounds(ignore_safe_area),
+                        renderer.surface_bounds(ignore_safe_area),
                         renderer.canvas_bounds(ignore_safe_area),
                     );
                 }
@@ -675,8 +703,11 @@ impl ApplicationHandler for App {
                 if self.ui.view == View::Title
                     && root.join(clannad_legacy::ENGINE_EXE).is_file()
                     && let Ok(documents) = clannad_remake::asset_data::documents()
-                    && std::fs::OpenOptions::new().write(true).create_new(true)
-                        .open(documents.join(".legacy-import-offered")).is_ok()
+                    && std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(documents.join(".legacy-import-offered"))
+                        .is_ok()
                 {
                     self.ui.offer_legacy_import();
                 }
@@ -685,10 +716,28 @@ impl ApplicationHandler for App {
             self.audio_started = true;
         }
         #[cfg(target_os = "ios")]
-        if self.audio_started && crate::ios_resources::ready() && !self.occluded && self.renderer.is_some() {
+        if self.audio_started
+            && crate::ios_resources::ready()
+            && !self.occluded
+            && self.renderer.is_some()
+        {
             for event in self.pad.poll(&self.ui.settings.gamepad) {
                 let signal = self.ui.gamepad(event);
                 self.signal(signal, events);
+            }
+        }
+        #[cfg(target_os = "ios")]
+        {
+            self.ui.accessibility_suspend(
+                !self.active || self.occluded || !crate::ios_resources::ready(),
+            );
+            if let Some(milliseconds) = self.ui.take_accessibility_vibration() {
+                unsafe extern "C" {
+                    fn clannad_ios_accessibility_haptic(milliseconds: u32);
+                }
+                unsafe {
+                    clannad_ios_accessibility_haptic(milliseconds);
+                }
             }
         }
         if self.occluded || self.renderer.is_none() {
@@ -733,6 +782,7 @@ impl App {
             return;
         }
         self.active = active;
+        self.ui.accessibility_suspend(!active || self.occluded);
         #[cfg(target_os = "ios")]
         if !active {
             self.pad.suspend();
@@ -779,15 +829,37 @@ impl App {
             return;
         };
         let ignore_safe_area = self.ui.ignores_safe_area();
-        let p = renderer.logical_pointer(touch.location.x as f32, touch.location.y as f32, ignore_safe_area);
-        let inside = renderer.touch_in_bounds(touch.location.x as f32, touch.location.y as f32, ignore_safe_area);
-        if touch.phase == TouchPhase::Started { self.ui.mouse_activity(); }
+        let p = renderer.logical_pointer(
+            touch.location.x as f32,
+            touch.location.y as f32,
+            ignore_safe_area,
+        );
+        let inside = renderer.touch_in_bounds(
+            touch.location.x as f32,
+            touch.location.y as f32,
+            ignore_safe_area,
+        );
+        if touch.phase == TouchPhase::Started {
+            self.ui.mouse_activity();
+        }
         let phase = match touch.phase {
             TouchPhase::Started => Phase::Start,
             TouchPhase::Moved => Phase::Move,
             TouchPhase::Ended => Phase::End,
             TouchPhase::Cancelled => Phase::Cancel,
         };
+        if cfg!(feature = "accessibility") {
+            let phase = match touch.phase {
+                TouchPhase::Started => clannad_remake::accessibility::gesture::Phase::Start,
+                TouchPhase::Moved => clannad_remake::accessibility::gesture::Phase::Move,
+                TouchPhase::Ended => clannad_remake::accessibility::gesture::Phase::End,
+                TouchPhase::Cancelled => clannad_remake::accessibility::gesture::Phase::Cancel,
+            };
+            let signal = self.ui.accessibility_touch(touch.id, phase, p.0, p.1);
+            renderer.window.request_redraw();
+            self.signal(signal, events);
+            return;
+        }
         let area = if self.ui.dialogue_touch_available() {
             Area::Dialogue
         } else if inside && self.ui.timeline_pinch_allowed(p) {
@@ -795,7 +867,9 @@ impl App {
         } else {
             Area::Other
         };
-        let gesture = self.gestures.update(touch.id, phase, p, area, Instant::now());
+        let gesture = self
+            .gestures
+            .update(touch.id, phase, p, area, Instant::now());
         if gesture.began {
             self.touch = None;
             self.ui.cancel_touch();
@@ -881,14 +955,20 @@ static WAKE_GAME: std::sync::OnceLock<winit::event_loop::EventLoopProxy<()>> =
 
 #[cfg(target_os = "android")]
 pub(crate) fn wake_android() {
-    if let Some(proxy) = WAKE_GAME.get() { let _ = proxy.send_event(()); }
+    if let Some(proxy) = WAKE_GAME.get() {
+        let _ = proxy.send_event(());
+    }
 }
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 extern "system" fn Java_org_springhill_clannadremake_GameActivity_setInsets(
-    _env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void,
-    left: i32, top: i32, right: i32, bottom: i32,
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
 ) {
     render::layout::set_insets([left, top, right, bottom]);
 }
@@ -896,10 +976,13 @@ extern "system" fn Java_org_springhill_clannadremake_GameActivity_setInsets(
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 extern "system" fn Java_org_springhill_clannadremake_GameActivity_requestBack(
-    _env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void,
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
 ) {
     BACK_REQUESTED.store(true, std::sync::atomic::Ordering::Release);
-    if let Some(proxy) = WAKE_GAME.get() { let _ = proxy.send_event(()); }
+    if let Some(proxy) = WAKE_GAME.get() {
+        let _ = proxy.send_event(());
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -957,7 +1040,9 @@ impl ApplicationHandler for Startup {
             if BACK_REQUESTED.swap(false, std::sync::atomic::Ordering::AcqRel) {
                 game.system_back(events);
             }
-            if let Some(renderer) = &game.renderer { renderer.window.request_redraw(); }
+            if let Some(renderer) = &game.renderer {
+                renderer.window.request_redraw();
+            }
             return;
         }
         let result = match self.story.try_recv() {

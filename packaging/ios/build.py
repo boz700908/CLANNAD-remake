@@ -26,7 +26,7 @@ MAGIC = b"CLNPKR1\n"
 MINIMUM_OS = "15.0"
 
 # Frameworks for the UIKit host's document picker and game controller input.
-HOST_FRAMEWORKS = ("UniformTypeIdentifiers", "GameController")
+HOST_FRAMEWORKS = ("UniformTypeIdentifiers", "GameController", "CoreHaptics")
 
 
 def run(*args, **kwargs):
@@ -45,12 +45,14 @@ def profile_version():
     raise SystemExit("Cargo.toml has no version")
 
 
-def rust_library(target, profile):
+def rust_library(target, profile, accessibility=False):
     """Build the static library and read back both the pack plan and the exact
     set of system libraries the archive links against."""
     command = ["cargo", "rustc", "--locked", "--lib", "--crate-type", "staticlib",
                "--profile", profile, "--target", target,
                "--", "--print", "native-static-libs"]
+    if accessibility:
+        command[command.index("--"):command.index("--")] = ["--features", "accessibility"]
     # `--print native-static-libs` writes a linker argument list to stderr.
     # Colour codes would end up inside the arguments, so ask cargo for plain
     # text even when the ambient environment wants colour in the CI log.
@@ -151,7 +153,7 @@ def build_pack(plan_path, destination, prune=False):
     return total
 
 
-def bundle(app, library, native, simulator, version, build, audio):
+def bundle(app, library, native, simulator, version, build, audio, accessibility=False):
     if app.exists():
         subprocess.run(["chmod", "-R", "u+w", str(app)], check=False)
         subprocess.run(["rm", "-rf", str(app)], check=True)
@@ -160,6 +162,8 @@ def bundle(app, library, native, simulator, version, build, audio):
     sysroot = sdk_path(sdk)
     flags = ["-arch", "arm64", "-isysroot", sysroot, "-fobjc-arc", "-O2",
              f"-mios{'-simulator' if simulator else ''}-version-min={MINIMUM_OS}"]
+    if accessibility:
+        flags.append("-DCLANNAD_ACCESSIBILITY=1")
     av = audio / "install"
     host = [flag for name in HOST_FRAMEWORKS for flag in ("-framework", name)]
     run("xcrun", "--sdk", sdk, "clang", *flags,
@@ -207,6 +211,7 @@ def package_ipa(app, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--accessibility", action="store_true")
     parser.add_argument("--simulator", action="store_true",
                         help="build for the iPad simulator instead of a device")
     parser.add_argument("--profile", default="ios", help="cargo profile (default: ios)")
@@ -237,7 +242,7 @@ def main():
     sdk = "iphonesimulator" if args.simulator else "iphoneos"
     audio = ROOT / "target" / "ios-audio" / sdk
     run("bash", str(PACKAGING / "build-audio.sh"), sdk, str(audio))
-    library, plan, native = rust_library(target, args.profile)
+    library, plan, native = rust_library(target, args.profile, args.accessibility)
     if args.plan:
         if plan is None or json.loads(plan.read_text())["sha256"] != json.loads(args.plan.read_text())["sha256"]:
             raise SystemExit("requested plan does not match this executable")
@@ -246,11 +251,19 @@ def main():
     if not dist.is_dir():
         dist.mkdir(parents=True)
     suffix = "-simulator" if args.simulator else ""
+    if args.accessibility: suffix += "-accessibility"
     work = ROOT / "target/ios-packaging"
     if not work.is_dir():
         work.mkdir(parents=True)
     pack = dist / "standard.pak"
-    app = bundle(work / BUNDLE, library, native, args.simulator, version, args.build_number, audio)
+    app = bundle(work / BUNDLE, library, native, args.simulator, version, args.build_number, audio, args.accessibility)
+    if args.accessibility:
+        for source, destination in [
+            ("packaging/accessibility/README.zh-CN.txt", "README-Accessibility.txt"),
+            ("assets/accessibility/NOTICE.txt", "CPyMO-FEEDBACK-NOTICE.txt"),
+            ("assets/accessibility/LICENSE.txt", "CPyMO-LICENSE.txt"),
+        ]:
+            shutil.copy2(ROOT / source, app / destination)
     if args.no_pack:
         print(f"{pack} (skipped)")
     else:

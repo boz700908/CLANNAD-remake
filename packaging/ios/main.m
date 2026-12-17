@@ -1,3 +1,4 @@
+#import <CoreHaptics/CoreHaptics.h>
 // Minimal UIKit host for the Rust runtime.
 //
 // winit owns the event loop and calls UIApplicationMain itself, so this file
@@ -233,4 +234,25 @@ int main(int argc, char *argv[]) {
         clannad_ios_start();
     }
     return 0;
+}
+
+void clannad_ios_accessibility_haptic(uint32_t milliseconds) {
+    if (![NSThread isMainThread]) return;
+    static CHHapticEngine *engine;
+    if (!engine) {
+        GCController *controller = GCController.current;
+        if (controller.haptics) {
+            engine = [controller.haptics createEngineWithLocality:GCHapticsLocalityDefault];
+        } else if (CHHapticEngine.capabilitiesForHardware.supportsHaptics) {
+            engine = [[CHHapticEngine alloc] initAndReturnError:nil];
+        }
+    }
+    if (!engine || ![engine startAndReturnError:nil]) return;
+    CHHapticEventParameter *intensity = [[CHHapticEventParameter alloc]
+        initWithParameterID:CHHapticEventParameterIDHapticIntensity value:1.0];
+    CHHapticEvent *event = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
+        parameters:@[intensity] relativeTime:0 duration:MAX(0.01, milliseconds / 1000.0)];
+    CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[event] parameters:@[] error:nil];
+    id<CHHapticPatternPlayer> player = [engine createPlayerWithPattern:pattern error:nil];
+    [player startAtTime:CHHapticTimeImmediate error:nil];
 }

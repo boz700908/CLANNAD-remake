@@ -19,6 +19,7 @@ pub enum SettingChange {
     WindowOpacity(f32),
     ShowDate,
     SkipUnread,
+    MarkChoices,
     WheelAdvance,
     ClickSkipTransitions,
     ReduceCpu,
@@ -180,7 +181,12 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            self.buttons.push(Button { rect, action });
+            let name = if let Action::Setting(change) = &action {
+                format!("{}，{label}", Self::accessibility_setting_name(change))
+            } else {
+                label.into()
+            };
+            self.buttons.push(Button::named(id, name, rect, action));
         }
     }
 
@@ -201,7 +207,10 @@ impl Ui {
     }
     fn draw_display_settings(&mut self, f: &mut Frame) {
         let animated = !self.settings.no_window_animation;
-        let row_y = |row: u8| 236. + 48. * (f32::from(row) - f32::from(cfg!(any(target_os = "android", target_os = "ios"))));
+        let row_y = |row: u8| {
+            236. + 48.
+                * (f32::from(row) - f32::from(cfg!(any(target_os = "android", target_os = "ios"))))
+        };
         if !cfg!(any(target_os = "android", target_os = "ios")) {
             Self::settings_label(f, "display_mode_label", "画面模式", row_y(0));
             let selected = usize::from(self.settings.fullscreen);
@@ -280,7 +289,16 @@ impl Ui {
             !self.settings.no_window_animation,
             SettingChange::NoWindowAnimation,
         );
-        Self::settings_label(f, "click_skip_label", if cfg!(any(target_os = "android", target_os = "ios")) { "轻点跳过转场" } else { "单击跳过转场" }, row_y(4));
+        Self::settings_label(
+            f,
+            "click_skip_label",
+            if cfg!(any(target_os = "android", target_os = "ios")) {
+                "轻点跳过转场"
+            } else {
+                "单击跳过转场"
+            },
+            row_y(4),
+        );
         self.settings_toggle(
             f,
             "click_skip",
@@ -333,24 +351,25 @@ impl Ui {
         }
     }
     fn draw_reading_settings(&mut self, f: &mut Frame) {
-        Self::settings_label(f, "text_speed_label", "文字速度", 236.);
+        let row_y = |row: u8| 236. + 46. * f32::from(row);
+        Self::settings_label(f, "text_speed_label", "文字速度", row_y(0));
         self.settings_slider(
             f,
             "text_speed",
-            [375., 236., 420., 40.],
+            [375., row_y(0), 420., 40.],
             SliderTarget::TextSpeed,
             !self.settings.instant_text,
         );
-        Self::settings_label(f, "instant_text_label", "立即显示整句", 286.);
+        Self::settings_label(f, "instant_text_label", "立即显示整句", row_y(1));
         self.settings_toggle(
             f,
             "instant_text",
             375.,
-            286.,
+            row_y(1),
             self.settings.instant_text,
             SettingChange::InstantText,
         );
-        Self::settings_label(f, "auto_speed_label", "自动阅读等待", 336.);
+        Self::settings_label(f, "auto_speed_label", "自动阅读等待", row_y(2));
         // Display short first while retaining the saved timing values (0 = long, 1 = short).
         let waits = [("较短", 1), ("较长", 0), ("不等待", 2)];
         let selected = waits
@@ -364,7 +383,7 @@ impl Ui {
         self.draw_segmented_choices(
             f,
             "auto_speed",
-            [375., 336., 240., 40.],
+            [375., row_y(2), 240., 40.],
             waits.map(|(label, speed)| (label, Action::Setting(SettingChange::AutoSpeed(speed)))),
             selected,
             motion,
@@ -394,8 +413,18 @@ impl Ui {
                 self.settings.show_date,
                 SettingChange::ShowDate,
             ),
-        ].into_iter().filter(|(id, _, _, _)| !cfg!(target_os = "android") || *id != "wheel_advance").enumerate() {
-            let y = 386. + row as f32 * 50.;
+            (
+                "mark_choices",
+                "标记已选过的选项",
+                self.settings.mark_choices,
+                SettingChange::MarkChoices,
+            ),
+        ]
+        .into_iter()
+        .filter(|(id, _, _, _)| !cfg!(target_os = "android") || *id != "wheel_advance")
+        .enumerate()
+        {
+            let y = row_y(row as u8 + 3);
             Self::settings_label(f, &format!("{id}_label"), label, y);
             self.settings_toggle(f, id, 375., y, value, change);
         }
@@ -415,23 +444,24 @@ impl Ui {
                         .join(" / ")
                 )
             },
-            [510., 394., 280., 30.],
+            [510., row_y(3) + 8., 280., 30.],
             18.,
             MUTED,
         );
-        if !cfg!(target_os = "android") { f.text(
-            "wheel_help",
-            match self.settings.bindings.owner("WheelDown") {
-                Some((crate::bindings::Shortcut::Advance, _)) => {
-                    "控制向下滚动是否推进对话。".into()
-                }
-                Some((group, _)) => format!("向下滚动可{}", group.title()),
-                None => "滚轮向下未绑定".into(),
-            },
-            [510., 444., 290., 30.],
-            18.,
-            MUTED,
-        );
+        if !cfg!(target_os = "android") {
+            f.text(
+                "wheel_help",
+                match self.settings.bindings.owner("WheelDown") {
+                    Some((crate::bindings::Shortcut::Advance, _)) => {
+                        "控制向下滚动是否推进对话。".into()
+                    }
+                    Some((group, _)) => format!("向下滚动可{}", group.title()),
+                    None => "滚轮向下未绑定".into(),
+                },
+                [510., row_y(4) + 8., 290., 30.],
+                18.,
+                MUTED,
+            );
         }
         self.settings_preview(f, "reading", [835., 236., 310., 250.], true);
         self.button(
@@ -502,7 +532,8 @@ impl Ui {
             self.settings.text_mode,
             [x + 16., y + 46., w - 32., h - 56.],
             22.,
-            1, &self.font_preferences,
+            1,
+            &self.font_preferences,
         );
         // Anchor the speaker badge to the actual text, including bilingual
         // layouts, instead of leaving it at a fixed height over a short line.

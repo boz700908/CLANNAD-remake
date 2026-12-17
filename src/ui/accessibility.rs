@@ -1,0 +1,1072 @@
+//! Semantic focus for the game-owned accessibility interface. Geometry is only
+//! used for exploration and highlighting; identity and order come from controls.
+use super::*;
+use clannad_remake::accessibility::{Output, gesture};
+use std::collections::HashMap;
+use winit::keyboard::{Key, NamedKey};
+mod content;
+
+pub(super) fn action_semantic(action: &Action) -> Option<(String, String)> {
+    let (id, name) = match action {
+        Action::Back => ("back".into(), "返回".into()),
+        Action::Quit => ("quit".into(), "退出游戏".into()),
+        Action::Continue => ("continue".into(), "继续上次阅读".into()),
+        Action::Open(view) => (
+            format!("open/{view:?}"),
+            match view {
+                View::Play => "继续阅读",
+                View::Title => "返回标题",
+                View::Save => "存档",
+                View::Load => "读取存档",
+                View::Settings => "环境设置",
+                View::History => "历史记录",
+                View::Timeline => "剧情时间线",
+                View::Extras => "特别收录",
+                View::MusicRoom => "音乐鉴赏",
+                View::CgGallery => "CG鉴赏",
+                View::Achievements => "成就",
+                View::Credits => "制作人员",
+                View::Fonts => "文本与字体",
+                View::TitleConfirm => "返回标题",
+                View::QuitConfirm => "退出游戏",
+                View::AfterStoryConfirm => "开始 After Story",
+                View::Pause => "菜单",
+                View::Continue => "续读目录",
+                View::LegacyImport => "导入旧存档",
+                View::Scenes => "开场场景",
+                View::End => "章节结束",
+            }
+            .into(),
+        ),
+        Action::ArchiveDecide(yes) => (
+            format!("confirm/{yes}"),
+            if *yes { "确定" } else { "取消" }.into(),
+        ),
+        Action::ConfirmReset => ("confirm/true".into(), "确认重置".into()),
+        Action::CancelReset => ("confirm/false".into(), "取消".into()),
+        Action::ArchiveRead => ("archive/read".into(), "读取选中的存档".into()),
+        Action::ArchiveMode(branch) => (
+            format!("archive/mode/{branch}"),
+            if *branch {
+                "分支自动存档"
+            } else {
+                "普通存档"
+            }
+            .into(),
+        ),
+        Action::ArchivePage(page) => (format!("archive/page/{page}"), format!("第{}页", page + 1)),
+        Action::Replay => ("replay".into(), "重听语音".into()),
+        Action::Auto => ("auto".into(), "自动阅读".into()),
+        Action::Fullscreen => ("fullscreen".into(), "全屏".into()),
+        Action::HistoryLanguages => ("history/languages".into(), "字幕语言".into()),
+        Action::CloseHistory => ("history/close".into(), "关闭历史记录".into()),
+        Action::ResetSettings => ("settings/reset".into(), "恢复默认设置".into()),
+        Action::ResetFonts => ("fonts/reset".into(), "重置字体".into()),
+        Action::TextMode(mode) => (format!("text/mode/{mode:?}"), mode.label().into()),
+        Action::HistoryLanguage(mode) => (format!("history/mode/{mode:?}"), mode.label().into()),
+        Action::FontDropdown(target) => (format!("fonts/choose/{target:?}"), "选择字体".into()),
+        Action::SelectFont(target, name) => (format!("fonts/{target:?}/{name}"), name.clone()),
+        Action::FontSizeInput => ("fonts/size/input".into(), "输入字号".into()),
+        Action::FontSearch => ("fonts/search".into(), "搜索字体".into()),
+        Action::CloseFontColor => ("fonts/color/close".into(), "关闭颜色设置".into()),
+        Action::ReviewSearch => ("review/search".into(), "搜索章节".into()),
+        Action::ReviewClearSearch => ("review/clear".into(), "清除搜索".into()),
+        Action::Save(slot) => (
+            format!("save/{slot}"),
+            if *slot == 0 {
+                "快速存档".into()
+            } else {
+                format!("保存到存档{slot}")
+            },
+        ),
+        Action::Load(slot) => (
+            format!("load/{slot}"),
+            if *slot == 0 {
+                "读取快速存档".into()
+            } else {
+                format!("读取存档{slot}")
+            },
+        ),
+        Action::FinishHistoryJump => ("history/finish".into(), "完成回溯".into()),
+        Action::SettingsShortcut(index) => (
+            format!("settings/shortcut/{index}"),
+            crate::bindings::Shortcut::ALL.get(*index)?.title().into(),
+        ),
+        Action::Binding(action) => {
+            use bindings::BindingAction as B;
+            match action {
+                B::Edit(group, slot) => (
+                    format!("binding/{group:?}/{slot}"),
+                    format!("{}，第{}个绑定", group.title(), slot + 1),
+                ),
+                B::Input(input) => (
+                    format!("binding/input/{input}"),
+                    crate::bindings::label(input).into(),
+                ),
+                B::Cancel => ("binding/cancel".into(), "取消绑定".into()),
+                B::Remove => ("binding/remove".into(), "解除绑定".into()),
+                B::Confirm => ("binding/confirm".into(), "确认修改绑定".into()),
+            }
+        }
+        Action::Slider(target) => (
+            format!("settings/slider/{target:?}"),
+            Ui::accessibility_slider_name(*target),
+        ),
+        Action::ReviewPage(delta) => (
+            format!("review/page/{delta}"),
+            if *delta < 0 { "上一页" } else { "下一页" }.into(),
+        ),
+        Action::ReviewChapterPage(delta) => (
+            format!("review/chapters/page/{delta}"),
+            if *delta < 0 {
+                "上一页章节"
+            } else {
+                "下一页章节"
+            }
+            .into(),
+        ),
+        Action::FontEditTarget(target) => (
+            format!("fonts/target/{target:?}"),
+            format!(
+                "编辑{}字体",
+                match target {
+                    FontTarget::Game => "中文",
+                    FontTarget::Japanese => "日文",
+                    FontTarget::Ui => "界面",
+                }
+            ),
+        ),
+        Action::FontSizeReset(target) => (format!("fonts/reset/{target:?}"), "恢复默认字号".into()),
+        Action::FontStyle(target, _) => (format!("fonts/style/{target:?}"), "切换字体粗细".into()),
+        Action::FontShadow(target) => (format!("fonts/shadow/{target:?}"), "文字阴影".into()),
+        Action::OpenFontColor(color) => (
+            format!("fonts/color/{color:?}"),
+            format!("设置{}", color.label()),
+        ),
+        Action::FontColorPreset(rgb) => (
+            format!("fonts/preset/{rgb:?}"),
+            format!("颜色，红{}，绿{}，蓝{}", rgb[0], rgb[1], rgb[2]),
+        ),
+        Action::FontScope(all) => (
+            format!("fonts/scope/{all}"),
+            if *all { "全部字体" } else { "推荐字体" }.into(),
+        ),
+        Action::FontDropdownScroll(delta) => (
+            format!("fonts/scroll/{delta}"),
+            if *delta < 0 {
+                "上一页字体"
+            } else {
+                "下一页字体"
+            }
+            .into(),
+        ),
+        Action::VoicePreview(i) => (
+            format!("voice/preview/{i}"),
+            format!("试听{}", crate::audio::VOICE_CHARACTERS.get(*i)?.name),
+        ),
+        Action::SelectVoice(i) => (
+            format!("voice/select/{i}"),
+            crate::audio::VOICE_CHARACTERS.get(*i)?.name.into(),
+        ),
+        Action::RequestReset(scope) => (format!("settings/reset/{scope:?}"), "恢复默认设置".into()),
+        Action::ReturnFromSettings => ("settings/return".into(), "返回剧情".into()),
+        Action::Controller(control) => {
+            use gamepad::Control as C;
+            match control {
+                C::Surface(pad) => (
+                    format!("controller/surface/{pad}"),
+                    if *pad { "手柄设置" } else { "键鼠设置" }.into(),
+                ),
+                C::Follow => ("controller/follow".into(), "自动跟随输入设备".into()),
+                C::Capture(action) => (
+                    format!("controller/bind/{action:?}"),
+                    format!("修改{}按键", action.title()),
+                ),
+                C::Cancel => ("confirm/false".into(), "取消绑定".into()),
+                C::Swap => ("confirm/true".into(), "确认交换按键".into()),
+                C::Icons => ("controller/icons".into(), "手柄按键图标".into()),
+                C::Pick(button) => (
+                    format!("controller/button/{button:?}"),
+                    button
+                        .label(clannad_remake::gamepad::Family::Generic)
+                        .into(),
+                ),
+            }
+        }
+        _ => return None,
+    };
+    Some((id, name))
+}
+
+#[derive(Clone)]
+pub(super) struct Target {
+    pub id: String,
+    pub name: String,
+    pub rect: Rect,
+    pub action: Action,
+}
+pub(super) struct State {
+    pub output: Output,
+    origin: Instant,
+    scope: String,
+    targets: Vec<Target>,
+    focus: Option<String>,
+    saved: HashMap<String, String>,
+    pub shift: bool,
+    body_read: bool,
+    line_changed: bool,
+    suspended: bool,
+    pub gestures: gesture::Gestures,
+    clipboard: clannad_remake::accessibility::clipboard::Clipboard,
+    vibration: Option<u32>,
+    content_epoch: u64,
+    content_seen: std::collections::HashSet<String>,
+    content_clock: Option<u64>,
+    refreshing: bool,
+}
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            output: if cfg!(test) {
+                Output::silent()
+            } else {
+                Output::default()
+            },
+            origin: Instant::now(),
+            scope: String::new(),
+            targets: vec![],
+            focus: None,
+            saved: HashMap::new(),
+            shift: false,
+            body_read: false,
+            line_changed: true,
+            suspended: false,
+            gestures: Default::default(),
+            clipboard: Default::default(),
+            content_epoch: 0,
+            content_seen: Default::default(),
+            content_clock: None,
+            refreshing: false,
+            vibration: None,
+        }
+    }
+}
+impl State {
+    fn now(&self) -> u64 {
+        self.origin.elapsed().as_millis().min(u64::MAX as u128) as u64
+    }
+    fn current(&self) -> Option<&Target> {
+        self.targets
+            .iter()
+            .find(|t| Some(&t.id) == self.focus.as_ref())
+    }
+    fn answer(&mut self, text: String) {
+        if cfg!(feature = "accessibility") && !cfg!(test) && !self.suspended && !self.refreshing {
+            self.output.respond(text, self.now());
+        }
+    }
+}
+
+#[cfg(all(test, feature = "accessibility"))]
+mod tests {
+    use super::super::tests::temporary_ui;
+    use super::*;
+    #[test]
+    fn accessibility_story_navigation_never_advances_and_history_text_only_reads() {
+        let (mut ui, path) = temporary_ui("a11y-story-history");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        let cues = ui.director.tick(2000);
+        ui.apply_cues(cues);
+        ui.menu.tick(2000, false);
+        ui.frame();
+        assert_eq!(ui.accessibility.focus.as_deref(), Some("play/body"));
+        let before = ui.director.snapshot();
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        assert_eq!(ui.accessibility.focus.as_deref(), Some("history"));
+        assert_eq!(ui.director.snapshot(), before);
+        assert!(!ui.accessibility_auto_ready());
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert_eq!(ui.view, View::History);
+        ui.frame();
+        assert!(matches!(
+            ui.accessibility.current().map(|t| &t.action),
+            Some(Action::HistoryRead(_))
+        ));
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert_eq!(ui.view, View::History);
+        assert_eq!(ui.director.snapshot(), before);
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        assert!(
+            ui.accessibility.current().is_some_and(|t| matches!(
+                t.action,
+                Action::HistoryJump(_) | Action::HistoryVoice(_)
+            ))
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_speech_orders_primary_language_before_secondary() {
+        use crate::fonts::TextMode as M;
+        assert_eq!(
+            text::speech_languages(M::BilingualChinese),
+            [FontTarget::Game, FontTarget::Japanese]
+        );
+        assert_eq!(
+            text::speech_languages(M::BilingualJapanese),
+            [FontTarget::Japanese, FontTarget::Game]
+        );
+        let (mut ui, path) = temporary_ui("a11y-language");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        let cues = ui.director.tick(2000);
+        ui.apply_cues(cues);
+        ui.menu.tick(2000, false);
+        let chinese = ui.accessibility_body().unwrap();
+        ui.settings.text_mode = M::BilingualChinese;
+        assert!(ui.accessibility_body().unwrap().starts_with(&chinese));
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_history_focus_survives_resize_without_loading_or_replaying() {
+        let (mut ui, path) = temporary_ui("a11y-focus");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.perform(Action::Open(View::History));
+        ui.frame();
+        let id = ui.accessibility.focus.clone();
+        ui.cursor = (800., 200.);
+        ui.frame();
+        assert_eq!(ui.accessibility.focus, id);
+        assert_eq!(ui.view, View::History);
+        std::fs::remove_dir_all(path).ok();
+    }
+}
+
+impl Ui {
+    pub(super) fn accessibility_note_input(&mut self) {
+        if cfg!(feature = "accessibility") {
+            let now = self.accessibility.now();
+            self.accessibility.output.speech.note_input(now);
+        }
+    }
+    pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
+        self.accessibility.vibration.take()
+    }
+    fn accessibility_feedback(&mut self, kind: u8) {
+        self.audio.accessibility_feedback(kind);
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            self.accessibility.vibration = Some(if kind == 1 { 50 } else { 10 });
+        } else if self.controller.presentation.gamepad {
+            self.accessibility.vibration = Some(if kind == 1 { 150 } else { 60 });
+        }
+    }
+    pub fn accessibility_touch(
+        &mut self,
+        id: u64,
+        phase: gesture::Phase,
+        x: f32,
+        y: f32,
+    ) -> Signal {
+        let now = self.accessibility.now();
+        if matches!(phase, gesture::Phase::Start) {
+            self.accessibility.output.speech.note_input(now);
+        }
+        let actions = self.accessibility.gestures.update(id, phase, x, y, now);
+        let mut signal = Signal::None;
+        for action in actions {
+            signal = self.accessibility_gesture(action);
+        }
+        signal
+    }
+    pub(super) fn accessibility_focus(&mut self, id: &str) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        self.frame();
+        if self.accessibility.targets.iter().any(|t| t.id == id) {
+            self.accessibility.focus = Some(id.into());
+            self.accessibility_announce();
+        }
+    }
+    pub(super) fn accessibility_slider_name(target: settings_input::SliderTarget) -> String {
+        use settings_input::SliderTarget as S;
+        match target {
+            S::TextSpeed => "文字速度".into(),
+            S::Opacity => "对话框不透明度".into(),
+            S::Duck => "配音时音乐音量".into(),
+            S::Audio(bus) => format!("{}音量", Self::accessibility_audio_name(bus)),
+            S::Character(i) => format!("角色{}音量", i + 1),
+            S::FontSize(_) => "字号".into(),
+            S::FontColor(..) => "颜色分量".into(),
+            S::GamepadDeadzone => "手柄摇杆死区".into(),
+            S::GamepadScroll => "手柄滚动速度".into(),
+        }
+    }
+    fn accessibility_audio_name(bus: crate::audio::AudioBus) -> &'static str {
+        use crate::audio::AudioBus as B;
+        match bus {
+            B::Master => "总",
+            B::Music => "音乐",
+            B::Voice => "语音",
+            B::Effects => "音效",
+            B::System => "系统音效",
+            B::Movie => "影片",
+        }
+    }
+    pub(super) fn accessibility_setting_name(change: &settings::SettingChange) -> String {
+        use settings::SettingChange as S;
+        match change {
+            S::InstantText => "瞬间显示文字",
+            S::ShowDate => "显示日期",
+            S::SkipUnread => "快进未读",
+            S::MarkChoices => "标记已选选项",
+            S::WheelAdvance => "滚轮推进",
+            S::ClickSkipTransitions => "点击跳过转场",
+            S::ReduceCpu => "降低处理器使用",
+            S::HdArt => "高清画面",
+            S::OriginalArt(_) => "原版画面",
+            S::Fullscreen(_) => "全屏",
+            S::NoWindowAnimation => "关闭窗口动画",
+            S::AudioEnabled(bus) => return format!("{}开关", Self::accessibility_audio_name(*bus)),
+            S::BgmDucking => "配音时降低音乐",
+            S::MuteUnfocused => "失焦静音",
+            S::ContinueVoice => "换句后继续配音",
+            S::CharacterEnabled(i) => return format!("角色{}语音", i + 1),
+            S::AutoSpeed(_) => "自动阅读速度",
+            S::TransitionSpeed(_) => "演出速度",
+            S::TextSpeed(_) => "文字速度",
+            S::WindowOpacity(_) => "对话框不透明度",
+            S::DuckVolume(_) => "配音时音乐音量",
+            S::AudioVolume(bus, _) => {
+                return format!("{}音量", Self::accessibility_audio_name(*bus));
+            }
+            S::CharacterVolume(i, _) => return format!("角色{}音量", i + 1),
+            S::GamepadDeadzone(_) => "手柄摇杆死区",
+            S::GamepadScroll(_) => "手柄滚动速度",
+            S::FontSize(..) => "字号",
+            S::FontColor(..) => "颜色",
+        }
+        .into()
+    }
+    pub(super) fn accessibility_notify(&mut self, text: &str) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        self.accessibility.answer(text.to_owned());
+    }
+    pub(super) fn accessibility_new_line(&mut self) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        let a = &mut self.accessibility;
+        a.output.cancel_normal();
+        a.body_read = false;
+        a.line_changed = true;
+    }
+    fn accessibility_body(&self) -> Option<String> {
+        if self.view != View::Play
+            || self.hidden
+            || !self.director.is_message()
+            || self.director.state.effects.message_clear
+            || self.menu.closing()
+            || self.director.state.window.opacity(self.director.now_ms) <= 0.
+            || !self.director.choice_options().is_empty()
+        {
+            return None;
+        }
+        let node = self.engine.node();
+        Some(
+            text::speech_languages(self.settings.text_mode)
+                .iter()
+                .filter_map(|target| {
+                    let japanese = *target == FontTarget::Japanese;
+                    let text =
+                        self.resolve_node_names(node, text::source_text(node, *target), japanese);
+                    if text.trim().is_empty() {
+                        return None;
+                    }
+                    let name = self.resolve_node_names(
+                        node,
+                        if japanese {
+                            node.speaker_japanese()
+                        } else {
+                            &node.speaker
+                        },
+                        japanese,
+                    );
+                    Some(if name.is_empty() {
+                        text
+                    } else {
+                        format!("{name}，{text}")
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join("，"),
+        )
+    }
+    pub(super) fn accessibility_tick(&mut self) {
+        if !cfg!(feature = "accessibility")
+            || self.accessibility.suspended
+            || self.accessibility.refreshing
+        {
+            return;
+        }
+        let now = self.accessibility.now();
+        let actions = self.accessibility.gestures.tick(now);
+        for action in actions {
+            self.accessibility_gesture(action);
+        }
+        self.accessibility.output.tick(now);
+        if self.accessibility.output.take_failure() {
+            self.toast = Some((
+                "无障碍朗读通道不可用，请检查读屏或系统语音服务。自动阅读不会永久等待。".into(),
+                Instant::now(),
+            ));
+        }
+        if self.view == View::Play && !self.hidden && !self.is_fast_forwarding() {
+            for (key, text) in content::events(self) {
+                if self.accessibility.content_seen.insert(key.clone()) && !cfg!(test) {
+                    let epoch = self.accessibility.content_epoch;
+                    self.accessibility.output.subtitle(epoch, key, text, now);
+                }
+            }
+            self.accessibility.content_clock = Some(self.director.now_ms);
+        }
+        if self.accessibility.focus.as_deref() == Some("play/body")
+            && !self.accessibility.body_read
+            && !self.skipping
+            && !self.skip_held
+            && let Some(text) = self.accessibility_body()
+        {
+            let voice = if self.director.state.effects.message_voice_bound {
+                self.director.state.effects.message_voice.as_deref()
+            } else {
+                self.engine.node().voice.as_deref()
+            };
+            let waiting = voice.is_some_and(|id| self.audio.speaking_clip(id));
+            if !waiting {
+                self.accessibility.body_read = true;
+                self.accessibility.answer(text);
+            }
+        }
+    }
+    pub(super) fn accessibility_auto_ready(&self) -> bool {
+        !cfg!(feature = "accessibility")
+            || (self.accessibility.focus.as_deref() == Some("play/body")
+                && self.accessibility.body_read
+                && !self.accessibility.output.speech.busy())
+    }
+    pub(super) fn accessibility_before_action(&mut self, action: &Action) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        if matches!(
+            action,
+            Action::Jump(_)
+                | Action::Rollback
+                | Action::Load(_)
+                | Action::HistoryJump(_)
+                | Action::Start(_)
+                | Action::StartAfterStory
+                | Action::Skip
+                | Action::ToggleDialogue
+                | Action::Open(_)
+                | Action::Back
+                | Action::CloseHistory
+        ) {
+            let a = &mut self.accessibility;
+            a.output.clear();
+            if !matches!(
+                action,
+                Action::Open(_) | Action::Back | Action::CloseHistory
+            ) {
+                a.content_seen.clear();
+                a.content_clock = None;
+                a.content_epoch = a.content_epoch.wrapping_add(1);
+            }
+        }
+    }
+    pub fn accessibility_suspend(&mut self, suspended: bool) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        if self.accessibility.suspended == suspended {
+            return;
+        }
+        let a = &mut self.accessibility;
+        a.suspended = suspended;
+        a.output.clear();
+        a.content_clock = None;
+        a.body_read = false;
+        let releases = a.gestures.cancel();
+        for action in releases {
+            self.accessibility_gesture(action);
+        }
+        if !suspended {
+            self.accessibility_announce();
+        }
+    }
+    pub(super) fn accessibility_frame(&mut self, frame: &mut Frame) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        let mut targets = vec![];
+        if let Some(name) = self.accessibility_body() {
+            targets.push(Target {
+                id: "play/body".into(),
+                name,
+                rect: [80., 480., 1120., 200.],
+                action: Action::Advance,
+            });
+        } else if self.view == View::Play && self.hidden {
+            targets.push(Target {
+                id: "play/show".into(),
+                name: "显示对话框".into(),
+                rect: [0., 0., 1280., 720.],
+                action: Action::ToggleDialogue,
+            });
+        }
+        for b in &self.buttons {
+            if b.rect[2] > 1200. && b.rect[3] > 650. {
+                continue;
+            }
+            let semantic = b.semantic.clone().or_else(|| {
+                if let Action::Gallery(control) = &b.action {
+                    self.accessibility_gallery_control(control)
+                } else {
+                    action_semantic(&b.action)
+                }
+            });
+            if let Some((id, name)) = semantic {
+                if targets.iter().all(|t| t.id != id) {
+                    targets.push(Target {
+                        id: id.clone(),
+                        name: name.clone(),
+                        rect: b.rect,
+                        action: b.action.clone(),
+                    });
+                }
+            }
+        }
+        if self.view == View::History {
+            let mut rows = self.accessibility_history_targets();
+            rows.append(&mut targets);
+            targets = rows;
+        }
+        if self.view == View::MusicRoom {
+            let mut tracks = self.accessibility_music_targets();
+            tracks.append(&mut targets);
+            targets = tracks;
+        }
+        if self.view == View::CgGallery {
+            let mut groups = self.accessibility_gallery_targets();
+            targets.retain(|t| !groups.iter().any(|g| g.id == t.id));
+            groups.append(&mut targets);
+            targets = groups;
+        }
+        if self.view == View::Achievements {
+            let mut rows = self.accessibility_achievement_targets();
+            targets.retain(|t| {
+                !matches!(
+                    t.action,
+                    Action::Achievement(achievements::Control::Pick(_))
+                )
+            });
+            rows.append(&mut targets);
+            targets = rows;
+        }
+        if self.view == View::Timeline {
+            // Explicit semantic regions, independent of the renderer's draw order.
+            targets.sort_by_key(|t| {
+                if t.id == "timeline/tree" {
+                    1
+                } else if t.id.starts_with("timeline/details/") || t.id.starts_with("tl-detail-") {
+                    2
+                } else {
+                    0
+                }
+            });
+        }
+        if self.view == View::Credits {
+            let staff = [
+                ("原作", "Key"),
+                ("剧本", "麻枝 准、魁、涼元悠一"),
+                ("原作原画", "樋上いたる"),
+                ("音乐", "折戸伸治、戸越まごめ、麻枝 准"),
+                (
+                    "简体中文翻译",
+                    "澄空、同话、sanpaji、Miya、滨北诚司、suzutan、Mirau",
+                ),
+                ("翻译指导", "toku（澄空）"),
+                (
+                    "重制制作",
+                    "Murongxin，程序与界面设计、美术重绘、剧情演出适配",
+                ),
+            ];
+            for (i, (role, name)) in staff.into_iter().enumerate() {
+                targets.insert(
+                    i,
+                    Target {
+                        id: format!("staff/{i}"),
+                        name: format!("{role}，{name}"),
+                        rect: [628., 130. + i as f32 * 60., 570., 55.],
+                        action: Action::Ignore,
+                    },
+                );
+            }
+        }
+        if self.view == View::Settings && self.settings_tab == 3 && self.panel.reset.is_none() {
+            for (i, character) in crate::audio::VOICE_CHARACTERS.iter().enumerate() {
+                if !targets
+                    .iter()
+                    .any(|t| matches!(t.action,Action::SelectVoice(index) if index==i))
+                {
+                    targets.push(Target {
+                        id: format!("voice/select/{i}"),
+                        name: character.name.into(),
+                        rect: [
+                            490. + (i % 4) as f32 * 166.,
+                            281. + (i / 4) as f32 * 38.,
+                            162.,
+                            36.,
+                        ],
+                        action: Action::SelectVoice(i),
+                    });
+                }
+            }
+        }
+        // An active choice owns focus. The underlying message must not be confirmed.
+        if self.view == View::Play && !self.director.choice_options().is_empty() {
+            targets.retain(|t| matches!(t.action, Action::Choice(_)));
+        }
+        let mut scope = self.accessibility_scope();
+        if !scope.ends_with("/confirm") && targets.iter().any(|t| t.id.starts_with("confirm/")) {
+            scope.push_str("/confirm");
+        }
+        if scope.ends_with("/confirm") {
+            targets.retain(|t| t.id.starts_with("confirm/"));
+            targets.sort_by_key(|t| t.id != "confirm/false");
+        }
+        let a = &mut self.accessibility;
+        let changed = scope != a.scope;
+        if changed {
+            let natural_end =
+                a.scope.starts_with("Play") && matches!(self.view, View::Title | View::End);
+            if let Some(id) = a.focus.take() {
+                a.saved.insert(a.scope.clone(), id);
+            }
+            a.scope = scope;
+            a.focus = a.saved.get(&a.scope).cloned();
+            if a.scope.ends_with("/confirm") {
+                a.focus = None;
+            }
+            if natural_end {
+                a.output.cancel_normal();
+            } else {
+                a.output.clear();
+            }
+            a.body_read = false;
+            if self.view == View::History && a.focus.is_none() {
+                a.focus = targets
+                    .iter()
+                    .rev()
+                    .find(|t| matches!(t.action, Action::HistoryRead(_)))
+                    .map(|t| t.id.clone());
+            }
+        }
+        if a.line_changed && self.view == View::Play && targets.iter().any(|t| t.id == "play/body")
+        {
+            a.focus = Some("play/body".into());
+            a.line_changed = false;
+        }
+        let previous = a.focus.clone();
+        a.targets = targets;
+        if a.current().is_none() {
+            a.focus = a.targets.first().map(|t| t.id.clone());
+        }
+        if changed || previous != a.focus {
+            self.accessibility_announce();
+        }
+        if let Some(target) = self.accessibility.current() {
+            let [x, y, w, h] = target.rect;
+            let c = [0.9, 0.65, 0.12, 1.];
+            for rect in [
+                [x, y, w, 2.],
+                [x, y + h - 2., w, 2.],
+                [x, y, 2., h],
+                [x + w - 2., y, 2., h],
+            ] {
+                frame.rect(rect, c);
+            }
+        }
+        self.accessibility_tick();
+    }
+    fn accessibility_scope(&self) -> String {
+        let mut scope = format!("{:?}", self.view);
+        if self.view == View::Settings {
+            scope.push_str(&format!("/{}", self.settings_tab));
+        }
+        if self.buttons.iter().any(|b| {
+            b.semantic
+                .as_ref()
+                .is_some_and(|(id, _)| id.starts_with("confirm/"))
+        }) {
+            scope.push_str("/confirm");
+        }
+        if self.view == View::Play && !self.director.choice_options().is_empty() {
+            scope.push_str("/choices");
+        }
+
+        scope
+    }
+    fn accessibility_announce(&mut self) {
+        let Some(target) = self.accessibility.current().cloned() else {
+            return;
+        };
+        if let Action::Choice(index) = target.action {
+            self.accessibility_choice_focus(index);
+        }
+        if let Action::HistoryRead(index)
+        | Action::HistoryJump(index)
+        | Action::FavoriteLine(index) = target.action
+        {
+            self.accessibility_history_reveal(index);
+        } else if target.id.starts_with("history/")
+            && let Some(index) = target.id.split('/').nth(1).and_then(|s| s.parse().ok())
+        {
+            self.accessibility_history_reveal(index);
+        }
+        if let Action::Music(music_room::Control::Track(index)) = target.action {
+            self.accessibility_music_reveal(index);
+        }
+        if let Action::Gallery(cg_gallery::Control::Group(index)) = target.action {
+            self.accessibility_gallery_reveal(index);
+        }
+        if let Action::Achievement(achievements::Control::Pick(id)) = target.action {
+            self.accessibility_achievement_reveal(id);
+        }
+        if let Action::SelectVoice(index) = target.action {
+            self.settings_design.scroll_voice_to(index);
+        }
+        if target.id == "play/body" {
+            self.accessibility.body_read = false;
+            self.accessibility_tick();
+        } else {
+            self.accessibility.answer(target.name);
+        }
+    }
+    fn accessibility_move(&mut self, delta: i32) {
+        let a = &mut self.accessibility;
+        if a.targets.is_empty() {
+            return;
+        }
+        let at = a
+            .targets
+            .iter()
+            .position(|t| Some(&t.id) == a.focus.as_ref())
+            .unwrap_or(0);
+        let at = (at as i32 + delta).rem_euclid(a.targets.len() as i32) as usize;
+        let next = a.targets[at].id.clone();
+        if a.focus.as_ref() != Some(&next) {
+            a.focus = Some(next);
+            let now = a.now();
+            a.output.speech.note_input(now);
+            self.accessibility_feedback(2);
+            self.accessibility_announce();
+        }
+    }
+    pub(super) fn accessibility_key(&mut self, key: &Key) -> Option<Signal> {
+        if cfg!(feature = "accessibility") && self.accessibility_legacy_editing() {
+            if matches!(
+                key,
+                Key::Named(NamedKey::Tab | NamedKey::ArrowUp | NamedKey::ArrowDown)
+            ) {
+                self.accessibility_legacy_blur();
+            } else {
+                return None;
+            }
+        }
+        if !cfg!(feature = "accessibility")
+            || self.text_search_active()
+            || self.inputs.edit.is_some()
+            || self.accessibility_capturing()
+        {
+            return None;
+        }
+        self.accessibility.refreshing = true;
+        self.frame();
+        self.accessibility.refreshing = false;
+        let now = self.accessibility.now();
+        self.accessibility.output.speech.note_input(now);
+        if self.view == View::Timeline
+            && self.accessibility.focus.as_deref() == Some("timeline/tree")
+            && let Some(signal) = self.accessibility_timeline_key(key)
+        {
+            return Some(signal);
+        }
+        match key {
+            Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
+                if self.view == View::MusicRoom =>
+            {
+                let direction = if matches!(key, Key::Named(NamedKey::ArrowLeft)) {
+                    -1
+                } else {
+                    1
+                };
+                let action = self.accessibility.current().map(|t| t.action.clone());
+                match action {
+                    Some(Action::Music(music_room::Control::Seek(_))) => {
+                        self.perform(Action::Music(music_room::Control::Seek(direction * 5000)));
+                        self.frame();
+                        self.accessibility_announce();
+                    }
+                    Some(Action::Music(music_room::Control::Volume(_))) => {
+                        self.perform(Action::Music(music_room::Control::Volume(
+                            direction as f32 * 0.05,
+                        )));
+                        self.frame();
+                        self.accessibility_announce();
+                    }
+                    _ => self.accessibility_move(direction as i32),
+                }
+            }
+            Key::Character(c)
+                if self.accessibility.shift
+                    && (c.eq_ignore_ascii_case("c") || c.eq_ignore_ascii_case("d")) =>
+            {
+                self.accessibility_copy(c.eq_ignore_ascii_case("d"));
+            }
+            Key::Named(
+                NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Home | NamedKey::End,
+            ) if self
+                .accessibility
+                .current()
+                .is_some_and(|t| matches!(t.action, Action::Slider(_))) =>
+            {
+                let Action::Slider(target) = self.accessibility.current()?.action else {
+                    unreachable!()
+                };
+                let (min, max, step) = Self::slider_range(target);
+                let old = self.slider_value(target);
+                let value = match key {
+                    Key::Named(NamedKey::Home) => min,
+                    Key::Named(NamedKey::End) => max,
+                    Key::Named(NamedKey::ArrowLeft) => old - step,
+                    _ => old + step,
+                }
+                .clamp(min, max);
+                let result = self.change_setting(Self::slider_change(target, value - old));
+                self.accessibility_notify(&format!("{value:.2}"));
+                return Some(result);
+            }
+            Key::Named(NamedKey::Tab) => {
+                self.accessibility_move(if self.accessibility.shift { -1 } else { 1 });
+            }
+            Key::Named(NamedKey::ArrowUp) => self.accessibility_move(-1),
+            Key::Named(NamedKey::ArrowDown) => self.accessibility_move(1),
+            Key::Named(NamedKey::Enter | NamedKey::Space)
+                if !self.accessibility.targets.is_empty() =>
+            {
+                let target = self.accessibility.current()?.clone();
+                self.accessibility_feedback(0);
+                if matches!(target.action, Action::Ignore) {
+                    self.accessibility.answer(target.name);
+                    return Some(Signal::None);
+                }
+                let achievement_details = matches!(
+                    target.action,
+                    Action::Achievement(
+                        achievements::Control::Pick(_) | achievements::Control::Reveal
+                    )
+                );
+                let result = self.perform(target.action);
+                self.frame();
+                if achievement_details {
+                    self.accessibility.focus = Some("achievement/details".into());
+                    self.accessibility_announce();
+                }
+                if let Some(current) = self
+                    .accessibility
+                    .current()
+                    .filter(|t| t.id == target.id && t.name != target.name)
+                    .cloned()
+                {
+                    self.accessibility.answer(current.name);
+                }
+                return Some(result);
+            }
+            Key::Named(NamedKey::Enter | NamedKey::Space) if self.view == View::Title => {
+                self.title.finish(); // This press only finishes the introduction.
+            }
+            _ => return None,
+        }
+        Some(Signal::None)
+    }
+    pub(super) fn accessibility_gesture(&mut self, action: gesture::Action) -> Signal {
+        use gesture::Action as G;
+        match action {
+            G::Copy => self.accessibility_copy(false),
+            G::AppendCopy => self.accessibility_copy(true),
+            G::Up | G::Down | G::Confirm => {
+                let key = Key::Named(match action {
+                    G::Up => NamedKey::ArrowUp,
+                    G::Down => NamedKey::ArrowDown,
+                    _ => NamedKey::Enter,
+                });
+                return self.accessibility_key(&key).unwrap_or(Signal::None);
+            }
+            G::Cancel => {
+                self.accessibility_feedback(1);
+                self.escape();
+            }
+            G::Skip => return self.perform(Action::Skip),
+            G::SkipHoldStart => {
+                self.set_skip_held(true);
+                self.accessibility.vibration = Some(20);
+            }
+            G::SkipHoldEnd => self.set_skip_held(false),
+            G::Explore(x, y) => {
+                if self.view == View::Timeline && self.accessibility_timeline_explore(x, y) {
+                    self.accessibility.focus = Some("timeline/tree".into());
+                    return Signal::None;
+                }
+                let target = self
+                    .accessibility
+                    .targets
+                    .iter()
+                    .rev()
+                    .find(|t| contains(t.rect, (x, y)))
+                    .map(|t| t.id.clone());
+                if target.is_some() && target != self.accessibility.focus {
+                    self.accessibility.focus = target;
+                    self.accessibility_announce();
+                }
+            }
+            G::Left | G::Right => {
+                let key = Key::Named(if action == G::Left {
+                    NamedKey::ArrowLeft
+                } else {
+                    NamedKey::ArrowRight
+                });
+                return self.accessibility_key(&key).unwrap_or(Signal::None);
+            }
+        }
+        Signal::None
+    }
+    pub(super) fn accessibility_copy(&mut self, append: bool) {
+        let text = self.accessibility.output.speech.last_content().to_owned();
+        if text.is_empty() {
+            self.accessibility_notify("没有可复制的朗读内容");
+            return;
+        }
+        match self.accessibility.clipboard.copy(&text, append) {
+            Ok(()) => self.accessibility_notify(if append {
+                "已追加复制"
+            } else {
+                "已复制"
+            }),
+            Err(error) => self.accessibility_notify(&format!("复制失败，{error}")),
+        }
+    }
+}

@@ -169,9 +169,7 @@ struct Layout {
 impl Dialog {
     fn layout(&self) -> Layout {
         // Match the 1280 × 720 preview. A short question needs no reserved body row.
-        let width = if self.question.chars().count() <= 8
-            && self.detail.lines().count() <= 1
-        {
+        let width = if self.question.chars().count() <= 8 && self.detail.lines().count() <= 1 {
             414.
         } else if self.portrait.is_some() {
             458.
@@ -352,7 +350,11 @@ impl Ui {
         let (question, accept, yes) = if quit {
             ("确定退出游戏吗？", "退出游戏", Action::Quit)
         } else if ask {
-            ("直接进入 After Story？", "确认进入", Action::StartAfterStory)
+            (
+                "直接进入 After Story？",
+                "确认进入",
+                Action::StartAfterStory,
+            )
         } else {
             ("返回标题画面？", "返回标题", Action::Open(View::Title))
         };
@@ -423,13 +425,24 @@ impl Ui {
             ),
             ResetScope::All => (
                 "恢复所有设置？".into(),
-                if cfg!(target_os = "android") { "所有环境设置和文字样式将恢复默认。\n存档和已读记录会保留。" } else { "所有环境设置、文字样式和窗口模式将恢复默认。\n存档和已读记录会保留。" },
+                if cfg!(target_os = "android") {
+                    "所有环境设置和文字样式将恢复默认。\n存档和已读记录会保留。"
+                } else {
+                    "所有环境设置、文字样式和窗口模式将恢复默认。\n存档和已读记录会保留。"
+                },
                 "恢复全部设置",
                 None,
             ),
             ResetScope::Page(i) => {
                 let (name, detail) = match i {
-                    0 => ("显示", if cfg!(target_os = "android") { "画面动画、不透明度和帧率限制将恢复默认。" } else { "窗口模式、动画、不透明度和帧率限制将恢复默认。" }),
+                    0 => (
+                        "显示",
+                        if cfg!(target_os = "android") {
+                            "画面动画、不透明度和帧率限制将恢复默认。"
+                        } else {
+                            "窗口模式、动画、不透明度和帧率限制将恢复默认。"
+                        },
+                    ),
                     1 => ("阅读", "文字速度、自动阅读、快进等选项将恢复默认。"),
                     2 => (
                         "声音",
@@ -547,7 +560,7 @@ impl Ui {
         label_at(
             frame,
             heading_id,
-            dialog.question,
+            &dialog.question,
             [x + 40., y + 26., width - 80., 42.],
             size,
             paper.ink,
@@ -558,7 +571,7 @@ impl Ui {
             label_at(
                 frame,
                 "confirm_detail",
-                dialog.detail,
+                &dialog.detail,
                 [x + 24., y + 74., width - 48., height],
                 17.,
                 paper.muted,
@@ -588,7 +601,17 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            self.buttons.push(Button { rect, action });
+            let spoken = if !accept {
+                format!("{}，{}，{label}", dialog.question, dialog.detail)
+            } else {
+                label.into()
+            };
+            self.buttons.push(Button::named(
+                format!("confirm/{accept}"),
+                spoken,
+                rect,
+                action,
+            ));
         }
     }
 }
