@@ -6,16 +6,16 @@
 
 | 范围 | 实际检查 | 结果及限制 |
 | --- | --- | --- |
-| 共享手势、树导航、朗读队列 | Windows 与 Linux 上的 12 项状态机测试 | 通过。覆盖双击、双指抬起、长按释放、普通队列、完整字幕队列、未知完成估时和自然结束。 |
+| 共享手势、树导航、朗读队列 | Windows 与 Linux 上的 14 项状态机测试 | 通过。覆盖双击、双指抬起、长按释放、普通队列、完整字幕队列、未知完成估时、自然结束和 Linux 停止超时。 |
 | 剧情与历史 | Windows 上 3 项真实 Ui 集成测试 | 通过。上下移动不推进；历史文本确认不跳转；主语言先读；保持焦点；尚不能代替读屏听感。 |
-| 时间线 | Windows 上统一树集成测试 | 通过。场景单父目录，四级结构，浏览及查看详情不启动剧情读取。布局索引共 7010 个场景均有目录父项。 |
-| Windows 构建 | accessibility feature 全项目检查、可执行链接、--version、--audio-policy | 已通过一次完整构建。随后功能改动仍需最终复编、打包与整流程测试。main 的资源总量超过 PE 2 GiB 上限，已移植上游 Windows 分支的 standard.pak 方式。 |
+| 时间线 | Windows 上 19 项、iOS 移动坐标上 24 项集成测试 | 通过。场景单父目录，四级结构，浏览及查看详情不启动剧情读取；覆盖搜索、收藏、防剧透、平板安全区和边缘触摸探索。 |
+| Windows 构建 | accessibility feature 全项目检查、可执行链接、--version、--audio-policy | 通过；测试包已核对 `standard.pak`、音频工具、无障碍说明和许可。 |
 | Windows Tolk | 动态加载、驱动检测、HasSpeech、卸载 | 通过，检测到 BoyPCReader；未以此声称听感验收通过。已补携 x64/x86/arm64 CPyMO 同源库及所需 VC 运行库。 |
-| Linux | Ubuntu 24.04 容器全项目检查、12 项共享测试 | 通过；已安装 Speech Dispatcher、eSpeak NG、图形、音频与构建依赖。仍需真实语音服务及整流程测试。 |
+| Linux | Ubuntu 24.04 容器全项目检查、14 项共享测试 | 通过；Speech Dispatcher 停止超时不会阻塞退出。仍需真实语音服务及整流程测试。 |
 | Android 编译 | arm64 全项目交叉检查、全部宿主 Java 编译 | 已通过。Android NDK r29、API 35/36、build-tools 35/36、JDK 已准备；已生成无障碍开发 APK。 |
 | Android 设备 | Android 16 arm64，后台 instrumentation | 最新测试通过：168 次记录的读屏请求，真实系统 TTS 生成 WAV、收到完成回调；无声音播放、无 Activity 启动。前台应用与 enabled_accessibility_services 均未变化。 |
 | Android 接口效果 | 实际暂停/恢复各读屏 | 未验证。上述测试截获广播与服务请求，验证精确契约和生命周期；没有实际暂停用户读屏。 |
-| macOS、iOS | 对应 Rust 目标独立后端编译检查 | Apple 语音桥初稿通过；尚未完成平台分支接入、Xcode 链接、真机或模拟器测试。 |
+| macOS、iOS | macOS 原生 runner；iOS 共享/时间线测试 | macOS arm64 测试、Mach-O 检查和打包通过；iOS 共享 22 项、时间线 24 项通过，原生 Xcode 任务仍待完成。 |
 | Switch | 工具链准备与原有 CPyMO 接口核对 | 未完成。devkitA64 容器下载遇到中断，继续处理；不能把工具链下载当作功能实现。 |
 
 ## 仍需完成
