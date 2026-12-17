@@ -17,6 +17,7 @@ pub(super) struct Selection {
     pub pack: Option<Arc<Pack>>,
     candidate: Option<PathBuf>,
     scan: Option<mpsc::Receiver<(PathBuf, anyhow::Result<Pack>)>>,
+    scan_gallery: bool,
     picker: Option<setup::Job>,
     choose_on_failure: bool,
 }
@@ -62,25 +63,56 @@ impl Ui {
             .filter(|p| p.is_dir())
             .or_else(|| self.artwork.candidate.clone());
         if let Some(path) = path {
-            self.scan_artwork(path, interactive);
+            self.scan_artwork(path, interactive, false);
         } else if interactive {
             self.artwork.picker = Some(setup::choose_directory(None, None));
         } else {
             self.artwork_error("请选择原版游戏目录以使用原版美术".into());
         }
     }
-    fn scan_artwork(&mut self, path: PathBuf, choose_on_failure: bool) {
+    fn scan_artwork(&mut self, path: PathBuf, choose_on_failure: bool, gallery: bool) {
         let (tx, rx) = mpsc::channel();
         self.artwork.choose_on_failure = choose_on_failure;
+        self.artwork.scan_gallery = gallery;
         self.artwork.scan = Some(rx);
         std::thread::spawn(move || {
             let pack = Pack::open(&path);
             let _ = tx.send((path, pack));
         });
     }
+    fn gallery_artwork_directory(&self) -> Option<PathBuf> {
+        self.settings
+            .original_art_directory
+            .clone()
+            .or_else(|| self.artwork.candidate.clone())
+            .filter(|path| path.is_dir())
+    }
+    /// Whether the gallery can offer original artwork right now, either from an
+    /// already loaded pack or from a directory that can be scanned silently.
+    pub(super) fn gallery_artwork_available(&self) -> bool {
+        self.artwork.pack.is_some()
+            || self.artwork.scan.is_some()
+            || self.gallery_artwork_directory().is_some()
+    }
+    /// Load the original pack for the gallery without changing the full-game
+    /// artwork setting or persisting settings.
+    pub(super) fn prepare_gallery_artwork(&mut self) {
+        if self.artwork.pack.is_some()
+            || self.artwork.scan.is_some()
+            || self.artwork.picker.is_some()
+        {
+            return;
+        }
+        if let Some(path) = self.gallery_artwork_directory() {
+            self.scan_artwork(path, false, true);
+        }
+    }
     fn artwork_error(&mut self, message: String) {
         self.settings.original_art = false;
         self.artwork.pack = None;
+        if self.cg_gallery.original() {
+            self.cg_gallery.disable_original();
+        }
         self.save_settings();
         self.notify(message);
     }
@@ -93,24 +125,36 @@ impl Ui {
         {
             self.artwork.picker = None;
             match result {
-                Ok(Some(path)) => self.scan_artwork(path, false),
+                Ok(Some(path)) => self.scan_artwork(path, false, false),
                 Ok(None) => {}
                 Err(e) => self.notify(e),
             }
         }
         if let Some((path, result)) = self.artwork.scan.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.artwork.scan = None;
+            let gallery = std::mem::take(&mut self.artwork.scan_gallery);
             match result {
                 Ok(pack) => {
                     self.artwork.pack = Some(Arc::new(pack));
-                    self.settings.original_art_directory = Some(path);
-                    self.settings.original_art = true;
-                    self.save_settings();
+                    if !gallery {
+                        self.settings.original_art_directory = Some(path);
+                        self.settings.original_art = true;
+                        self.save_settings();
+                    }
                 }
                 Err(e) => {
-                    self.artwork_error(format!("原版美术不可用：{e}"));
-                    if self.artwork.choose_on_failure {
-                        self.artwork.picker = Some(setup::choose_directory(Some(path), None));
+                    if gallery {
+                        if self.view == crate::ui::View::CgGallery {
+                            if self.cg_gallery.original() {
+                                self.cg_gallery.disable_original();
+                            }
+                            self.notify(format!("原版美术不可用：{e}"));
+                        }
+                    } else {
+                        self.artwork_error(format!("原版美术不可用：{e}"));
+                        if self.artwork.choose_on_failure {
+                            self.artwork.picker = Some(setup::choose_directory(Some(path), None));
+                        }
                     }
                 }
             }
@@ -121,11 +165,18 @@ impl Ui {
             .as_ref()
             .and_then(|pack| pack.failure.lock().unwrap().take());
         if let Some(error) = error {
-            self.artwork_error(format!("原版美术读取失败，已恢复重绘：{error}"));
+            if self.view == super::View::CgGallery {
+                // A gallery decode failure must not change the story's artwork preference.
+                self.cg_gallery.disable_original();
+                self.notify(format!("无法读取原版 CG，已恢复重绘：{error}"));
+            } else {
+                self.artwork_error(format!("原版美术读取失败，已恢复重绘：{error}"));
+            }
         }
     }
     pub(super) fn cancel_artwork_selection(&mut self) {
         self.artwork.scan = None;
+        self.artwork.scan_gallery = false;
         self.artwork.picker = None;
         self.settings.original_art = false;
     }
@@ -141,6 +192,23 @@ impl Frame {
         alpha: f32,
     ) -> Rect {
         let original = self.original_pack.as_ref().and_then(|p| p.picture(id));
+        let rect = fit(bounds, original.map_or(standard_size, |(_, size)| size));
+        self.image(rect, texture, alpha);
+        self.quads.last_mut().unwrap().original = original.map(|(k, _)| k);
+        rect
+    }
+
+    /// Gallery frames are optional original artwork: a missing file must only
+    /// fall back for that frame, not clear the pack or notify the global loader.
+    pub(super) fn gallery_picture_in(
+        &mut self,
+        id: &str,
+        texture: usize,
+        bounds: Rect,
+        standard_size: [f32; 2],
+        alpha: f32,
+    ) -> Rect {
+        let original = self.original_pack.as_ref().and_then(|p| p.lookup(id));
         let rect = fit(bounds, original.map_or(standard_size, |(_, size)| size));
         self.image(rect, texture, alpha);
         self.quads.last_mut().unwrap().original = original.map(|(k, _)| k);

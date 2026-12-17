@@ -1,4 +1,4 @@
-//! Compact timeline previews have their own bounded, asynchronous image cache.
+//! Timeline and save previews have their own bounded, asynchronous image cache.
 use super::{Quad, upload};
 use anyhow::{Context, Result};
 use clannad_remake::{asset_data::AssetData, assets::decode_image};
@@ -11,6 +11,15 @@ use std::{
 const EDGE: u32 = 384;
 const CACHE_BYTES: u64 = 32 * 1024 * 1024;
 const PENDING_LIMIT: usize = 2;
+
+// Cropped layers can occupy fewer pixels on screen than the full image.
+// Compare the uncropped size with the preview resolution in physical pixels.
+pub(super) fn needs_detail(quad: &Quad, scale: f32) -> bool {
+    (0..2).any(|axis| {
+        let span = quad.uv[axis + 2].abs();
+        span > 0. && quad.rect[axis + 2].abs() * scale > EDGE as f32 * span
+    })
+}
 
 struct Request {
     index: usize,
@@ -184,6 +193,17 @@ mod tests {
             .write_to(&mut bytes, ImageFormat::Png)
             .unwrap();
         bytes.into_inner()
+    }
+
+    #[test]
+    fn only_refine_when_the_cropped_preview_is_smaller_than_the_display() {
+        let mut frame = crate::render::Frame::default();
+        frame.image([0., 0., 192., 108.], 3, 1.);
+        let mut quad = frame.quads.pop().unwrap();
+        assert!(!needs_detail(&quad, 2.));
+        assert!(needs_detail(&quad, 3.));
+        quad.uv[2] = 0.25;
+        assert!(needs_detail(&quad, 1.));
     }
 
     #[test]

@@ -65,8 +65,17 @@ struct MusicPcm {
 
 impl MusicSource {
     pub(super) fn decode(bytes: impl AsRef<[u8]> + Send + Sync + 'static, spec: &MusicSpec) -> Result<Self> {
+        Self::decode_until(bytes, spec, || false)
+    }
+
+    pub(super) fn decode_until(
+        bytes: impl AsRef<[u8]> + Send + Sync + 'static,
+        spec: &MusicSpec,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self> {
+        ensure!(!cancelled(), "配乐已切换");
         let byte_len = bytes.as_ref().len() as u64;
-        let decoder = Decoder::builder()
+        let mut decoder = Decoder::builder()
             .with_data(Cursor::new(bytes))
             .with_byte_len(byte_len)
             .with_seekable(true)
@@ -87,7 +96,16 @@ impl MusicSource {
             .checked_mul(usize::from(spec.channels))
             .ok_or_else(|| anyhow::anyhow!("{} PCM length overflow", spec.resource))?;
         let mut samples = Vec::with_capacity(expected);
-        samples.extend(decoder);
+        // Check cancellation between blocks rather than on every sample.
+        const BLOCK: usize = 32 * 1024;
+        loop {
+            ensure!(!cancelled(), "配乐已切换");
+            let before = samples.len();
+            samples.extend(decoder.by_ref().take(BLOCK));
+            if samples.len() - before < BLOCK {
+                break;
+            }
+        }
         ensure!(
             samples.len() == expected,
             "{} decoded PCM length differs from original: got {} scalars, expected {}",

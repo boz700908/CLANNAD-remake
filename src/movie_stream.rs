@@ -1,4 +1,7 @@
 //! Sequential, bounded FFmpeg reader. No frame files or soundtracks are written.
+mod playback;
+pub(crate) use playback::Playback;
+use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result, ensure};
 use std::{
     io::Read,
@@ -17,7 +20,8 @@ pub fn path(root: &Path, id: &str) -> PathBuf {
 }
 
 struct Stream {
-    child: Child,
+    child: Arc<Mutex<Child>>,
+    pipe: Option<std::process::ChildStdout>,
     path: PathBuf,
     next: usize,
     width: u32,
@@ -25,8 +29,9 @@ struct Stream {
 }
 impl Drop for Stream {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -97,7 +102,7 @@ fn open(root: &Path, id: &str, index: usize, probe: bool) -> Result<Stream> {
     if probe {
         cmd.args(["-frames:v", "1", "-abort_on", "empty_output"]);
     }
-    let child = cmd
+    let mut child = cmd
         .args(["-f", "rawvideo", "pipe:1"])
         .stdin(Stdio::null())
         .stdout(if probe { Stdio::null() } else { Stdio::piped() })
@@ -105,7 +110,8 @@ fn open(root: &Path, id: &str, index: usize, probe: bool) -> Result<Stream> {
         .spawn()
         .with_context(|| format!("无法启动影片读取程序 {}", path.display()))?;
     Ok(Stream {
-        child,
+        pipe: child.stdout.take(),
+        child: Arc::new(Mutex::new(child)),
         path,
         next: index,
         width,
@@ -115,7 +121,7 @@ fn open(root: &Path, id: &str, index: usize, probe: bool) -> Result<Stream> {
 
 pub fn verify(root: &Path, cancel: &AtomicBool) -> Result<()> {
     for id in ["OP00", "SZZC"] {
-        let mut stream = open(root, id, 0, true)?;
+        let stream = open(root, id, 0, true)?;
         let start = Instant::now();
         loop {
             ensure!(!cancel.load(Ordering::Relaxed), "检查已取消");
@@ -123,7 +129,7 @@ pub fn verify(root: &Path, cancel: &AtomicBool) -> Result<()> {
                 start.elapsed() < Duration::from_secs(15),
                 "检查影片超时 {id}"
             );
-            if let Some(status) = stream.child.try_wait()? {
+            if let Some(status) = stream.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait()? {
                 ensure!(
                     status.success(),
                     "影片不可读 {}，请重新选择原版安装目录",
@@ -138,8 +144,9 @@ pub fn verify(root: &Path, cancel: &AtomicBool) -> Result<()> {
 }
 
 #[derive(Default)]
-pub struct Player(Option<Stream>);
+struct Player(Option<Stream>, Arc<Mutex<playback::Cancel>>);
 impl Player {
+    #[cfg(test)]
     pub fn stop(&mut self) {
         self.0 = None;
     }
@@ -151,9 +158,10 @@ impl Player {
         {
             self.0 = Some(open(root, id, index, false)?);
         }
-        let stream = self.0.as_mut().unwrap();
+        let stream = self.0.as_mut().context("影片未打开")?;
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).attach(&stream.child)?;
         let mut pixels = image::RgbaImage::new(stream.width, stream.height);
-        let pipe = stream.child.stdout.as_mut().context("影片读取管道已关闭")?;
+        let pipe = stream.pipe.as_mut().context("影片读取管道已关闭")?;
         while stream.next <= index {
             pipe.read_exact(&mut pixels)
                 .with_context(|| format!("无法读取影片 {id} 第 {} 帧", stream.next))?;

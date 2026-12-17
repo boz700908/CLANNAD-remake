@@ -495,6 +495,9 @@ pub struct VoiceSource {
 
 #[derive(Debug, Deserialize)]
 struct Score {
+    // Offsets only. All Director clones share the same immutable score.
+    #[serde(skip)]
+    message_steps: Vec<usize>,
     #[serde(default)]
     entry_points: HashMap<String, EntryPoint>,
     #[serde(default)]
@@ -1250,6 +1253,14 @@ impl Director {
                 _ => {}
             }
         }
+        let steps = &score.steps;
+        score.message_steps = steps.iter().enumerate()
+            .filter_map(|(i, step)| matches!(step, Step::Message { .. }).then_some(i))
+            .collect();
+        score.message_steps.sort_unstable_by_key(|&i| match &steps[i] {
+            Step::Message { node_id, .. } => node_id.as_str(),
+            _ => unreachable!(),
+        });
         let hash = json.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
             (h ^ b as u64).wrapping_mul(0x100000001b3)
         });
@@ -1336,8 +1347,7 @@ impl Director {
                     "未绑定的影片"
                 ),
                 Step::TrueCredits { .. } => ensure!(
-                    !crate::movies::TV_FILM.pictures.is_empty()
-                        && crate::assets::music_bytes(crate::movies::TV_ENDING).is_some(),
+                    crate::assets::music_bytes(crate::movies::TV_ENDING).is_some(),
                     "未绑定的真结局片尾资源"
                 ),
                 Step::RouteCredits { .. } => ensure!(
@@ -2365,6 +2375,40 @@ impl Director {
         self.cursor
     }
 
+    /// Inspect a bounded linear stretch without advancing clocks, guessing a
+    /// choice, or running any command. The renderer caps the number of hints.
+    pub fn upcoming_shots(&self) -> impl Iterator<Item = (&str, &[String])> {
+        let linear = !matches!(self.gate, Gate::Choice | Gate::Finished)
+            && self.state.effects.movie.is_none() && self.state.effects.true_credits.is_none();
+        let mut scene = self.state.resource.as_str();
+        let mut prepared = self.state.effects.background_name.as_deref();
+        self.score.steps.get(self.cursor..).unwrap_or_default().iter()
+            .take(if linear { 64 } else { 0 })
+            .take_while(|step| !matches!(step,
+                Step::Choice { .. } | Step::Branch { .. } | Step::ClockBranch { .. }
+                | Step::Goto { .. } | Step::Call { .. } | Step::Return {}
+                | Step::Movie { .. } | Step::TrueCredits { .. }))
+            .filter_map(move |step| match step {
+                Step::PrepareScene { resource, .. } => {
+                    prepared = Some(resource.as_str());
+                    None
+                }
+                Step::Scene { resource, portraits, update_background, .. } => {
+                    scene = if resource == "CURRENT" { prepared.unwrap_or(scene) } else { resource };
+                    if *update_background { prepared = Some(scene); }
+                    Some((scene, portraits.as_slice()))
+                }
+                Step::PortraitSchedule { resource, .. } => {
+                    Some((scene, std::slice::from_ref(resource)))
+                }
+                _ => None,
+            })
+    }
+
+    pub fn upcoming_art(&self) -> Option<(&str, &[String])> {
+        self.upcoming_shots().next()
+    }
+
     /// Entry state for a message emitted during the last frame, including
     /// automatic lines that were followed immediately by another action.
     pub fn take_message_snapshot(&mut self, id: &str) -> Option<PlaybackSnapshot> {
@@ -2415,6 +2459,11 @@ impl Director {
         self.seek_entry(&node, Some(id), None)
     }
 
+    /// Used on a private director while browsing. A cancelled director is discarded.
+    pub fn seek_cancellable(&mut self, id: &str, cancelled: &dyn Fn() -> bool) -> Result<()> {
+        self.replay_entry(id, None, None, cancelled)
+    }
+
     fn seek_entry(&mut self, id: &str, calendar: Option<&str>, day: Option<i32>) -> Result<()> {
         self.replay_entry(id, calendar, day, &|| false)
     }
@@ -2430,10 +2479,10 @@ impl Director {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<()> {
         ensure!(
-            self.score
-                .steps
-                .iter()
-                .any(|s| matches!(s, Step::Message { node_id, .. } if node_id == id)),
+            self.score.message_steps.binary_search_by(|&i| match &self.score.steps[i] {
+                Step::Message { node_id, .. } => node_id.as_str().cmp(id),
+                _ => unreachable!(),
+            }).is_ok(),
             "演出时间轴中没有该台词：{id}"
         );
         let route = day
@@ -3141,6 +3190,62 @@ mod tests {
               {"kind":"message","node_id":"c"}]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn cancelled_timeline_replay_leaves_live_director_untouched() {
+        let mut live = sample();
+        live.seek("a").unwrap();
+        let before = live.snapshot();
+        let mut replay = live.clone();
+        assert!(replay.seek_cancellable("b", &|| true).is_err());
+        assert_eq!(live.snapshot(), before);
+        replay.seek_cancellable("b", &|| false).unwrap();
+        live.seek("b").unwrap();
+        assert_eq!(replay.snapshot(), live.snapshot());
+    }
+
+    #[test]
+    fn upcoming_art_resolves_pending_scene_without_advancing_or_crossing_a_jump() {
+        let mut d = Director::parse(r#"{"steps":[
+            {"kind":"message","node_id":"a"},
+            {"kind":"prepare_scene","resource":"BG018","filter_mode":""},
+            {"kind":"scene","resource":"CURRENT","portraits":["CGNG13Z"],"duration_ms":0},
+            {"kind":"message","node_id":"b"},
+            {"kind":"goto","target":6},
+            {"kind":"scene","resource":"BG011","duration_ms":10},
+            {"kind":"message","node_id":"c"}]}"#).unwrap();
+        d.tick(0);
+        let before = d.snapshot();
+        let (bg, portraits) = d.upcoming_art().unwrap();
+        assert_eq!(bg, "BG018");
+        assert_eq!(portraits, ["CGNG13Z"]);
+        assert_eq!(d.snapshot(), before);
+        d.advance();
+        assert!(d.upcoming_art().is_none());
+    }
+
+    #[test]
+    fn lookahead_tracks_prepared_background_and_stops_at_control_flow() {
+        let mut d = Director::parse(r#"{"steps":[
+            {"kind":"message","node_id":"a"},
+            {"kind":"scene","resource":"BG018","update_background":true,"duration_ms":0},
+            {"kind":"message","node_id":"b"},
+            {"kind":"scene","resource":"CURRENT","portraits":["CGNG13Z"],"duration_ms":0},
+            {"kind":"goto","target":6},
+            {"kind":"scene","resource":"BG011","duration_ms":0},
+            {"kind":"message","node_id":"c"}]}"#).unwrap();
+        d.tick(0);
+        let before = d.snapshot();
+        let shots: Vec<_> = d.upcoming_shots().collect();
+        assert_eq!(shots.len(), 2);
+        assert_eq!((shots[0].0, shots[1].0), ("BG018", "BG018"));
+        assert_eq!(shots[1].1, ["CGNG13Z"]);
+        assert_eq!(d.snapshot(), before);
+        assert!(d.seek("unknown").is_err());
+        assert_eq!(d.snapshot(), before);
+        d.seek("c").unwrap();
+        assert_eq!(d.state.message.as_deref(), Some("c"));
     }
 
     #[test]

@@ -56,17 +56,22 @@ fn branches(dir: &Path) -> io::Result<Vec<Branch>> {
     Ok(found)
 }
 
+pub(super) fn branch_paths_in(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    Ok(branches(&dir.join("auto"))?
+        .into_iter()
+        .take(BRANCH_LIMIT)
+        .map(|entry| entry.path)
+        .collect())
+}
+
 impl Ui {
     pub(super) fn resume_path(&self) -> PathBuf {
         self.save_dir.join("resume.json")
     }
 
+    #[cfg(test)]
     pub(super) fn branch_paths(&self) -> io::Result<Vec<PathBuf>> {
-        Ok(branches(&self.save_dir.join("auto"))?
-            .into_iter()
-            .take(BRANCH_LIMIT)
-            .map(|entry| entry.path)
-            .collect())
+        branch_paths_in(&self.save_dir)
     }
 
     pub(super) fn save_before_choice(&mut self, index: usize) {
