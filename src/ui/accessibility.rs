@@ -850,6 +850,7 @@ impl Ui {
         let Some(target) = self.accessibility.current().cloned() else {
             return;
         };
+        if let Action::Choice(index)=target.action{self.accessibility_choice_focus(index);}
         if let Action::HistoryRead(index)
         | Action::HistoryJump(index)
         | Action::FavoriteLine(index) = target.action

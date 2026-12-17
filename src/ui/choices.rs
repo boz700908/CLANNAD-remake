@@ -78,6 +78,13 @@ fn choice_rect_mode(index: usize, count: usize, bilingual: bool, bottom: f32, ro
 }
 
 impl Ui {
+    pub(super) fn accessibility_choice_focus(&mut self,index:usize){
+        let count=self.director.choice_options().len();
+        if index>=count{return;}
+        self.choices.sync(self.director.cursor(),count);
+        self.choices.selection=Some(index);self.choices.keyboard_focus=true;
+        self.choices.last_focus=Some(index);
+    }
     fn update_choice_layout(&mut self) {
         let count = self.director.choice_options().len();
         self.choices.bilingual = self.settings.text_mode.bilingual();
