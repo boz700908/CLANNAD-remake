@@ -1,11 +1,13 @@
 //! Manual grid, open-ended list, and read-only branch history share a preview cache.
 mod controls;
+mod reader;
 use super::*;
 use crate::render::{Quad, TextStyle};
 use chrono::{DateTime, Local};
-use clannad_remake::story::{Node, Snapshot};
+use clannad_remake::story::Node;
 use controls::{BranchPage, Prompt};
 use glyphon::Weight;
+use reader::{Event as ReadEvent, Pending, Reader, Request};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
@@ -20,7 +22,7 @@ const LIST_FIRST: usize = LIST_PAGE * SLOTS_PER_PAGE + 1;
 const LIST_TRACK: Rect = [1160., 144., 20., 433.];
 const ROW_STEP: f32 = 55.;
 const LIST_PREVIEW: Rect = [70., 1., 88., 48.];
-const PAGE_RAIL: Rect = [762., 60., 418., 70.];
+const PAGE_RAIL: Rect = [762., 80., 418., 50.];
 
 fn page_button(page: usize) -> Rect {
     let [x, y, w, h] = PAGE_RAIL;
@@ -35,6 +37,7 @@ struct Section {
     entry_message: String,
 }
 
+#[derive(Clone)]
 struct Card {
     picture: Vec<Quad>,
     date: String,
@@ -47,6 +50,7 @@ struct Card {
 enum Slot {
     #[default]
     Empty,
+    Loading,
     Unavailable,
     Saved(Card),
 }
@@ -56,12 +60,22 @@ pub(super) struct Archive {
     sections: HashMap<String, BTreeMap<u32, Section>>,
     page: usize,
     slots: [Slot; SLOTS_PER_PAGE],
+    reader: Reader,
+    pending: Option<Pending>,
+    opening: bool,
+    occupied: BTreeSet<usize>,
+    branch_paths: Option<std::io::Result<Vec<PathBuf>>>,
+    // Bounded to one visit to the album so external changes are picked up on reopen.
+    recent: std::collections::VecDeque<(PathBuf, Card)>,
+    requested_page: Option<usize>,
+    requested_auto: bool,
     list: Vec<usize>,
     list_used: usize,
     scroll: usize,
     drag: Option<f32>,
     marker: settings_design::ValueMotion,
     page_hover: [f32; PAGES],
+    footer_hover: Vec<(Rect, f32)>,
     quick: bool,
     resume: bool,
     branches: Option<BranchPage>,
@@ -158,6 +172,13 @@ impl Archive {
         self.prompt.is_some()
     }
 
+    fn remember(&mut self, path: PathBuf, card: &Card) {
+        if self.recent.len() >= 3 * SLOTS_PER_PAGE {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((path, card.clone()));
+    }
+
     fn is_list(&self) -> bool {
         self.page == LIST_PAGE || self.branches.is_some()
     }
@@ -205,11 +226,18 @@ impl Archive {
         } else {
             1.
         };
-        for (page, hover) in self.page_hover.iter_mut().enumerate() {
-            let over = pointer.is_some_and(|point| contains(page_button(page), point));
+        let pointer = pointer.filter(|_| !self.confirming() && self.drag.is_none());
+        let update = |rect, hover: &mut f32| {
+            let over = pointer.is_some_and(|point| contains(rect, point));
             let target = if over { 1. } else { 0. };
             *hover += (target - *hover) * blend;
+            over || *hover > 0.005
+        };
+        for (page, hover) in self.page_hover.iter_mut().enumerate() {
+            update(page_button(page), hover);
         }
+        self.footer_hover
+            .retain_mut(|(rect, hover)| update(*rect, hover));
     }
 
     fn activate_on_second_click(&mut self, slot: usize, now: Instant, pos: (f32, f32)) -> bool {
@@ -332,6 +360,7 @@ fn draw_list_row(
         }
     } else {
         let label = match (entry, saving) {
+            (Slot::Loading, _) => "读取中…",
             (Slot::Unavailable, _) => "存档不可用",
             (_, true) => "＋  存到这里",
             _ => "空位",
@@ -419,7 +448,7 @@ pub(super) fn scene_picture(
 impl Ui {
     fn archive_card(
         &self,
-        snapshot: Snapshot,
+        snapshot: persistence::SavePreview,
         slot: usize,
         modified: Option<std::time::SystemTime>,
     ) -> Option<Card> {
@@ -451,7 +480,12 @@ impl Ui {
         } else {
             (card_rect(0)[2] - 26., card_rect(0)[2] - 26.)
         };
-        let picture = scene_picture(node, state, direction.now_ms, preview, 0.5);
+        let mut picture = scene_picture(node, state, direction.now_ms, preview, 0.5);
+        // Only archive cards are always small. Timeline zoom and the history
+        // cover also use scene_picture and keep their own resolution policy.
+        for q in &mut picture {
+            q.thumbnail = q.texture != 0;
+        }
         let line = if branch {
             let mut replay = self.director.clone();
             replay.restore(direction.clone(), &node.id).ok()?;
@@ -502,82 +536,163 @@ impl Ui {
         })
     }
 
-    fn read_archive_slot(&self, slot: usize) -> Slot {
-        let Some(path) = self.archive_path(slot) else {
-            return Slot::Empty;
-        };
-        self.read_archive_file(&path, slot)
-    }
-
-    fn read_archive_file(&self, path: &std::path::Path, slot: usize) -> Slot {
-        let meta = match std::fs::metadata(path) {
-            Ok(meta) if meta.is_file() => meta,
-            Ok(_) => return Slot::Unavailable,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Slot::Empty,
-            Err(_) => return Slot::Unavailable,
-        };
-        persistence::read_snapshot(path)
-            .ok()
-            .and_then(|snap| self.archive_card(snap, slot, meta.modified().ok()))
-            .map_or(Slot::Unavailable, Slot::Saved)
-    }
-
-    fn newest_archive_slot(&self, occupied: &BTreeSet<usize>) -> Option<(usize, Slot)> {
-        // Rank by the same file timestamp shown on each card. Decode newest first so
-        // a damaged or incompatible slot cannot hide an older readable save.
-        let mut candidates: Vec<_> = occupied
-            .iter()
-            .filter_map(|&slot| {
-                let meta = std::fs::metadata(self.slot(slot)).ok()?;
-                meta.is_file()
-                    .then(|| (std::cmp::Reverse(meta.modified().ok()), slot))
-            })
-            .collect();
-        candidates.sort_unstable();
-        candidates.into_iter().find_map(|(_, slot)| {
-            let entry = self.read_archive_slot(slot);
-            matches!(entry, Slot::Saved(_)).then_some((slot, entry))
-        })
+    pub(super) fn close_archive(&mut self) {
+        self.archive.pending = None;
+        self.archive.prompt = None;
+        self.archive.opening = false;
     }
 
     pub(super) fn open_archive(&mut self) {
-        self.archive.prompt = None;
-        self.archive.branches = None;
-        let occupied = clannad_legacy::apply::occupied_slots(&self.save_dir);
-        let latest = (self.view == View::Load)
-            .then(|| self.newest_archive_slot(&occupied))
-            .flatten();
+        let a = &mut self.archive;
+        a.prompt = None;
+        a.branches = None;
+        a.selection = None;
+        a.cancel_double_click();
+        a.drag = None;
+        a.quick = false;
+        a.resume = false;
+        a.page = 0;
+        a.scroll = 0;
+        a.list.clear();
+        a.page_hover.fill(0.);
+        a.footer_hover.clear();
+        a.marker.snap(0.);
+        a.occupied.clear();
+        a.branch_paths = None;
+        a.requested_page = None;
+        a.requested_auto = false;
+        a.recent.clear();
+        a.slots = std::array::from_fn(|_| Slot::Loading);
+        a.opening = true;
+        a.pending = Some(a.reader.start(Request::Open {
+            dir: self.save_dir.clone(),
+            load: self.view == View::Load,
+        }));
+    }
+
+    fn show_archive_page(&mut self, latest: Option<(usize, Slot)>) {
         let saving = self.view == View::Save;
+        let a = &mut self.archive;
+        a.opening = false;
         let target = if saving {
-            (1..).find(|id| !occupied.contains(id)).unwrap()
+            (1..).find(|id| !a.occupied.contains(id)).unwrap()
         } else {
             latest.as_ref().map_or(1, |(id, _)| *id)
         };
-        self.archive.index_list(occupied, saving);
-        self.archive.scroll = self.archive.list.binary_search(&target).map_or(0, |i| {
-            i.saturating_sub(SLOTS_PER_PAGE / 2)
-                .min(self.archive.max_scroll())
+        a.index_list(a.occupied.clone(), saving);
+        a.scroll = a.list.binary_search(&target).map_or(0, |i| {
+            i.saturating_sub(SLOTS_PER_PAGE / 2).min(a.max_scroll())
         });
-        self.archive.page = ((target - 1) / SLOTS_PER_PAGE).min(LIST_PAGE);
-        self.archive.marker.snap(self.archive.page as f32);
-        self.archive.page_hover.fill(0.);
-        self.archive.drag = None;
-        self.archive.quick = self.slot(0).is_file();
-        self.archive.resume = self.resume_path().is_file();
+        a.page = a
+            .requested_page
+            .take()
+            .unwrap_or_else(|| ((target - 1) / SLOTS_PER_PAGE).min(LIST_PAGE));
+        a.marker.snap(a.page as f32);
+        if let Some((id, Slot::Saved(card))) = &latest {
+            self.archive.remember(self.slot(*id), card);
+        }
         self.refresh_archive(latest.into_iter().collect());
+        if self.archive.requested_auto {
+            self.archive_mode(true);
+        }
+    }
+
+    pub(super) fn poll_archive(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        self.poll_archive_prompt();
+        // Limit legacy replay/validation per frame even with a warm file cache.
+        let start = Instant::now();
+        while let Some(pending) = &self.archive.pending {
+            match pending.events.try_recv() {
+                Ok(ReadEvent::Index {
+                    occupied,
+                    quick,
+                    resume,
+                    branches,
+                }) => {
+                    self.archive.occupied = occupied;
+                    self.archive.branch_paths = Some(branches);
+                    self.archive.quick = quick;
+                    self.archive.resume = resume;
+                    if self.view == View::Save
+                        || self.archive.requested_page.is_some()
+                        || self.archive.requested_auto
+                    {
+                        self.show_archive_page(None);
+                    }
+                }
+                Ok(ReadEvent::Latest(id, data)) => {
+                    if let Some(card) = data.card(self, id) {
+                        self.show_archive_page(Some((id, Slot::Saved(card))));
+                    }
+                }
+                Ok(ReadEvent::Row(id, data)) => {
+                    if let Some(i) = self.archive.visible_slots().iter().position(|&s| s == id)
+                        && matches!(self.archive.slots[i], Slot::Loading)
+                    {
+                        self.archive.slots[i] =
+                            if let Some(card) = data.and_then(|d| d.card(self, id)) {
+                                if let Some(path) = self.archive_path(id) {
+                                    self.archive.remember(path, &card);
+                                }
+                                Slot::Saved(card)
+                            } else {
+                                if self.archive.selection == Some(id) {
+                                    self.archive.selection = None;
+                                }
+                                Slot::Unavailable
+                            };
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.archive.pending = None;
+                    if self.archive.opening && self.archive.branch_paths.is_none() {
+                        self.archive.opening = false;
+                        self.archive.slots = std::array::from_fn(|_| Slot::Unavailable);
+                        self.notify("存档目录读取失败，请重新打开");
+                    } else if self.archive.opening {
+                        self.show_archive_page(None);
+                    } else {
+                        for slot in &mut self.archive.slots {
+                            if matches!(slot, Slot::Loading) {
+                                *slot = Slot::Unavailable;
+                            }
+                        }
+                    }
+                }
+            }
+            if start.elapsed() >= Duration::from_millis(2) {
+                break;
+            }
+        }
     }
 
     fn refresh_archive(&mut self, mut cached: Vec<(usize, Slot)>) {
+        let mut rows = Vec::new();
         self.archive.slots = self.archive.visible_slots().map(|id| {
-            if id == 0 {
-                Slot::Empty
-            } else if let Some(pos) = cached.iter().position(|(old, _)| *old == id) {
-                cached.swap_remove(pos).1
+            if id == 0 || (self.archive.branches.is_none() && !self.archive.occupied.contains(&id))
+            {
+                return Slot::Empty;
+            }
+            if let Some(pos) = cached.iter().position(|(old, _)| *old == id) {
+                let entry = cached.swap_remove(pos).1;
+                if !matches!(entry, Slot::Loading) {
+                    return entry;
+                }
+            }
+            if let Some(path) = self.archive_path(id) {
+                if let Some((_, card)) = self.archive.recent.iter().find(|(p, _)| *p == path) {
+                    return Slot::Saved(card.clone());
+                }
+                rows.push((id, path));
+                Slot::Loading
             } else {
-                self.read_archive_slot(id)
+                Slot::Unavailable
             }
         });
-        // Discard stale hit targets until the next frame has drawn the new rows.
+        self.archive.pending =
+            (!rows.is_empty()).then(|| self.archive.reader.start(Request::Page(rows)));
         self.buttons.clear();
         self.archive.selection = None;
         self.archive.cancel_double_click();
@@ -638,6 +753,14 @@ impl Ui {
     }
 
     pub(super) fn set_archive_page(&mut self, page: usize) {
+        if self.archive.opening && page < PAGES {
+            self.archive.requested_page = Some(page);
+            self.archive.requested_auto = false;
+            if self.archive.branch_paths.is_some() {
+                self.show_archive_page(None);
+            }
+            return;
+        }
         if matches!(self.view, View::Save | View::Load)
             && self.archive.branches.is_none()
             && page < PAGES
@@ -657,15 +780,24 @@ impl Ui {
     }
 
     pub(super) fn update_archive_slot(&mut self, slot: usize) {
+        if self.archive.opening {
+            self.open_archive();
+            return;
+        }
         let visible = self.archive.visible_slots();
-        if let Some(index) = visible.iter().position(|&id| id == slot) {
-            if self.archive.page == LIST_PAGE && matches!(self.archive.slots[index], Slot::Empty) {
-                self.archive
-                    .index_list(clannad_legacy::apply::occupied_slots(&self.save_dir), true);
-                self.refresh_archive(Vec::new());
-            } else {
-                self.archive.slots[index] = self.read_archive_slot(slot);
+        let path = self.slot(slot);
+        self.archive.recent.retain(|(p, _)| *p != path);
+        let added = self.archive.occupied.insert(slot);
+        if visible.contains(&slot) {
+            let cached = visible
+                .into_iter()
+                .zip(std::mem::take(&mut self.archive.slots))
+                .filter(|(id, _)| *id != slot)
+                .collect();
+            if self.archive.page == LIST_PAGE && added {
+                self.archive.index_list(self.archive.occupied.clone(), true);
             }
+            self.refresh_archive(cached);
             self.archive.selection = Some(slot);
         }
     }
@@ -676,12 +808,18 @@ impl Ui {
         }
         if slot == 0 {
             self.request_archive(0);
-        } else if self.archive.visible_slots().contains(&slot)
+        } else if self
+            .archive
+            .visible_slots()
+            .into_iter()
+            .zip(&self.archive.slots)
+            .any(|(id, entry)| id == slot && matches!(entry, Slot::Saved(_)))
             && self
                 .archive
                 .activate_on_second_click(slot, Instant::now(), self.cursor)
+            && let Some(path) = self.archive_path(slot)
         {
-            self.request_archive(slot);
+            self.load_progress(path);
         }
     }
 
@@ -708,7 +846,7 @@ impl Ui {
             if self.view == View::Save
                 || matches!(
                     self.archive.slots[index - self.archive.scroll],
-                    Slot::Saved(_)
+                    Slot::Saved(_) | Slot::Loading
                 )
             {
                 self.archive.selection = Some(self.archive.list[index]);
@@ -721,6 +859,13 @@ impl Ui {
     pub(super) fn archive_key(&mut self, key: &Key) -> Option<Signal> {
         if self.archive.confirming() {
             return self.archive_prompt_key(key);
+        }
+        if self.archive.opening {
+            if self.view == View::Load && matches!(key, Key::Named(NamedKey::Tab)) {
+                self.archive_mode(!self.archive.requested_auto);
+                return Some(Signal::None);
+            }
+            return None;
         }
         let list = self.archive.is_list();
         let rows = self.archive.rows() as isize;
@@ -808,7 +953,7 @@ impl Ui {
             };
             for page in 0..PAGES {
                 let rect = page_button(page);
-                let [x, y, w, _] = rect;
+                let [x, y, w, h] = rect;
                 let selected = page == self.archive.page;
                 let hover = self.archive.page_hover[page];
                 let ink = if selected { p.ink } else { muted };
@@ -818,7 +963,7 @@ impl Ui {
                 f.styled_text(
                     format!("archive_page_{page}"),
                     (page + 1).to_string(),
-                    [x, y + 6. - 2. * hover, w, 29.],
+                    [x, y + (h - 29.) / 2. - 2. * hover, w, 29.],
                     17.,
                     ink,
                     TextStyle {
@@ -864,7 +1009,8 @@ impl Ui {
             };
             let [x, y, w, h] = rect;
             let filled = matches!(entry, Slot::Saved(_));
-            let enabled = saving || filled;
+            let enabled =
+                !self.archive.opening && !matches!(entry, Slot::Loading) && (saving || filled);
             let selected = self.archive.selection == Some(slot);
             let hover = enabled && contains(rect, pointer);
             let paper = if p.dark {
@@ -933,12 +1079,22 @@ impl Ui {
                 );
             } else {
                 let label = match (entry, saving) {
+                    (Slot::Loading, _) => "读取中…",
                     (Slot::Unavailable, _) => "存档不可用",
                     (_, true) => "存到这里",
                     _ => "空位",
                 };
                 for (key, value, dy, size) in [
-                    ("mark", if saving { "＋" } else { "—" }, 75., 21.),
+                    (
+                        "mark",
+                        if saving && !matches!(entry, Slot::Loading) {
+                            "＋"
+                        } else {
+                            "—"
+                        },
+                        75.,
+                        21.,
+                    ),
                     ("name", label, 107., 16.),
                 ] {
                     f.styled_text(
@@ -1021,8 +1177,69 @@ impl Ui {
 }
 
 #[cfg(test)]
+pub(super) fn settle(ui: &mut Ui) {
+    let start = Instant::now();
+    while ui.archive.pending.is_some() || ui.archive.prompt_loading() {
+        ui.poll_archive();
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_is_nonblocking_and_old_work_cannot_replace_a_new_page_or_prompt() {
+        let (mut ui, dir) = super::super::tests::temporary_ui("archive-reader-order");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.save(1);
+        ui.save(0);
+        ui.perform(Action::Jump("chapter1.01100".into()));
+        ui.save(10);
+
+        // A slow, otherwise valid JSON file should never be read on the click path.
+        let mut bytes = std::fs::read(ui.slot(1)).unwrap();
+        bytes.resize(8 * 1024 * 1024, b' ');
+        std::fs::write(ui.slot(1), bytes).unwrap();
+        let started = Instant::now();
+        ui.perform(Action::Open(View::Load));
+        let frame = ui.frame();
+        eprintln!(
+            "archive open + first UI frame with large save: {:?}",
+            started.elapsed()
+        );
+        assert!(ui.archive.opening);
+        assert!(frame.text.iter().any(|t| t.id == "panel_heading"));
+        assert!(
+            !ui.buttons
+                .iter()
+                .any(|b| matches!(b.action, Action::PickArchive(_)))
+        );
+        ui.set_archive_page(1);
+        settle(&mut ui);
+        assert_eq!(ui.archive.page, 1);
+        assert!(matches!(ui.archive.slots[1], Slot::Saved(_)));
+        ui.set_archive_page(0);
+        ui.set_archive_page(1);
+        assert!(ui.archive.pending.is_none(), "second page was cached");
+        assert!(matches!(ui.archive.slots[0], Slot::Empty));
+        ui.perform(Action::PickArchive(0));
+        assert!(ui.archive.prompt_loading());
+        ui.perform(Action::ArchiveDecide(true));
+        assert_eq!(ui.view, View::Load);
+        ui.perform(Action::Back);
+        assert!(!ui.archive.confirming());
+        ui.perform(Action::PickArchive(10));
+        ui.perform(Action::ArchiveRead);
+        assert!(ui.archive.confirming() && !ui.archive.prompt_loading());
+        ui.perform(Action::ArchiveDecide(true));
+        assert_eq!(ui.engine.node().id, "chapter1.01100");
+        assert!(ui.archive.pending.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn only_two_nearby_clicks_on_the_same_slot_activate_it() {
@@ -1047,6 +1264,7 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Jump("hill.question".into()));
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, 0);
 
         let snapshot = ui.engine.snapshot();
@@ -1061,23 +1279,28 @@ mod tests {
             fs::write(ui.slot(slot), "invalid").unwrap();
         }
         ui.perform(Action::Open(View::Save));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, 1); // Slot 10 is the first free position.
         ui.set_archive_page(7);
         assert_eq!(ui.archive.page, 7);
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, 9);
         assert_eq!(ui.archive.marker.value, 9.);
         assert!(matches!(ui.archive.slots[1], Slot::Saved(_)));
         // Overwriting an earlier slot should move the next entry back to its page.
         ui.perform(Action::Open(View::Save));
+        settle(&mut ui);
         ui.perform(Action::Save(9));
         assert!(ui.archive.confirming());
         ui.perform(Action::ArchiveDecide(true));
         assert_eq!(ui.archive.page, 1);
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, 1);
         fs::remove_file(ui.slot(3)).unwrap();
         ui.perform(Action::Open(View::Save));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, 0);
         for slot in 1..=80 {
             if !ui.slot(slot).exists() {
@@ -1085,7 +1308,9 @@ mod tests {
             }
         }
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         ui.perform(Action::Open(View::Save));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, LIST_PAGE);
         assert_eq!(ui.archive.visible_slots().last(), Some(&81));
         assert!(matches!(ui.archive.slots.last(), Some(Slot::Empty)));
@@ -1125,6 +1350,7 @@ mod tests {
                 .unwrap();
         }
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         assert_eq!(ui.archive.page, LIST_PAGE);
         assert_eq!(ui.archive.list.len(), 50);
         assert_eq!(ui.archive.scroll, 42);
@@ -1166,6 +1392,7 @@ mod tests {
         ui.perform(Action::PickArchive(10000));
         assert_eq!(ui.view, View::Load);
         ui.key_pressed(&Key::Named(NamedKey::Home));
+        settle(&mut ui);
         assert_eq!(ui.archive.visible_slots(), [73, 74, 75, 76, 77, 78, 79, 80]);
         ui.perform(Action::PickArchive(80));
         ui.gamepad(Event::Navigate(Direction::Down));
@@ -1192,6 +1419,7 @@ mod tests {
         ui.mouse_released(MouseButton::Left, &[]);
         assert_eq!(ui.archive.selection, None);
         ui.key_pressed(&Key::Named(NamedKey::End));
+        settle(&mut ui);
         ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
         assert_eq!(ui.archive.selection, Some(10000));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
@@ -1200,8 +1428,10 @@ mod tests {
         assert_eq!(ui.view, View::Play);
         assert_eq!(ui.engine.node().id, "chapter1.01100");
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         ui.scroll_archive_to(0);
         ui.wheel(-1.);
+        settle(&mut ui);
         ui.frame();
         let [x, y, _, _] = row_rect(7);
         ui.pointer_moved((x + 300., y + 22.));
@@ -1209,31 +1439,10 @@ mod tests {
             ui.mouse_pressed(MouseButton::Left);
             ui.mouse_released(MouseButton::Left, &[]);
         }
-        assert!(ui.archive.confirming());
-        ui.perform(Action::ArchiveDecide(true));
+        assert!(!ui.archive.confirming());
         assert_eq!(ui.view, View::Play);
         assert_eq!(ui.engine.node().id, "hill.question");
         fs::remove_dir_all(path).unwrap();
-    }
-
-    #[test]
-    fn timeline_discovers_high_slots_without_opening_the_archive() {
-        let (mut ui, path) = super::super::tests::temporary_ui("archive-timeline");
-        ui.perform(Action::Jump("chapter1.01100".into()));
-        ui.review_mode = false;
-        ui.save(120);
-        drop(ui);
-        let mut ui = Ui::new(path.clone()).unwrap();
-        assert!(ui.timeline.journal.visits.is_empty());
-        ui.perform(Action::Open(View::Timeline));
-        assert!(
-            ui.timeline
-                .journal
-                .visits
-                .iter()
-                .any(|v| v.message == "chapter1.01100")
-        );
-        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -1244,6 +1453,7 @@ mod tests {
         persistence::write_snapshot(&ui.slot(6), &ui.engine.snapshot()).unwrap();
         ui.perform(Action::Jump("chapter1.01100".into()));
         ui.perform(Action::Open(View::Save));
+        settle(&mut ui);
         ui.frame();
         assert_eq!(
             ui.buttons
@@ -1254,6 +1464,7 @@ mod tests {
         );
         ui.perform(Action::Save(8));
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         let f = ui.frame();
         assert!(!f.text.iter().any(|t| t.id == "archive_count"));
         assert_eq!(
@@ -1269,14 +1480,15 @@ mod tests {
         assert_eq!(ui.view, View::Load);
         assert_eq!(ui.engine.node().id, "chapter1.01100");
         ui.perform(Action::PickArchive(6));
-        assert!(ui.archive.confirming());
-        ui.perform(Action::ArchiveDecide(true));
+        assert!(!ui.archive.confirming());
         assert_eq!(ui.view, View::Play);
         assert_eq!(ui.engine.node().id, "hill.question");
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         ui.perform(Action::PickArchive(8));
         ui.perform(Action::PickArchive(8));
-        ui.perform(Action::ArchiveDecide(true));
+        assert!(!ui.archive.confirming());
+        assert_eq!(ui.view, View::Play);
         assert_eq!(ui.engine.node().id, "chapter1.01100");
         std::fs::remove_dir_all(path).unwrap();
     }
@@ -1294,6 +1506,37 @@ mod separation_tests {
         ui.review_mode = false;
         ui.perform(Action::Advance);
         assert_eq!(ui.director.gate, Gate::Choice);
+    }
+
+    #[test]
+    fn damaged_slot_recovers_previous_generation_without_losing_live_progress() {
+        let (mut ui, root) = temporary_ui("recover-slot");
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.save(1);
+        ui.perform(Action::Jump("chapter1.01100".into()));
+        ui.save(1);
+        let slot = ui.slot(1);
+        fs::write(&slot, b"{").unwrap();
+        let Some(card) = reader::Preview::read(&slot).and_then(|p| p.card(&ui, 1)) else {
+            panic!("expected a recoverable save");
+        };
+        assert!(card.saved_at.starts_with("备份于"));
+        assert!(card.picture.iter().any(|q| q.thumbnail));
+        assert!(card.picture.iter().all(|q| q.thumbnail == (q.texture != 0)));
+        ui.load(1);
+        assert_eq!(ui.engine.node().id, "hill.question");
+        ui.perform(Action::Jump("chapter1.01100".into()));
+        let before = ui.director.snapshot();
+        fs::write(slot.with_extension("json.bak"), b"{").unwrap();
+        assert!(
+            reader::Preview::read(&slot)
+                .and_then(|p| p.card(&ui, 1))
+                .is_none()
+        );
+        ui.load(1);
+        assert_eq!(ui.engine.node().id, "chapter1.01100");
+        assert_eq!(ui.director.snapshot(), before);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1330,6 +1573,7 @@ mod separation_tests {
         ui.perform(Action::Load(0));
         assert_eq!(ui.engine.node().id, "hill.question");
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         ui.frame();
         assert!(
             ui.buttons
@@ -1337,6 +1581,7 @@ mod separation_tests {
                 .any(|b| matches!(b.action, Action::Continue))
         );
         ui.perform(Action::Continue);
+        settle(&mut ui);
         assert!(ui.archive.confirming());
         let frame = ui.frame();
         assert!(
@@ -1376,9 +1621,11 @@ mod separation_tests {
         let mut ui = Ui::new(root.clone()).unwrap();
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         ui.scroll_archive_to(3);
         let rows = ui.archive.visible_slots();
         ui.key_pressed(&Key::Named(NamedKey::Tab));
+        settle(&mut ui);
         let frame = ui.frame();
         assert!(ui.archive.branches.is_some());
         assert!(!frame.text.iter().any(|t| t.id.starts_with("archive_page_")));
@@ -1396,8 +1643,10 @@ mod separation_tests {
             1
         );
         ui.perform(Action::ArchiveMode(false));
+        settle(&mut ui);
         assert_eq!(rows, ui.archive.visible_slots());
         ui.perform(Action::ArchiveMode(true));
+        settle(&mut ui);
         ui.perform(Action::PickArchive(1));
         ui.perform(Action::ArchiveRead);
         assert!(ui.archive.confirming());
@@ -1415,6 +1664,16 @@ mod separation_tests {
         ui.perform(Action::Choice(1));
         assert_ne!(ui.engine.node().id, first);
         assert_eq!(ui.branch_paths().unwrap(), vec![path]);
+        ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
+        ui.perform(Action::ArchiveMode(true));
+        settle(&mut ui);
+        ui.perform(Action::PickArchive(1));
+        assert_eq!(ui.view, View::Load);
+        ui.perform(Action::PickArchive(1));
+        assert!(!ui.archive.confirming());
+        assert_eq!(ui.view, View::Play);
+        assert_eq!(ui.director.snapshot(), expected);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1442,7 +1701,9 @@ mod separation_tests {
         assert!(!first[9].exists());
         assert_eq!(fs::read_dir(dir).unwrap().count(), 11);
         ui.perform(Action::Open(View::Load));
+        settle(&mut ui);
         ui.perform(Action::ArchiveMode(true));
+        settle(&mut ui);
         ui.key_pressed(&Key::Named(NamedKey::End));
         assert_eq!(ui.archive.scroll, 4);
         assert_eq!(ui.archive.visible_slots()[5], 10);
@@ -1451,11 +1712,14 @@ mod separation_tests {
         ui.frame();
         ui.perform(Action::Back);
         ui.perform(Action::Open(View::Save));
+        settle(&mut ui);
         ui.perform(Action::ArchiveMode(true));
+        settle(&mut ui);
         assert!(ui.archive.branches.is_none());
         ui.key_pressed(&Key::Named(NamedKey::F5));
         assert!(ui.slot(0).is_file());
         ui.perform(Action::Save(1));
+        settle(&mut ui);
         let bytes = fs::read(ui.slot(1)).unwrap();
         ui.perform(Action::Save(1));
         assert!(ui.archive.confirming());

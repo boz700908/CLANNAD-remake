@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="192" viewBox="0 0 144 24">
-  <!-- Reset, selected, dropdown, folder, spinner and save import. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="384" viewBox="0 0 192 48">
+  <!-- Two rows of 24-unit tiles, in render::UiIcon order. -->
   <g fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <g id="reset">
       <path d="M4 10a8 8 0 1 1 2.6 8"/>
@@ -22,6 +22,25 @@
       <path d="M8 7V3h8l5 5v13H8v-5"/>
       <path d="M16 3v5h5"/>
       <path d="M3 12h11m-4-4 4 4-4 4"/>
+    </g>
+    <g id="search" transform="translate(144)" stroke-width="1.85">
+      <circle cx="10" cy="10" r="7"/>
+      <path d="M15 15l6 6"/>
+    </g>
+    <path id="fork" transform="translate(168)" d="M2 12h3c6 0 5-7 11-7M5 12c6 0 5 7 11 7M19 2l3 3-3 3-3-3zM19 16l3 3-3 3-3-3z"/>
+    <g transform="translate(0 24)">
+      <path id="star" d="M12 2.6l2.92 5.95 6.58.96-4.75 4.63 1.12 6.55L12 17.6l-5.87 3.09 1.12-6.55L2.5 9.51l6.58-.96Z"/>
+      <use href="#star" x="24" fill="#fff" stroke="none"/>
+      <g id="book" transform="translate(48 2) scale(.5)" stroke-width="1.55">
+        <path d="M12.5 31V10a4 4 0 0 1 4-4H35v21H16.5a4 4 0 0 0 0 8H35m-1.5-8v8"/>
+        <path opacity=".65" d="M17 6v21m0 4h16.5" stroke-width="1.2"/>
+        <path fill="#fff" stroke="none" opacity=".75" d="M6.5 12.5Q7 16 10 16.5Q7 17 6.5 20.5Q6 17 3 16.5Q6 16 6.5 12.5Zm35 9q.4 2.7 2.8 3.2-2.4.5-2.8 3.2-.4-2.7-2.8-3.2 2.4-.5 2.8-3.2Z"/>
+      </g>
+      <path id="ribbon" transform="translate(72 2) scale(.5)" fill="#fff" stroke="none" d="M25 5.3h6v12l-3-2.2-3 2.2Z"/>
+      <path id="forward" transform="translate(96)" d="M2 12h19m-6-6 6 6-6 6"/>
+      <path id="close" transform="translate(120)" d="M5 5l14 14M5 19 19 5"/>
+      <path id="listen" transform="translate(144)" d="M3 9h4l5-4v14l-5-4H3ZM16 8.5a5 5 0 0 1 0 7m2.8-9.8a9 9 0 0 1 0 12.6"/>
+      <rect id="stop" x="174" y="6" width="12" height="12" rx="1.5" fill="#fff" stroke="none"/>
     </g>
   </g>
 </svg>

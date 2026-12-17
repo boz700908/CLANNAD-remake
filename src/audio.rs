@@ -19,6 +19,7 @@ include!(concat!(env!("OUT_DIR"), "/voice_assets.rs"));
 const PAUSE_MENU_MUSIC_GAIN: f32 = 0.60;
 const PAUSE_MENU_FADE_MS: f32 = 250.;
 const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
+const MUSIC_SWITCH_MS: f32 = 100.;
 
 // Clamp to the target so interrupted fades reverse from their current level.
 fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
@@ -57,6 +58,10 @@ pub struct Audio {
     ambient: Vec<AmbientTrack>,
     device: Option<MixerDeviceSink>,
     music: Option<Player>,
+    // Only ordinary music can overlap. Movie clocks and scripted stops stay exact.
+    outgoing: Option<(Player, f32)>,
+    switch_gain: f32,
+    score_loader: score::Loader,
     decoded_music: Option<(&'static str, MusicSource)>,
     voice: Option<Player>,
     nature: Option<Player>,
@@ -98,6 +103,9 @@ impl Audio {
             ambient: Vec::new(),
             device: None,
             music: None,
+            outgoing: None,
+            switch_gain: 1.,
+            score_loader: score::Loader::default(),
             decoded_music: None,
             voice: None,
             nature: None,
@@ -340,6 +348,25 @@ impl Audio {
         }
     }
     pub fn restore_music(&mut self, theme: &'static str, elapsed_ms: u64, looping: bool) {
+        self.start_score(theme, elapsed_ms, looping, 1.);
+    }
+    pub fn start_score(&mut self, theme: &'static str, elapsed_ms: u64, looping: bool, gain: f32) {
+        self.score_loader.cancel();
+        let previous_gain = self.music_gain * self.switch_gain;
+        self.finish_switch();
+        if let Some(old) = self.music.take() {
+            if !matches!(theme, "OP00" | TV_ENDING)
+                && !matches!(self.theme, "OP00" | TV_ENDING)
+                && !old.is_paused() && !old.empty() && old.volume() > 0.
+            {
+                self.outgoing = Some((old, previous_gain));
+                self.switch_gain = 0.;
+            } else {
+                old.stop();
+            }
+        }
+        // Install the script envelope before the first sample hits the mixer.
+        self.music_gain = gain.clamp(0., 1.);
         self.theme = theme;
         if let Some(nature) = &self.nature {
             if !self.nature_enabled || matches!(theme, "fantasy" | "title") {
@@ -347,9 +374,6 @@ impl Audio {
             } else {
                 nature.play();
             }
-        }
-        if let Some(old) = self.music.take() {
-            old.stop();
         }
         let Some(device) = &self.device else { return };
         if self
@@ -369,27 +393,45 @@ impl Audio {
                 .with_seekable(true)
                 .build();
             match source {
-                Ok(source) => {
+                Ok(mut source) => {
                     let player = Player::connect_new(device.mixer());
                     player.set_volume(self.music_output_gain());
-                    player.append(source);
                     if elapsed_ms > 0
                         && let Err(error) =
                             player.try_seek(std::time::Duration::from_millis(elapsed_ms))
                     {
                         eprintln!("TV ending seek failed: {error}");
                     }
+                    player.append(source);
                     self.music = Some(player);
                 }
                 Err(error) => eprintln!("TV ending soundtrack decode failed: {error}"),
             }
             return;
         }
+        // Movie clocks, title playback and warm seeks retain their immediate path.
+        if self.decoded_music.is_none() && !matches!(theme, "OP00" | "title") {
+            match self.score_loader.request(theme, elapsed_ms, looping) {
+                Ok(()) => return,
+                Err(error) => eprintln!("Background music worker unavailable: {error}"),
+            }
+        }
         let loaded = if let Some((_, source)) = &self.decoded_music {
             Ok(source.clone())
         } else {
             MusicSource::decode(music_bytes(theme), music::specification(theme))
         };
+        self.install_score(loaded, elapsed_ms, looping);
+    }
+    pub fn cancel_pending_score(&mut self) {
+        if self.score_loader.busy() {
+            self.score_loader.cancel();
+            self.finish_switch();
+        }
+    }
+    fn install_score(&mut self, loaded: anyhow::Result<MusicSource>, elapsed_ms: u64, looping: bool) {
+        let Some(device) = &self.device else { return };
+        let theme = self.theme;
         match loaded {
             Ok(mut source) => {
                 source.set_looping(looping);
@@ -409,6 +451,7 @@ impl Audio {
         }
     }
     pub fn enter_album(&mut self) {
+        self.finish_switch();
         self.pause_scene_audio();
         if let Some(player) = &self.music {
             player.pause();
@@ -487,8 +530,8 @@ impl Audio {
         match decode_audio(bytes) {
             Ok(audio) => {
                 let player = Player::connect_new(device.mixer());
-                player.append(audio);
                 player.set_volume(self.voice_output_gain());
+                player.append(audio);
                 self.voice = Some(player);
             }
             Err(error) => {
@@ -793,7 +836,15 @@ impl Audio {
             }
         }
     }
+    fn finish_switch(&mut self) {
+        if let Some((old, _)) = self.outgoing.take() {
+            old.stop();
+        }
+        self.switch_gain = 1.;
+    }
     pub fn stop_music(&mut self) {
+        self.score_loader.cancel();
+        self.finish_switch();
         if let Some(player) = self.music.take() {
             player.stop();
         }
@@ -880,6 +931,16 @@ impl Audio {
 
     /// Recompute as clips finish; fades are deterministic and do not alter playback time.
     pub fn update_mix(&mut self, delta_ms: u64, context: MusicContext) {
+        if let Some((decoded, offset, looping)) = self.score_loader.poll() {
+            self.install_score(decoded, offset, looping);
+        }
+        // Keep the outgoing score audible until the new PCM can crossfade.
+        if self.outgoing.is_some() && !self.score_loader.busy() {
+            self.switch_gain = approach_gain(self.switch_gain, 1., delta_ms as f32 / MUSIC_SWITCH_MS);
+            if self.switch_gain >= 1. {
+                self.finish_switch();
+            }
+        }
         let duck_target = if self.settings.bgm_ducking {
             self.settings.bgm_duck_volume
         } else {
@@ -936,10 +997,13 @@ impl Audio {
         if matches!(self.theme, "OP00" | TV_ENDING) {
             return self.settings.bus_gain(AudioBus::Movie, self.focused) * self.music_gain;
         }
+        self.score_bus_gain() * self.music_gain * self.switch_gain
+    }
+
+    fn score_bus_gain(&self) -> f32 {
         // In settings a paused line should not lower the level used to adjust the sliders.
         let dialogue_gain = self.duck_gain + (1. - self.duck_gain) * self.settings_blend;
         self.settings.bus_gain(AudioBus::Music, self.focused)
-            * self.music_gain
             * dialogue_gain.min(self.preview_duck_gain)
             * self.menu_music_gain
             * (1. - self.music_preview_blend)
@@ -987,6 +1051,9 @@ impl Audio {
         }
         if let Some(player) = &self.music {
             player.set_volume(self.music_output_gain());
+        }
+        if let Some((old, gain)) = &self.outgoing {
+            old.set_volume(self.score_bus_gain() * gain * (1. - self.switch_gain));
         }
         if let Some(player) = &self.voice {
             player.set_volume(self.voice_output_gain());
@@ -1226,6 +1293,14 @@ pub(crate) fn verify_tv_ending_audio(expected_ms:u64)->anyhow::Result<()> {
     Ok(())
 }
 
+
+fn load_music(source: &sources::Sources, theme: &str) -> std::io::Result<Cow<'static, [u8]>> {
+    let spec = music::specification(theme);
+    source.load("music", &spec.resource, std::slice::from_ref(&spec.asset), None, |provider| {
+        if theme == "OP00" { provider.opening_soundtrack() } else { provider.music(&spec.resource) }
+    })
+}
+
 pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
     sources::current().contains(
         "voice",
@@ -1360,6 +1435,34 @@ mod tests {
         audio.stop_preview();
         assert_eq!(audio.preview_id, None);
         assert_eq!(audio.voice_id, story_id);
+    }
+
+    #[test]
+    fn score_switch_preserves_script_volume_and_never_overlaps_movie_audio() {
+        let mut audio = Audio::inactive();
+        audio.start_score("town", 0, true, 0.8);
+        let (player, _out) = Player::new();
+        player.append(rodio::source::SineWave::new(440.));
+        audio.music = Some(player);
+        audio.start_score("nagisa", 0, true, 0.5);
+        let bus = audio.score_bus_gain();
+        assert_eq!(audio.music_output_gain(), 0.);
+        audio.update_mix(50, MusicContext::Scene);
+        assert_eq!(audio.music_output_gain(), bus * 0.25);
+        assert_eq!(audio.outgoing.as_ref().unwrap().0.volume(), bus * 0.4);
+        audio.settings.mute_unfocused = true;
+        audio.set_focused(false);
+        assert_eq!(audio.outgoing.as_ref().unwrap().0.volume(), 0.);
+        audio.set_focused(true);
+        audio.update_mix(50, MusicContext::Scene);
+        assert!(audio.outgoing.is_none());
+        assert_eq!(audio.music_output_gain(), bus * 0.5);
+        let (player, _out) = Player::new();
+        player.append(rodio::source::SineWave::new(440.));
+        audio.music = Some(player);
+        audio.start_score("OP00", 500, false, 0.75);
+        assert!(audio.outgoing.is_none());
+        assert_eq!(audio.switch_gain, 1.);
     }
 
     #[test]

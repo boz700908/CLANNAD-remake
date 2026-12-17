@@ -2,8 +2,9 @@
 use super::*;
 use crate::render::{Quad, Text};
 use glyphon::Weight;
-use std::collections::HashMap;
 use winit::keyboard::{Key, NamedKey};
+
+mod metrics;
 
 pub(super) fn is_menu(view: View) -> bool {
     !matches!(
@@ -29,55 +30,32 @@ pub(super) struct Palette {
     pub ink: [u8; 4],
 }
 impl Palette {
-    fn from_rgb(pixels: impl Iterator<Item = [u8; 3]>) -> Self {
-        let mut values = Vec::new();
-        let mut sum = [0f32; 3];
-        for rgb in pixels {
-            let linear = rgb.map(|v| {
-                let c = v as f32 / 255.;
-                if c <= 0.04045 {
-                    c / 12.92
-                } else {
-                    ((c + 0.055) / 1.055).powf(2.4)
-                }
+    fn scene(id: &str, fallback: [u8; 3]) -> Self {
+        // Sampled once from the standard artwork. No texture reads on menu entry.
+        let (dark, mean) = metrics::THEMES
+            .binary_search_by_key(&id, |row| row.0)
+            .map(|i| (metrics::THEMES[i].1, metrics::THEMES[i].2))
+            .unwrap_or_else(|_| {
+                let mean = fallback.map(f32::from);
+                let [r, g, b] = mean.map(|v| Self::linear(v / 255.));
+                (0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18, mean)
             });
-            values.push(linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722);
-            for i in 0..3 {
-                sum[i] += rgb[i] as f32;
-            }
-        }
-        if values.is_empty() {
-            return Self::from_rgb(std::iter::once([0, 0, 0]));
-        }
-        values.sort_by(f32::total_cmp);
-        let count = values.len() as f32;
-        let dark =
-            values[values.len() / 2] * 0.65 + values.iter().sum::<f32>() / count * 0.35 < 0.18;
         Self {
             dark,
-            paper: sum.map(|v| {
-                if dark {
-                    (v / count * 0.28 + 5.) / 255.
-                } else {
-                    (v / count * 0.08 + 230.) / 255.
-                }
-            }),
-            ink: if dark {
-                [255, 255, 255, 255]
-            } else {
-                [12, 22, 32, 255]
-            },
+            paper: mean.map(|v| if dark { (v * 0.28 + 5.) / 255. } else { (v * 0.08 + 230.) / 255. }),
+            ink: if dark { [255; 4] } else { [12, 22, 32, 255] },
+        }
+    }
+    fn linear(c: f32) -> f32 {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
         }
     }
     fn tint(self, alpha: f32) -> [f32; 4] {
         // Artwork and blend targets are sRGB; tint uniforms are linear RGB.
-        let linear = self.paper.map(|c| {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        });
+        let linear = self.paper.map(Self::linear);
         [linear[0], linear[1], linear[2], alpha]
     }
     fn line(self, alpha: f32) -> [f32; 4] {
@@ -88,14 +66,7 @@ impl Palette {
         }
     }
     fn foreground(self, alpha: f32) -> [f32; 4] {
-        let rgb = [self.ink[0], self.ink[1], self.ink[2]].map(|v| {
-            let c = v as f32 / 255.;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        });
+        let rgb = [self.ink[0], self.ink[1], self.ink[2]].map(|v| Self::linear(v as f32 / 255.));
         [rgb[0], rgb[1], rgb[2], alpha]
     }
     fn selected(self, alpha: f32) -> [f32; 4] {
@@ -188,9 +159,9 @@ impl SurfaceMotion {
         }
         let entering = self.target > 0.;
         let duration = if entering {
-            if pause { 340. } else { 300. }
+            if pause { 220. } else { 190. }
         } else {
-            320.
+            160.
         };
         let used = delta.min((duration - self.elapsed).max(0.));
         self.elapsed += used;
@@ -200,9 +171,9 @@ impl SurfaceMotion {
             self.amount = self.from + (self.target - self.from) * ease;
             self.scale = self.from_scale + (1. - self.from_scale) * ease;
         } else {
-            let shrink = (self.elapsed / 110.).min(1.);
+            let shrink = (self.elapsed / 55.).min(1.);
             self.scale = self.from_scale + (0.94 - self.from_scale) * (1. - (1. - shrink).powi(3));
-            let t = ((self.elapsed - 110.) / 210.).clamp(0., 1.);
+            let t = ((self.elapsed - 55.) / 105.).clamp(0., 1.);
             self.amount = self.from * (1. - t * t * (3. - 2. * t));
         }
         delta - used
@@ -223,7 +194,6 @@ pub(super) struct MenuState {
     drawer_layer: Option<Layer>,
     sheet_layer: Option<Layer>,
     pub(super) palette: Palette,
-    themes: HashMap<usize, Palette>,
     pub selection: usize,
     pub keyboard: bool,
     selection_y: f32,
@@ -243,8 +213,7 @@ impl Default for MenuState {
             sheet: SurfaceMotion::default(),
             drawer_layer: None,
             sheet_layer: None,
-            palette: Palette::from_rgb(std::iter::once([235, 242, 248])),
-            themes: HashMap::new(),
+            palette: Palette::scene("", [235, 242, 248]),
             selection: 0,
             keyboard: false,
             selection_y: ROWS[0],
@@ -288,7 +257,7 @@ impl MenuState {
             self.from = self.amount;
             self.target = target;
             self.elapsed = 0.;
-            self.duration = if target > 0. { 440. } else { 320. };
+            self.duration = if target > 0. { 240. } else { 160. };
         }
         if !animate {
             self.amount = target;
@@ -394,27 +363,14 @@ impl MenuState {
                 self.drawer.hidden()
             }
     }
-    fn palette(&mut self, texture: usize, bytes: Option<&[u8]>, fallback: [u8; 3]) -> Palette {
-        if let Some(bytes) = bytes {
-            *self.themes.entry(texture).or_insert_with(|| {
-                image::load_from_memory(bytes)
-                    .map(|im| {
-                        Palette::from_rgb(
-                            im.resize_exact(64, 36, image::imageops::FilterType::Triangle)
-                                .to_rgb8()
-                                .pixels()
-                                .map(|p| p.0),
-                        )
-                    })
-                    .unwrap_or_else(|_| Palette::from_rgb(std::iter::once(fallback)))
-            })
-        } else {
-            Palette::from_rgb(std::iter::once(fallback))
-        }
-    }
 }
 
-fn source(ui: &Ui) -> (usize, Option<&'static [u8]>, [f32; 2], [u8; 3]) {
+pub(super) fn portrait_bounds(resource: &str) -> Option<Rect> {
+    let i = metrics::PORTRAITS.binary_search_by_key(&resource, |row| row.0).ok()?;
+    metrics::PORTRAITS[i].1
+}
+
+fn source(ui: &Ui) -> (usize, Option<&'static str>, [f32; 2], [u8; 3]) {
     if ui.title_background() {
         let art = ui.title_art();
         return (
@@ -443,23 +399,23 @@ fn source(ui: &Ui) -> (usize, Option<&'static [u8]>, [f32; 2], [u8; 3]) {
         return (0, None, [1280., 720.], [255, 0, 0]);
     }
     let scene = resource_scene(resource);
-    let bytes: Option<&'static [u8]> = match scene {
-        Scene::Hill => Some(include_bytes!("../../assets/art/hill.png")),
-        Scene::Snow => Some(include_bytes!("../../assets/art/opening-v3/snow.png")),
-        Scene::Road => Some(include_bytes!("../../assets/art/opening-v3/road.png")),
-        Scene::Gate => Some(include_bytes!("../../assets/art/opening-v3/gate.png")),
-        Scene::Sky => Some(include_bytes!("../../assets/art/opening-v3/sky.png")),
-        Scene::NagisaA => Some(include_bytes!("../../assets/art/opening-v3/nagisa-a.png")),
-        Scene::NagisaB => Some(include_bytes!("../../assets/art/opening-v3/nagisa-b.png")),
-        Scene::NagisaC => Some(include_bytes!("../../assets/art/opening-v3/nagisa-c.png")),
-        Scene::NagisaD => Some(include_bytes!("../../assets/art/opening-v3/nagisa-d.png")),
-        Scene::NagisaE => Some(include_bytes!("../../assets/art/opening-v4/nagisa-e.png")),
-        Scene::Uphill => Some(include_bytes!("../../assets/art/opening-v4/uphill.png")),
+    let name = match scene {
+        Scene::Hill => Some("hill"),
+        Scene::Snow => Some("snow"),
+        Scene::Road => Some("road"),
+        Scene::Gate => Some("gate"),
+        Scene::Sky => Some("sky"),
+        Scene::NagisaA => Some("nagisa-a"),
+        Scene::NagisaB => Some("nagisa-b"),
+        Scene::NagisaC => Some("nagisa-c"),
+        Scene::NagisaD => Some("nagisa-d"),
+        Scene::NagisaE => Some("nagisa-e"),
+        Scene::Uphill => Some("uphill"),
         _ => None,
     };
     (
         crate::render::scene_texture(scene),
-        bytes,
+        name,
         [1280., 720.],
         if scene == Scene::White {
             [255; 3]
@@ -568,8 +524,8 @@ impl Ui {
         self.menu.palette.line(alpha)
     }
     pub(super) fn menu_scene_is_dark(&mut self) -> bool {
-        let (texture, bytes, _, fallback) = source(self);
-        self.menu.palette(texture, bytes, fallback).dark
+        let (_, id, _, fallback) = source(self);
+        Palette::scene(id.unwrap_or(""), fallback).dark
     }
     pub(super) fn menu_view_changed(&mut self) {
         if matches!(self.view, View::TitleConfirm | View::QuitConfirm) {
@@ -584,6 +540,8 @@ impl Ui {
         }
         if matches!(self.view, View::Save | View::Load) {
             self.open_archive();
+        } else {
+            self.close_archive();
         }
         self.menu
             .change(self.view, !self.settings.no_window_animation);
@@ -602,8 +560,8 @@ impl Ui {
             self.settings_surface(f, rect);
             return;
         }
-        let (texture, bytes, size, fallback) = source(self);
-        let palette = self.menu.palette(texture, bytes, fallback);
+        let (texture, id, size, fallback) = source(self);
+        let palette = Palette::scene(id.unwrap_or(""), fallback);
         self.menu.palette = palette;
         rounded(
             f,
@@ -611,7 +569,7 @@ impl Ui {
             [0.02, 0.06, 0.10, 0.12],
             0.,
         );
-        if bytes.is_some() {
+        if id.is_some() {
             f.image(rect, texture, 1.);
             let q = f.quads.last_mut().unwrap();
             q.uv = cover(size, rect);
@@ -1042,17 +1000,26 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn every_bundled_scene_and_portrait_has_menu_metrics() {
+        assert!(metrics::THEMES.windows(2).all(|p| p[0].0 < p[1].0));
+        assert!(metrics::PORTRAITS.windows(2).all(|p| p[0].0 < p[1].0));
+        for art in clannad_remake::assets::CHAPTER_ART.iter().filter(|a| a.bytes.is_some()) {
+            let found = if art.resource.starts_with("CG") {
+                metrics::PORTRAITS.binary_search_by_key(&art.resource, |row| row.0)
+            } else {
+                metrics::THEMES.binary_search_by_key(&art.resource, |row| row.0)
+            };
+            assert!(found.is_ok(), "regenerate menu metrics for {}", art.resource);
+        }
+    }
+
+    #[test]
     fn original_night_scene_selects_white_without_dark_outlines() {
-        let image =
-            image::load_from_memory(include_bytes!("../../assets/art/chapter-one/BG031N.png"))
-                .unwrap()
-                .resize_exact(64, 36, image::imageops::FilterType::Triangle)
-                .to_rgb8();
-        let p = Palette::from_rgb(image.pixels().map(|p| p.0));
+        let p = Palette::scene("BG031N", [255; 3]);
         assert!(p.dark);
         assert_eq!(p.ink, [255, 255, 255, 255]);
         assert!(p.paper.iter().all(|c| *c < 0.15));
-        assert!(!Palette::from_rgb(std::iter::once([220, 230, 240])).dark);
+        assert!(!Palette::scene("", [220, 230, 240]).dark);
     }
     #[test]
     fn drawer_reverses_from_current_position_and_disables_motion_immediately() {
@@ -1117,7 +1084,7 @@ mod tests {
         assert!(chapter.style.right_aligned);
         assert_eq!(chapter.rect[0], 810.);
         ui.perform(Action::Back);
-        ui.menu.tick(180, true); // Fade follows the initial 110 ms shrink.
+        ui.menu.tick(90, true); // Fade follows the initial 55 ms shrink.
         let closing = ui.frame();
         let fading = closing
             .text
@@ -1152,7 +1119,7 @@ mod tests {
             View::TitleConfirm,
         ] {
             ui.perform(Action::Open(view));
-            ui.menu.tick(80, true);
+            ui.menu.tick(40, true);
             let shrinking = ui.frame();
             assert_eq!(ui.menu.drawer.amount, 1.); // Shrink before travelling.
             assert!(ui.menu.drawer.scale < 1. && ui.menu.drawer.scale > 0.94);
@@ -1168,13 +1135,14 @@ mod tests {
                 0
             );
             assert_eq!(shrinking.frost.unwrap().2, 1.);
-            ui.menu.tick(200, true);
+            ui.menu.tick(100, true);
             ui.frame();
             assert!(ui.menu.drawer.amount < 1. && ui.menu.drawer.amount > 0.);
             assert_eq!(ui.menu.sheet.amount, 0.);
-            ui.menu.tick(120, true);
+            ui.menu.tick(60, true);
             let growing = ui.frame();
             assert!(ui.menu.drawer.hidden());
+            assert!(ui.menu.pointer_ready());
             assert!(ui.menu.sheet.scale > 0.92 && ui.menu.sheet.scale < 1.);
             let heading = growing
                 .text
@@ -1236,7 +1204,7 @@ mod tests {
         }
         // Reversing during the shrink also restores scale, even before sliding begins.
         ui.perform(Action::Open(View::Save));
-        ui.menu.tick(70, true);
+        ui.menu.tick(35, true);
         let scale = ui.menu.drawer.scale;
         ui.perform(Action::Back);
         ui.menu.tick(40, true);
@@ -1290,11 +1258,13 @@ mod tests {
                 for _ in 0..35 {
                     ui.menu.tick(16, true);
                     let frame = ui.frame();
-                    assert_eq!(frame.frost.unwrap().2, 1.);
-                    let drawer = frame
-                        .quads
+                    let (menu_start, _, frost) = frame.frost.unwrap();
+                    assert_eq!(frost, 1.);
+                    // Stage petals also encode data in overlay_tint. Track the
+                    // actual panel only, after the frosted scene boundary.
+                    let drawer = frame.quads[menu_start..]
                         .iter()
-                        .find(|q| q.rect[2] <= PANEL[2] && q.overlay_tint[3] > 0.);
+                        .find(|q| q.texture == original.texture && q.rect[2] <= PANEL[2] && q.overlay_tint[3] > 0.);
                     if let Some(drawer) = drawer {
                         assert!(!disappeared, "drawer reappeared in {view:?}");
                         assert!(
@@ -1308,6 +1278,7 @@ mod tests {
                         previous_right = drawer.rect[0] + drawer.rect[2];
                         previous_alpha = drawer.tint[3];
                     } else {
+                        assert!(ui.menu.drawer.hidden(), "drawer missing in {view:?}");
                         disappeared = true;
                     }
                 }
