@@ -324,6 +324,7 @@ void clannad_ios_pack_error(const char *message, bool damaged) {
 @property(nonatomic) NSUInteger attempt;
 @property(nonatomic, copy) NSString *reason;
 @property(nonatomic) BOOL started;
+@property(nonatomic, copy) NSString *accessibilityStatus;
 @end
 
 @implementation ClannadSetupController
@@ -463,6 +464,7 @@ static UIStackView *StepHead(UILabel *badge, NSString *title, UILabel *state, UI
     [mark.widthAnchor constraintEqualToConstant:26].active = YES;
     [mark.heightAnchor constraintEqualToConstant:26].active = YES;
     UILabel *title = Line(@"准备游戏数据", UIFontTextStyleTitle2, UIColor.labelColor);
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
     UIStackView *hero = [[UIStackView alloc] initWithArrangedSubviews:@[mark, title]];
     hero.axis = UILayoutConstraintAxisHorizontal;
     hero.alignment = UIStackViewAlignmentCenter;
@@ -683,6 +685,20 @@ static UIStackView *StepHead(UILabel *badge, NSString *title, UILabel *state, UI
     }
     self.footerIcon.tintColor = tint;
     self.footerBox.backgroundColor = [tint colorWithAlphaComponent:0.10];
+#if CLANNAD_ACCESSIBILITY
+    NSString *status = [NSString stringWithFormat:@"%d/%d/%d/%@/%@/%@",
+        self.pakReady, self.folderReady, self.folderBusy, self.footer.text,
+        IsFailure(self.pakState.text) ? self.pakState.text : @"",
+        IsFailure(self.folderState.text) ? self.folderState.text : @""];
+    if (![self.accessibilityStatus isEqualToString:status]) {
+        self.accessibilityStatus = status;
+        if (self.view.window && UIAccessibilityIsVoiceOverRunning()) {
+            NSString *announcement = [NSString stringWithFormat:@"%@。%@。%@。%@",
+                self.progress.text, self.pakState.text, self.folderState.text, self.footer.text];
+            UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, announcement);
+        }
+    }
+#endif
 }
 
 - (void)reveal {
