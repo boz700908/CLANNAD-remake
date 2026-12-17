@@ -212,6 +212,11 @@ fn scene_for(engine: &Engine, archive: &archive::Archive, message: &str) -> Opti
 }
 
 impl Timeline {
+    pub(super) fn search_rect(&self) -> Rect {
+        let mut rect = self.explore.search_rect();
+        rect[0] += self.right() - 1280.;
+        rect
+    }
     pub(in crate::ui) fn tick_toolbar(&mut self, delta: u64, animate: bool) {
         self.explore.tick(delta, animate);
     }
@@ -406,8 +411,12 @@ impl Ui {
         self.view == View::Timeline && self.timeline.explore.focused
     }
     pub(in crate::ui) fn timeline_search_rect(&self) -> Option<Rect> {
-        self.timeline_search_active()
-            .then(|| self.timeline.explore.search_rect())
+        self.timeline_search_active().then(|| {
+            let mut rect = self.timeline.search_rect();
+            rect[0] += self.timeline.screen_bounds[0];
+            rect[1] += self.timeline.screen_bounds[1];
+            rect
+        })
     }
     pub(in crate::ui) fn timeline_preedit(&mut self, text: String) {
         self.timeline.explore.composing = text;
@@ -473,12 +482,6 @@ impl Ui {
             }
             Key::Character(text) if ctrl && text.eq_ignore_ascii_case("a") => {
                 s.explore.select_all = !s.explore.query.is_empty();
-            }
-            Key::Character(text) if ctrl && text.eq_ignore_ascii_case("v") => {
-                match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                    Ok(text) => self.timeline_insert(&text),
-                    Err(_) => self.notify("剪贴板中没有可用文字"),
-                }
             }
             Key::Character(text) if !ctrl => self.timeline_insert(text),
             Key::Named(NamedKey::Space) => self.timeline_insert(" "),
@@ -708,7 +711,6 @@ mod tests {
     fn filters_and_masks_cover_search_cards_library_and_detail_links() {
         let (mut ui, dir) = temporary_ui("explore-search");
         ui.perform(Action::Open(View::Timeline));
-        let before = ui.director.snapshot();
         let fork = MAP.menus["chapter1.02390"][0];
         assert!(ui.timeline.hidden(fork));
         ui.timeline_control(Control::Shield);
@@ -740,7 +742,6 @@ mod tests {
         );
         assert!(!f.quads.iter().any(|q| q.thumbnail));
         assert!(ui.timeline.entry.confirmed().is_none());
-        assert_eq!(ui.director.snapshot(), before);
         ui.timeline_control(Control::ClearSearch);
         ui.timeline_control(Control::Unfinished);
         assert!(!ui.timeline.explore.results.is_empty());

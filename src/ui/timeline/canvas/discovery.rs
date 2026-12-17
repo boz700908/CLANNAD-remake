@@ -27,7 +27,7 @@ pub(super) fn star(f: &mut Frame, r: Rect, fill: Option<[u8; 3]>) {
 
 fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32, f32)) {
     let e = &s.explore;
-    let r = e.search_rect();
+    let r = s.search_rect();
     let [x, y, w, h] = r;
     let trigger = [x, y, h, h];
     let hover = contains(trigger, pointer);
@@ -48,12 +48,7 @@ fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32,
             h / 2.,
             if e.focused { 1.5 } else { 1. },
         );
-        b.push(Button::named(
-            "timeline/search",
-            "搜索场景、人物或台词",
-            r,
-            Action::Timeline(Control::Search),
-        ));
+        b.push(Button::named("timeline/search","搜索场景、人物或台词",r,Action::Timeline(Control::Search)));
     } else if hover {
         rounded_all_corners(f, trigger, color(HOVER, 1.), h / 2., 0.);
     }
@@ -64,12 +59,7 @@ fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32,
         UiIcon::Search,
         color(if hover || open { JADE } else { PAPER_INK }, 1.),
     );
-    b.push(Button::named(
-        "timeline/search",
-        "搜索场景、人物或台词",
-        trigger,
-        Action::Timeline(Control::SearchIcon),
-    ));
+    b.push(Button::named("timeline/search","搜索场景、人物或台词",trigger,Action::Timeline(Control::SearchIcon)));
     if w < 82. {
         return;
     }
@@ -137,12 +127,7 @@ fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32,
             UiIcon::Close,
             color(PAPER_INK, 1.),
         );
-        b.push(Button::named(
-            "timeline/search/erase",
-            "清除搜索",
-            erase,
-            Action::Timeline(Control::EraseQuery),
-        ));
+        b.push(Button::named("timeline/search/erase","清除搜索",erase,Action::Timeline(Control::EraseQuery)));
     }
 }
 
@@ -154,6 +139,7 @@ pub(super) fn toolbar(
     back: &str,
 ) {
     search_field(f, b, s, pointer);
+    let dx = s.right() - 1280.;
     let e = &s.explore;
     for (key, text, x, width, active, action) in [
         (
@@ -173,6 +159,7 @@ pub(super) fn toolbar(
             Control::Favorites,
         ),
     ] {
+        let x = x + dx;
         let rect = [x, 13., width, 38.];
         let hover = contains(rect, pointer);
         let icon = [x + 10., if hover { 21. } else { 23. }, 18., 18.];
@@ -188,12 +175,7 @@ pub(super) fn toolbar(
             15.,
             ink(if active || hover { JADE } else { PAPER_INK }),
         );
-        b.push(Button::named(
-            key,
-            format!("{text}，{}", if active { "开启" } else { "关闭" }),
-            rect,
-            Action::Timeline(action),
-        ));
+        b.push(Button::named(key,format!("{text}，{}",if active{"开启"}else{"关闭"}),rect,Action::Timeline(action)));
         let mid = x + width / 2.;
         if active || hover {
             let half = (width / 2. - 9.) * if active { 1. } else { 0.62 };
@@ -211,41 +193,36 @@ pub(super) fn toolbar(
             }
         }
     }
-    let shield = [1014., 13., 111., 38.];
+    let shield = [dx + 1014., 13., 111., 38.];
     let hover = contains(shield, pointer);
     f.text(
         "tl-shield",
         "防剧透",
-        [1026., 20., 51., 24.],
+        [dx + 1026., 20., 51., 24.],
         15.,
         ink(if hover { JADE } else { PAPER_INK }),
     );
     if hover {
-        rounded_all_corners(f, [1077., 19., 40., 25.], color(JADE, 0.10), 12.5, 0.);
+        rounded_all_corners(f, [dx + 1077., 19., 40., 25.], color(JADE, 0.10), 12.5, 0.);
     }
     let t = crate::ui::extras::smooth(e.shield_phase);
     let track = mix([152, 169, 157], [82, 139, 112], t);
-    rounded_all_corners(f, [1080.5, 22.5, 33., 18.], color(track, 1.), 9., 0.);
+    rounded_all_corners(f, [dx + 1080.5, 22.5, 33., 18.], color(track, 1.), 9., 0.);
     rounded_all_corners(
         f,
-        [1083.5 + 15. * t, 25.5, 12., 12.],
+        [dx + 1083.5 + 15. * t, 25.5, 12., 12.],
         color([255, 251, 233], 1.),
         6.,
         0.,
     );
-    b.push(Button::named(
-        "timeline/shield",
-        format!("防剧透，{}", if e.shield { "开启" } else { "关闭" }),
-        shield,
-        Action::Timeline(Control::Shield),
-    ));
+    b.push(Button::named("timeline/shield",format!("防剧透，{}",if e.shield{"开启"}else{"关闭"}),shield,Action::Timeline(Control::Shield)));
 
-    let exit = [1130., 12., 146., 40.];
+    let exit = [dx + 1130., 12., 146., 40.];
     let hover = contains(exit, pointer);
     let rgb = if hover { JADE } else { PAPER_INK };
-    let start = 1244. - back.chars().count() as f32 * 12.;
+    let start = dx + 1244. - back.chars().count() as f32 * 12.;
     f.rect(
-        [(start - 51.).max(1130.), 23., 1., 17.],
+        [(start - 51.).max(dx + 1130.), 23., 1., 17.],
         color([170, 183, 169], 1.),
     );
     let cx = start - if hover { 19. } else { 16. };
@@ -257,16 +234,11 @@ pub(super) fn toolbar(
         f,
         "tl-back",
         back,
-        [start, 19., 1280. - start, 26.],
+        [start, 19., s.right() - start, 26.],
         16.,
         ink(rgb),
     );
-    b.push(Button::named(
-        "timeline/back",
-        back,
-        exit,
-        Action::Timeline(Control::Exit),
-    ));
+    b.push(Button::named("timeline/back",back,exit,Action::Timeline(Control::Exit)));
 }
 
 pub(super) fn progress(f: &mut Frame, id: &str, y: f32, clip: Rect, count: Progress) {
@@ -397,14 +369,7 @@ pub(super) fn results(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, engine: 
             ink(TEXT),
         );
         f.text.last_mut().unwrap().clip = Some(clip);
-        if let Some(rect) = intersect(r, area) {
-            b.push(Button::named(
-                format!("timeline/result/{index}"),
-                format!("{meta}，{title}"),
-                rect,
-                Action::Timeline(Control::Result(index)),
-            ));
-        }
+        if let Some(rect)=intersect(r,area){b.push(Button::named(format!("timeline/result/{index}"),format!("{meta}，{title}"),rect,Action::Timeline(Control::Result(index))));}
     }
     let height = RESULT_HEIGHT * e.results.len() as f32;
     if height > area[3] {

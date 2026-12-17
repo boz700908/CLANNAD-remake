@@ -55,6 +55,10 @@ pub const HILL_ENVIRONMENT_TEXTURE: usize = CONFIRM_TEXTURE + 1;
 pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
+    Reset = 0,
+    Selected = 1,
+    Folder = 3,
+    Spinner = 4,
     ChevronDown = 2,
     ImportSaves = 5,
     Search,

@@ -571,7 +571,7 @@ impl Ui {
             label_at(
                 frame,
                 "confirm_detail",
-                &dialog.detail,
+                dialog.detail,
                 [x + 24., y + 74., width - 48., height],
                 17.,
                 paper.muted,

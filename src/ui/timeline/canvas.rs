@@ -284,7 +284,6 @@ impl Ui {
         let right = s.right();
         let footer = s.footer();
         let z = s.zoom;
-        f.refine_thumbnails = z >= 0.64 && !s.library && !s.dragged && s.mini_drag.is_none();
         let viewport = [s.left(), 64., right - s.left(), s.bottom() - 64.];
         if s.screen_x(MAP.boundary) < s.left() {
             s.book(true);

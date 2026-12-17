@@ -125,19 +125,6 @@ impl Timeline {
         start.elapsed().checked_sub(Duration::from_millis(180))
     }
 
-    pub(super) fn hint_selected(&self, engine: &Engine, frame: &mut Frame) {
-        let Some(i) = self.selected else { return };
-        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) {
-            return;
-        }
-        if let Some(&j) = self.bookmarks.get(&i) {
-            let state = &self.journal.visits[j].stage.state;
-            stage::hint_artwork(frame, &state.resource, &state.portraits);
-        } else if let Some(node) = engine.node_by_id(&MAP.nodes[i].entry_message) {
-            stage::hint_artwork(frame, &node.background, &node.portraits);
-        }
-    }
-
     pub(super) fn controller_pan(&mut self, x: f32, y: f32) {
         if self.library {
             self.library_scroll = (self.library_scroll - y * 75.).clamp(0., self.library_height);
@@ -819,7 +806,7 @@ impl Ui {
                     .collect();
                 paths.sort_by_cached_key(|p| p.metadata().and_then(|m| m.modified()).ok());
                 for path in paths.into_iter().chain(extra) {
-                    if let Ok((slot, _)) = persistence::read_protected(&path)
+                    if let Ok(slot) = persistence::read_snapshot(&path)
                         && !slot.review
                         && slot.story_id == story
                         && send.send(slot).is_err()
@@ -1351,39 +1338,18 @@ mod tests {
     }
 
     #[test]
-    fn large_cards_use_previews_and_only_the_inspected_scene_is_preloaded() {
+    fn inspected_scene_uses_thumbnail_previews_without_starting_story_entry() {
         let (mut ui, dir) = super::super::tests::temporary_ui("timeline-previews");
         ui.settings.hide_spoilers = false;
         ui.perform(Action::Open(View::Timeline));
-        let (node, artwork) = MAP
-            .nodes
-            .iter()
-            .enumerate()
-            .find_map(|(i, scene)| {
-                let entry = ui.engine.node_by_id(&scene.entry_message)?;
-                let mut hint = Frame::default();
-                stage::hint_artwork(&mut hint, &entry.background, &entry.portraits);
-                (!hint.upcoming.is_empty()).then_some((i, hint.upcoming))
-            })
-            .unwrap();
+        let node = MAP.scenes["chapter1.01100"];
+        let before = ui.director.snapshot();
         ui.timeline_control(Control::Target(node));
         let frame = ui.frame();
-        assert!(frame.refine_thumbnails);
-        assert_eq!(frame.upcoming, artwork);
         assert!(frame.quads.iter().any(|q| q.thumbnail));
-        assert!(
-            frame
-                .quads
-                .iter()
-                .filter(|q| q.standard_art && q.texture != 0)
-                .all(|q| q.thumbnail)
-        );
-        ui.timeline_control(Control::Blank);
-        ui.timeline.dragged = true;
-        let frame = ui.frame();
-        assert!(frame.upcoming.is_empty());
-        assert!(!frame.refine_thumbnails);
-        assert!(!dir.exists(), "preloading must not create a save");
+        assert!(ui.timeline.entry.confirmed().is_none());
+        assert_eq!(ui.director.snapshot(), before);
+        assert!(!dir.exists(), "browsing must not create a save");
     }
 
     #[test]

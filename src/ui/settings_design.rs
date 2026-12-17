@@ -1533,10 +1533,8 @@ impl Ui {
                 },
             );
         }
-        self.buttons.push(Button {
-            rect,
-            action: Action::ReturnFromSettings,
-        });
+        self.buttons
+            .push(Button::new(rect, Action::ReturnFromSettings));
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
