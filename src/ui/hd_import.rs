@@ -434,10 +434,7 @@ impl Ui {
         let (ink, _, lift) = if cancelling {
             (MUTED, 1., 0.)
         } else {
-            self.buttons.push(Button {
-                rect,
-                action: Action::Hd(Control::Cancel),
-            });
+            self.buttons.push(Button::new(rect, Action::Hd(Control::Cancel)));
             self.settings_hover_style(rect)
         };
         f.text(

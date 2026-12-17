@@ -143,6 +143,15 @@ const CAPTIONS: &[(u64, u64, CaptionStyle, &str)] = {
     ]
 };
 
+/// Semantic events include every subtitle whose start has passed. The caller
+/// deduplicates by event ID, including when a frame spans several start times.
+pub(super) fn accessible_captions(effects:&StageEffects,now:u64,mode:crate::fonts::TextMode)->Vec<(String,String)> {
+    let Some(start)=effects.true_credits else{return vec![];};
+    if !mode.languages().contains(&FontTarget::Game){return vec![];}
+    let elapsed=now.saturating_sub(start);
+    CAPTIONS.iter().enumerate().filter(|(_,c)|c.0<=elapsed).map(|(i,c)|(format!("tv/{start}/{i}"),c.3.to_owned())).collect()
+}
+
 pub(super) fn draw_subtitles(f: &mut Frame, effects: &StageEffects, now: u64) {
     let Some(start) = effects.true_credits else {
         return;

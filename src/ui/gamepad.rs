@@ -38,7 +38,10 @@ pub enum Control {
     Icons,
 }
 impl Ui {
-    fn controller_editing(&self) -> bool {
+    pub(super) fn accessibility_capturing(&self)->bool {
+        self.controller.capture.is_some() || self.inputs.edit.is_some()
+    }
+    pub(super) fn controller_editing(&self) -> bool {
         self.controller.capture.is_some()
             || self.controller.pending.is_some()
             || self.inputs.edit.is_some()
@@ -84,6 +87,7 @@ impl Ui {
     pub fn controller_key(&mut self, key: &Key) -> bool {
         self.controller_leave_page();
         if self.controller.pending.is_some() {
+            if cfg!(feature="accessibility") {return false;}
             if matches!(key, Key::Named(NamedKey::Enter)) {
                 self.controller_control(Control::Swap);
             } else if matches!(key, Key::Named(NamedKey::Escape)) {
@@ -174,6 +178,7 @@ impl Ui {
                 button,
                 pressed,
             } => {
+                if pressed {self.accessibility_note_input();}
                 if self.controller.active.as_ref().is_none_or(|d| d.id == id) {
                     if pressed {
                         self.controller.pressed.insert(button);
@@ -188,6 +193,9 @@ impl Ui {
                     return Signal::None;
                 }
                 if self.controller.pending.is_some() {
+                    if cfg!(feature="accessibility") && button==Button::South {
+                        return self.accessibility_key(&Key::Named(NamedKey::Enter)).unwrap_or(Signal::None);
+                    }
                     match button {
                         Button::South => self.controller_control(Control::Swap),
                         Button::East => self.controller_control(Control::Cancel),
@@ -205,6 +213,10 @@ impl Ui {
                     }
                     return Signal::None;
                 }
+                if cfg!(feature="accessibility") && matches!(button,Button::LeftStick | Button::RightStick) {
+                    self.accessibility_copy(button==Button::RightStick);
+                    return Signal::None;
+                }
                 let Some(action) = self.settings.gamepad.owner(button) else {
                     return Signal::None;
                 };
@@ -219,6 +231,9 @@ impl Ui {
                     return Signal::None;
                 }
                 let play = self.view == View::Play;
+                if action == Pad::Confirm && let Some(signal) = self.accessibility_key(&Key::Named(NamedKey::Enter)) {
+                    return signal;
+                }
                 match action {
                     Pad::Confirm if play && !self.director.choice_options().is_empty() => {
                         return self
@@ -274,6 +289,11 @@ impl Ui {
                 }
             }
             Event::Navigate(direction) => {
+                if cfg!(feature = "accessibility") && !self.accessibility_capturing() {
+                    let key = match direction { Direction::Up => NamedKey::ArrowUp, Direction::Down => NamedKey::ArrowDown,
+                        Direction::Left => NamedKey::ArrowLeft, Direction::Right => NamedKey::ArrowRight };
+                    if let Some(signal) = self.accessibility_key(&Key::Named(key)) { return signal; }
+                }
                 if self.view == View::Settings
                     && self.panel.reset.is_none()
                     && !self.settings_design.page.ready()

@@ -591,7 +591,7 @@ impl Renderer {
         .chain(
             clannad_remake::assets::CHAPTER_ART
                 .iter()
-                .map(|art| (art.bytes, Some(art.path))),
+                .map(|art| (art.bytes.map(|bytes|bytes.get()), Some(art.path))),
         )
         .unzip();
         texture_bytes.extend(std::iter::repeat_n(None, clannad_remake::movies::SLOTS));

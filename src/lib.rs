@@ -1,4 +1,5 @@
 pub mod local_content;
+pub mod accessibility;
 pub mod legacy;
 pub mod gamepad;
 pub mod legacy_cli;
@@ -9,7 +10,27 @@ pub mod credits;
 pub mod direction;
 pub mod persistence;
 pub mod story;
+#[cfg(windows)]
+pub mod windows_pack;
 pub mod assets {
+    #[derive(Clone, Copy)]
+    pub enum AssetBytes {
+        Embedded(&'static [u8]),
+        #[cfg(windows)]
+        Packed { start: usize, end: usize },
+    }
+
+    impl AssetBytes {
+        pub fn get(self) -> &'static [u8] {
+            match self {
+                Self::Embedded(bytes) => bytes,
+                #[cfg(windows)]
+                Self::Packed { start, end } => &crate::windows_pack::bytes()[start..end],
+            }
+        }
+    }
+
+
     include!(concat!(env!("OUT_DIR"), "/chapter_assets.rs"));
 
     #[cfg(test)]

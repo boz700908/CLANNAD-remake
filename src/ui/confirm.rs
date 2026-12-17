@@ -580,7 +580,7 @@ impl Ui {
         label_at(
             frame,
             heading_id,
-            dialog.question,
+            &dialog.question,
             [x + 40., y + 26., width - 80., 42.],
             size,
             paper.ink,
@@ -591,7 +591,7 @@ impl Ui {
             label_at(
                 frame,
                 "confirm_detail",
-                dialog.detail,
+                &dialog.detail,
                 [x + 24., y + 74., width - 48., height],
                 17.,
                 paper.muted,
@@ -647,7 +647,8 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            self.buttons.push(Button { rect, action });
+            let spoken=if !accept {format!("{}，{}，{label}",dialog.question,dialog.detail)}else{label.into()};
+            self.buttons.push(Button::named(format!("confirm/{accept}"), spoken, rect, action));
         }
     }
 }
@@ -735,10 +736,7 @@ fn draw_sections(
             true,
         );
         if enabled {
-            buttons.push(Button {
-                rect,
-                action: Action::Hd(HdControl::Page(delta)),
-            });
+            buttons.push(Button::new(rect, Action::Hd(HdControl::Page(delta))));
         } else {
             f.text.last_mut().unwrap().color[3] = 85;
         }

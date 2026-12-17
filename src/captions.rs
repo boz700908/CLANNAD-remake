@@ -123,7 +123,7 @@ mod tests {
             let art = crate::assets::art(&id).unwrap();
             assert_eq!(art.path, first.path);
             assert_eq!(art.texture, first.texture);
-            assert!(std::ptr::eq(art.bytes.unwrap().as_ptr(), first.bytes.unwrap().as_ptr()));
+            assert!(std::ptr::eq(art.bytes.unwrap().get().as_ptr(), first.bytes.unwrap().get().as_ptr()));
             let caption = super::album_cover(&id).unwrap();
             assert!(!caption.baked_text);
             assert!(chinese.insert(caption.chinese.as_str()));

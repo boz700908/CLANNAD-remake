@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     env, fs,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -12,6 +13,7 @@ use std::{
 /// Keep native Linux asset bytes out of Rust/LLVM's constant evaluator.
 /// They remain read-only data in the executable, with the same slice API.
 struct EmbeddedBytes {
+    windows: Option<WindowsPack>,
     native: bool,
     assembly: String,
     files: Vec<PathBuf>,
@@ -20,6 +22,8 @@ struct EmbeddedBytes {
 impl EmbeddedBytes {
     fn new() -> Self {
         Self {
+            windows: (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows"))
+                .then(WindowsPack::new),
             native: env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
                 && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
                 && env::var("HOST") == env::var("TARGET"),
@@ -30,18 +34,19 @@ impl EmbeddedBytes {
     }
     fn slice(&mut self, path: &Path) -> String {
         if path.parent().is_some_and(|p| p.ends_with("assets/audio")) {
-            assert_eq!(
-                path.file_name().unwrap(),
-                "menu-hover.wav",
-                "original-game audio must remain external"
-            );
+            assert_eq!(path.file_name().unwrap(), "menu-hover.wav", "original-game audio must remain external");
         }
-        if !self.native {
-            return format!("include_bytes!({path:?})");
+        if !self.native && self.windows.is_none() {
+            return format!("AssetBytes::Embedded(include_bytes!({path:?}))");
         }
         let path = path.canonicalize().expect("asset path");
         if let Some(expression) = self.expressions.get(&path) {
             return expression.clone();
+        }
+        if let Some(pack) = &mut self.windows {
+            let expression = pack.append(&path);
+            self.expressions.insert(path, expression.clone());
+            return expression;
         }
         let symbol = format!("CLANNAD_BYTES_{}", self.files.len());
         let size = fs::metadata(&path).expect("asset metadata").len();
@@ -50,13 +55,17 @@ impl EmbeddedBytes {
             ".section .lrodata.{symbol},\"al\",@progbits\n.global {symbol}\n.hidden {symbol}\n.type {symbol},@object\n{symbol}:\n.incbin {path:?},0,{size}\n.size {symbol},.-{symbol}\n"
         ));
         let expression = format!(
-            "{{ unsafe extern \"C\" {{ static {symbol}: [u8; {size}]; }} unsafe {{ &{symbol} }} }}"
+            "{{ unsafe extern \"C\" {{ static {symbol}: [u8; {size}]; }} AssetBytes::Embedded(unsafe {{ &{symbol} }}) }}"
         );
         self.files.push(path.clone());
         self.expressions.insert(path, expression.clone());
         expression
     }
     fn finish(mut self) {
+        if let Some(pack) = self.windows {
+            pack.finish();
+            return;
+        }
         if !self.native {
             return;
         }
@@ -107,6 +116,45 @@ impl EmbeddedBytes {
         println!("cargo:rustc-link-lib=static=clannad_bytes");
     }
 }
+/// The Windows image holds only offsets. The sibling file keeps the original
+/// media bytes and a build fingerprint, without a 32-bit PE section limit.
+struct WindowsPack {
+    out: PathBuf,
+    file: BufWriter<fs::File>,
+    digest: Sha256,
+    len: u64,
+}
+
+impl WindowsPack {
+    fn new() -> Self {
+        let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+        println!("cargo:rustc-env=CLANNAD_BUILD_DIR={}", out.parent().unwrap().file_name().unwrap().to_str().unwrap());
+        let file = BufWriter::new(fs::File::create(out.join("standard.pak.tmp")).unwrap());
+        Self { out, file, digest: Sha256::new(), len: 0 }
+    }
+
+    fn append(&mut self, path: &Path) -> String {
+        let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let start = self.len;
+        self.file.write_all(&bytes).unwrap();
+        self.digest.update(&bytes);
+        self.len += bytes.len() as u64;
+        format!("AssetBytes::Packed {{ start: {start}, end: {} }}", self.len)
+    }
+
+    fn finish(self) {
+        let Self { out, mut file, digest, len } = self;
+        let id: [u8; 32] = digest.finalize().into();
+        file.write_all(&id).unwrap();
+        file.flush().unwrap();
+        drop(file);
+        fs::rename(out.join("standard.pak.tmp"), out.join("standard.pak")).unwrap();
+        fs::write(out.join("pack_id.rs"), format!(
+            "const PAYLOAD_LEN: usize = {len};\nconst PACK_ID: [u8; 32] = {id:?};\n"
+        )).unwrap();
+    }
+}
+
 #[path = "build_support/q98.rs"]
 mod q98;
 
@@ -281,7 +329,7 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/art/chapter-layout.tsv");
     let layouts = fs::read_to_string(base.join("assets/art/chapter-layout.tsv")).unwrap();
     let mut source = String::from(
-        "pub struct Art { pub resource: &'static str, pub texture: usize, pub path: &'static str, pub bytes: Option<&'static [u8]>, pub size: [f32;2], pub sprite_rect: [f32;4] }\npub static CHAPTER_ART: &[Art] = &[\n",
+        "pub struct Art { pub resource: &'static str, pub texture: usize, pub path: &'static str, pub bytes: Option<AssetBytes>, pub size: [f32;2], pub sprite_rect: [f32;4] }\npub static CHAPTER_ART: &[Art] = &[\n",
     );
     // The importer can check a pack against this build without hashing several
     // gigabytes of bundled artwork on every launch.
@@ -352,7 +400,9 @@ pub fn art(resource:&str)->Option<&'static Art>{
     );
     println!("cargo:rerun-if-changed=assets/cinematics/tv-ending");
     println!("cargo:rerun-if-changed=tools/import_tv_ending.py");
-    let tv_folder = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("tv-ending");
+    // The importer validates a content hash and publishes complete.json last.
+    // Share its deterministic result across Cargo profiles and target platforms.
+    let tv_folder = base.join(".build-deps").join("tv-ending");
     let python = if cfg!(windows) { "python" } else { "python3" };
     let status = Command::new(python).arg("tools/import_tv_ending.py").arg(&tv_folder)
         .current_dir(&base).status().expect("Python is required to prepare the ending movie");
@@ -361,17 +411,17 @@ pub fn art(resource:&str)->Option<&'static Art>{
         .filter(|p| p.extension().is_some_and(|ext| ext == "mjpg")).collect();
     banks.sort();
     assert!(!banks.is_empty(), "missing TV ending frames");
-    source.push_str("pub static TV_ENDING_BANKS: &[&[u8]] = &[\n");
+    source.push_str("pub static TV_ENDING_BANKS: &[AssetBytes] = &[\n");
     for bank in banks {
         source.push_str(&embedded.slice(&bank));
         source.push_str(",\n");
     }
     source.push_str("];\n");
     let sizes = embedded.slice(&tv_folder.join("sizes.le32"));
-    source.push_str(&format!("pub static TV_ENDING_SIZES: &[u8] = {sizes};\n"));
+    source.push_str(&format!("pub static TV_ENDING_SIZES: AssetBytes = {sizes};\n"));
     let soundtrack = embedded.slice(&tv_folder.join("soundtrack.ogg"));
     source.push_str(&format!(
-        "pub static TV_ENDING_AUDIO: &[u8] = {soundtrack};\n"
+        "pub static TV_ENDING_AUDIO: AssetBytes = {soundtrack};\n"
     ));
     let catalog: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(base.join("assets/audio/music-loops.json")).unwrap(),
@@ -388,7 +438,7 @@ pub fn art(resource:&str)->Option<&'static Art>{
     for id in ids {
         source.push_str(&format!("{id:?},\n"));
     }
-    source.push_str("];\npub fn has_music(resource: &str) -> bool { resource == \"TV_ENDING\" || MUSIC_IDS.contains(&resource) }\npub fn music_bytes(resource: &str) -> Option<&'static [u8]> { (resource == \"TV_ENDING\").then_some(TV_ENDING_AUDIO) }\n");
+    source.push_str("];\npub fn has_music(resource: &str) -> bool { resource == \"TV_ENDING\" || MUSIC_IDS.contains(&resource) }\npub fn music_bytes(resource: &str) -> Option<&'static [u8]> { (resource == \"TV_ENDING\").then(|| TV_ENDING_AUDIO.get()) }\n");
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("chapter_assets.rs"),
         source,

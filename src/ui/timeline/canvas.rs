@@ -78,10 +78,7 @@ fn control(
     );
     f.text.last_mut().unwrap().clip = Some(r);
     if enabled {
-        buttons.push(Button {
-            rect: r,
-            action: Action::Timeline(c),
-        });
+        buttons.push(Button::named(key, name, r, Action::Timeline(c)));
     }
 }
 fn picture(
@@ -128,10 +125,7 @@ fn short(value: &str, width: f32, size: f32) -> String {
 }
 fn hit(buttons: &mut Vec<Button>, r: Rect, viewport: Rect, c: Control) {
     if let Some(rect) = intersect(r, viewport) {
-        buttons.push(Button {
-            rect,
-            action: Action::Timeline(c),
-        });
+        buttons.push(Button::new(rect, Action::Timeline(c)));
     }
 }
 fn still(f: &mut Frame, engine: &Engine, s: &Timeline, i: usize, r: Rect) {
@@ -346,7 +340,11 @@ impl Ui {
             outline(f, range, 1., [255, 226, 171]);
             hit(&mut self.buttons, r, viewport, Control::Blank);
         }
-        panels::directory(f, &mut self.buttons, s, &self.engine);
+        if cfg!(feature = "accessibility") && !s.explore.listing() {
+            s.draw_accessible_tree(f, &mut self.buttons);
+        } else {
+            panels::directory(f, &mut self.buttons, s, &self.engine);
+        }
         f.rect([s.left(), 64., viewport[2], 40.], color(PANEL, 1.));
         f.rect([s.left(), 103., viewport[2], 1.], color(RULE, 1.));
         let mut x = s.left() + 10.;

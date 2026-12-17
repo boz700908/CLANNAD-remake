@@ -685,7 +685,7 @@ impl Ui {
             resource: "STT_BG00",
             texture: crate::render::TITLE_BACKGROUND_TEXTURE,
             path: crate::render::TITLE_BACKGROUND_ASSET,
-            bytes: Some(include_bytes!("../../assets/art/title-v1/grove.png")),
+            bytes: Some(clannad_remake::assets::AssetBytes::Embedded(include_bytes!("../../assets/art/title-v1/grove.png"))),
             size: [1672., 941.],
             sprite_rect: [0., 0., 1280., 720.],
         };
@@ -785,10 +785,8 @@ impl Ui {
                 );
             }
             if interactive && self.title.ready() {
-                self.buttons.push(Button {
-                    rect,
-                    action: Action::TitleSelect(index),
-                });
+                let label = ["开始游戏", "读取存档", "剧情时间线", "环境设置", "特别内容", "退出游戏"][index];
+                self.buttons.push(Button::named(format!("title/{index}"), label, rect, Action::TitleSelect(index)));
             }
         }
     }

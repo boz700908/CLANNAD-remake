@@ -179,7 +179,10 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            self.buttons.push(Button { rect, action });
+            let name = if let Action::Setting(change) = &action {
+                format!("{}，{label}",Self::accessibility_setting_name(change))
+            } else {label.into()};
+            self.buttons.push(Button::named(id, name, rect, action));
         }
     }
 

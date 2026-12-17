@@ -15,6 +15,7 @@ pub(super) fn chapter_and_route(entry: &str) -> Option<(&'static str, &'static s
 }
 mod routes;
 mod visits;
+mod accessibility;
 use super::*;
 use std::{
     collections::{HashMap, HashSet},
@@ -26,6 +27,9 @@ use winit::keyboard::{Key, NamedKey};
 
 #[derive(Clone, Debug)]
 pub enum Control {
+    AccessibleTree,
+    AccessibleDetails(usize),
+    AccessibleNode(String),
     Search,
     SearchIcon,
     EraseQuery,
@@ -61,6 +65,9 @@ struct SlotImport {
 }
 
 pub(super) struct Timeline {
+    accessible_tree: clannad_remake::accessibility::navigation::Tree,
+    accessible_scroll: usize,
+    accessible_revision:Option<(bool,usize)>,
     explore: Explore,
     entry: entry::Loader,
     import: Option<SlotImport>,
@@ -146,6 +153,9 @@ impl Timeline {
 
     pub fn new(dir: &Path) -> Self {
         Self {
+            accessible_tree: Default::default(),
+            accessible_scroll: 0,
+            accessible_revision:None,
             journal: Journal::load(dir),
             explore: Explore::load(dir),
             import: None,
@@ -907,6 +917,22 @@ impl Ui {
             s.entry.cancel();
         }
         match c {
+            Control::AccessibleTree => {},
+            Control::AccessibleNode(id) => {
+                s.accessible_tree.focus = Some(id);
+                s.accessible_tree.toggle();
+                s.accessible_sync();
+            }
+            Control::AccessibleDetails(i) => {
+                if i < MAP.nodes.len() {
+                    s.accessible_tree.reveal(&format!("scene/{i}"));
+                    s.focus(i);
+                    s.details = true;
+                    s.detail_page = 0;
+                    s.pinned = None;
+                    s.last_click = None;
+                }
+            }
             Control::Search | Control::SearchIcon => {
                 let e = &mut s.explore;
                 if matches!(c, Control::SearchIcon) && e.focused && e.query.is_empty() {
@@ -964,7 +990,7 @@ impl Ui {
                 }
                 s.focus(i);
                 s.details = true;
-                s.prepare_entry(i, &self.director);
+                if !cfg!(feature="accessibility") {s.prepare_entry(i, &self.director);}
             }
             Control::DetailPage(delta) => {
                 s.detail_page = s.detail_page.saturating_add_signed(delta as isize);

@@ -135,6 +135,8 @@ impl App {
                 }
             }
         }
+        #[cfg(any(target_os="linux",target_os="windows",target_os="macos"))]
+        if let (Some(duration),Some(gamepads))=(self.ui.take_accessibility_vibration(),self.gamepads.as_mut()){gamepads.vibrate(duration);}
     }
     fn setup_event(&mut self, event: &WindowEvent, events: &ActiveEventLoop) -> bool {
         let Some(setup) = &mut self.audio_setup else {
@@ -431,10 +433,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                self.ui.accessibility_suspend(value || !self.focused);
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
+                self.ui.accessibility_suspend(!focused || self.occluded);
                 self.ui.audio.set_focused(focused);
                 if !focused {
                     self.ui.blur_text_search();
@@ -634,6 +638,7 @@ impl ApplicationHandler for App {
                     self.stage_started = Instant::now();
                 }
                 let showing_setup = self.audio_setup.is_some() && !self.awaiting_startup_title;
+                self.ui.accessibility_suspend(showing_setup || !self.focused || self.occluded);
                 let frame = if let Some(setup) = &mut self.audio_setup && showing_setup {
                     let title = (self.ui.view == View::Title).then(|| self.ui.frame());
                     setup.frame(self.ui.settings.hd_art, title)
@@ -793,6 +798,8 @@ fn main() -> Result<()> {
     } else {
         clannad_remake::persistence::save_directory()?
     };
+    #[cfg(windows)]
+    clannad_remake::windows_pack::initialize()?;
     let mut ui = Ui::new(save_dir.clone())?;
     let audio_config = save_dir.join("audio-sources.json");
     let show_audio_setup = arguments.iter().any(|a| a == "--setup-original-audio");

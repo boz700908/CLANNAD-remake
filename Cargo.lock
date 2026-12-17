@@ -347,6 +347,7 @@ dependencies = [
  "directories",
  "glyphon",
  "image",
+ "memmap2",
  "pollster 0.4.0",
  "rfd",
  "rodio",

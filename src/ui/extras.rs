@@ -367,15 +367,12 @@ impl Ui {
             line(f, [1200. + dx, y + 34.], [1205. + dx, y + 39.], tint);
             line(f, [1205. + dx, y + 39.], [1200. + dx, y + 44.], tint);
             if opening && t >= 1. {
-                self.buttons.push(Button { rect: r, action });
+                self.buttons.push(Button::named(format!("extras/{i}"), cn.unwrap_or(en), r, action));
             }
         }
         f.rect([782. + dx, ROW_TOP + ENTRIES.len() as f32 * ROW_HEIGHT, 432., 1.], color([197, 207, 185], ink));
         if opening && t >= 1. {
-            self.buttons.push(Button {
-                rect: [1112., 25., 149., 55.],
-                action: Action::Back,
-            });
+            self.buttons.push(Button::named("extras/back", "返回标题", [1112., 25., 149., 55.], Action::Back));
         }
     }
 }

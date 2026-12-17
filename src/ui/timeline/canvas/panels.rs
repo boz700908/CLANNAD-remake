@@ -344,13 +344,13 @@ pub(super) fn details(
     f.styled_text("tl-read", action, [1084., y + 20., 103., 24.], 15., ink(white),
         TextStyle { centered: true, ..Default::default() });
     f.icon([if hover { 1192. } else { 1189. }, y + 23., 18., 18.], UiIcon::Forward, color(white, 1.));
-    hit(b, read, read, Control::Read);
+    b.push(Button::named("timeline/details/read",action,read,Action::Timeline(Control::Read)));
     let close = [1230., y + 14., 36., 36.];
     if contains(close, pointer) {
         rounded_all_corners(f, close, color([223, 231, 219], 1.), 18., 0.);
     }
     f.icon([1239., y + 23., 18., 18.], UiIcon::Close, color([86, 115, 98], 1.));
-    hit(b, close, close, Control::Blank);
+    b.push(Button::named("timeline/details/close","关闭详情",close,Action::Timeline(Control::Blank)));
     if masked {
         label(f, "tl-detail-meta", "防剧透已开启", [180., y + 4., 545., 21.], 13., ink(PAPER_INK));
         label(f, "tl-detail-title", "未探索场景", [180., y + 24., 700., 32.], 21., ink(PAPER_INK));
@@ -374,7 +374,7 @@ pub(super) fn details(
     discovery::star(f, [x, y + if hover { 21. } else { 23. }, 18., 18.], fill);
     f.text("tl-favorite", favorite, [x + 24., y + 20., 109., 24.], 15.,
         ink(if saved { [128, 88, 23] } else { PAPER_INK }));
-    hit(b, star, star, Control::Favorite);
+    b.push(Button::named("timeline/details/favorite",favorite,star,Action::Timeline(Control::Favorite)));
     let entry = engine.node_by_id(&MAP.nodes[i].entry_message);
     let voice = if let Some(l) = line {
         l.voice.as_ref()
@@ -390,7 +390,7 @@ pub(super) fn details(
         rounded_all_corners(f, rect, color([172, 189, 174], 1.), 17., 1.);
         let icon = if playing { UiIcon::Stop } else { UiIcon::Listen };
         f.icon([885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
-        b.push(Button { rect, action: Action::HistoryVoice(id.clone()) });
+        if Audio::voice_available(id) {b.push(Button::named("timeline/details/voice",if playing {"停止语音"}else{"播放语音"},rect,Action::HistoryVoice(id.clone())));}
     }
     let status = if i == s.current {
         "当前位置"
@@ -449,7 +449,7 @@ pub(super) fn details(
                 if s.hidden(target) {
                     "未探索场景"
                 } else {
-                    caption(&MAP.nodes[target].title)
+                    caption(&MAP.nodes[target].accessible_title)
                 }
             ),
             Control::Target(target),
@@ -543,6 +543,7 @@ pub(super) fn details(
             c.clone(),
             true,
         );
+        if let Some(button)=b.last_mut(){button.semantic=Some((format!("timeline/details/link/{c:?}"),text.clone()));}
     }
     if pages > 1 {
         detail_button(

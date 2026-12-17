@@ -233,6 +233,7 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
+        if y!=0.{self.accessibility_note_input();}
         if self.hd_import.prompt.is_some() && y != 0. {
             self.hd_control(super::hd_import::Control::Page(if y > 0. { -1 } else { 1 }));
             return Signal::None;

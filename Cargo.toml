@@ -11,6 +11,10 @@ edition = "2024"
 rust-version = "1.94"
 description = "A new cross-platform visual novel runtime and reimagined CLANNAD opening"
 
+[features]
+default = []
+accessibility = []
+
 [dependencies]
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
@@ -34,6 +38,16 @@ x11rb = "0.13"
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 rfd = "0.18"
 rustix = { version = "1", features = ["fs", "process"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+memmap2 = "0.9"
+arboard = { version = "3.7", default-features = false }
+rfd = { version = "0.18", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+arboard = { version = "3.7", default-features = false }
+rfd = { version = "0.18", default-features = false }
+rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 sdl3 = { version = "0.20", features = ["build-from-source-static"] }

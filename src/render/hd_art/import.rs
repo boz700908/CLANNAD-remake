@@ -4,6 +4,26 @@ use super::*;
 use std::{fs::File, io::Write, sync::mpsc::Sender};
 use zip::{ZipArchive, result::ZipError};
 
+#[cfg(windows)]
+fn available_space(root:&Path)->std::io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name="kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(path:*const u16,available:*mut u64,total:*mut u64,free:*mut u64)->i32;
+    }
+    let path:Vec<u16>=root.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut bytes=0;
+    if unsafe{GetDiskFreeSpaceExW(path.as_ptr(),&mut bytes,std::ptr::null_mut(),std::ptr::null_mut())}==0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(bytes)
+}
+#[cfg(not(windows))]
+fn available_space(root:&Path)->std::io::Result<u64> {
+    let stat=rustix::fs::statvfs(root)?;
+    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Progress {
     pub part: usize,
@@ -187,8 +207,7 @@ fn install(
     }
     tasks.sort_by_key(|t| t.part);
     let required = tasks.iter().map(|t| t.entry.bytes).sum::<u64>();
-    let stat = rustix::fs::statvfs(&root)?;
-    state.free_bytes = stat.f_bavail.saturating_mul(stat.f_frsize);
+    state.free_bytes = available_space(&root)?;
     ensure!(
         state.free_bytes >= required + MAX_MANIFEST,
         "空间不足，至少需要 {:.1} GB，当前可用 {:.1} GB",

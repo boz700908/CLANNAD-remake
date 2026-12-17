@@ -471,6 +471,35 @@ impl State {
     }
 }
 impl Ui {
+    pub(super) fn accessibility_gallery_control(&self,control:&Control)->Option<(String,String)> {
+        let s=&self.cg_gallery;
+        let name=match control {
+            Control::Group(index)=>ALBUM.groups.get(*index)?.title.to_owned(),
+            Control::Frame(index)=>format!("第{}张图片",index+1),
+            Control::Step(direction)=>if *direction<0{"上一张"}else{"下一张"}.into(),
+            Control::Rotate=>if s.playing{"停止轮播"}else{"开始轮播"}.into(),
+            Control::Enlarge=>if s.full{"返回相簿"}else{"放大图片"}.into(),
+            Control::Clean=>if s.clean{"显示界面"}else{"隐藏界面"}.into(),
+            Control::Open(picker)=>match picker {Picker::Scope=>format!("显示范围，{}",if s.show_locked{"全部场景"}else{"已解锁"}),
+                Picker::Version=>format!("画面版本，{}",if s.original{"原版"}else{"重绘"})},
+            Control::Choose(picker,value)=>match picker {Picker::Scope=>if *value{"全部场景"}else{"已解锁"},Picker::Version=>if *value{"原版"}else{"重绘"}}.into(),
+            Control::Dismiss=>return None,
+        };
+        Some((format!("gallery/{control:?}"),name))
+    }
+    pub(super) fn accessibility_gallery_targets(&self)->Vec<accessibility::Target>{
+        let s=&self.cg_gallery;
+        if s.clean{return vec![accessibility::Target {id:"gallery/show".into(),name:"显示界面".into(),rect:[0.,0.,1280.,720.],action:Action::Gallery(Control::Clean)}];}
+        if s.full || s.picker.is_some(){return vec![];}
+        s.visible_groups().iter().enumerate().map(|(position,&index)|accessibility::Target {
+            id:format!("gallery/{:?}",Control::Group(index)),name:ALBUM.groups[index].title.into(),
+            rect:[0.,109.+(position as f32-s.offset as f32)*72.,266.,72.],action:Action::Gallery(Control::Group(index)),
+        }).collect()
+    }
+    pub(super) fn accessibility_gallery_reveal(&mut self,index:usize){
+        let s=&mut self.cg_gallery;
+        if let Some(pos)=s.visible_groups().iter().position(|&i|i==index){s.offset=s.offset.clamp(pos.saturating_sub(VISIBLE-1),pos);}
+    }
     pub(super) fn enter_cg_gallery(&mut self) {
         self.cg_gallery.enter(!self.settings.no_window_animation);
         self.cg_gallery.original = self.settings.original_art;

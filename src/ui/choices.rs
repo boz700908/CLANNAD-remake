@@ -1,5 +1,6 @@
 //! Story choices share typography with dialogue, with their own visual treatment.
 use super::{Action, Button, Frame, Rect, Signal, Ui, View, contains};
+use crate::fonts::FontTarget;
 
 use winit::keyboard::{Key, NamedKey};
 
@@ -263,10 +264,10 @@ impl Ui {
                 );
             }
             // Geometry is stable throughout the entrance and hover transition.
-            self.buttons.push(Button {
-                rect,
-                action: Action::Choice(index),
-            });
+            let spoken = super::text::speech_languages(self.settings.text_mode).iter().map(|target| {
+                if *target == FontTarget::Japanese { japanese.as_str() } else { chinese.as_str() }
+            }).collect::<Vec<_>>().join("，");
+            self.buttons.push(Button::named(format!("choice/{index}"), spoken, rect, Action::Choice(index)));
         }
     }
 }

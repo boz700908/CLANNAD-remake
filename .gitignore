@@ -16,6 +16,11 @@
 !/docs/windows.md
 !/docs/windows-signing.md
 !/docs/legacy-import.md
+!/docs/accessibility-plan.md
+!/docs/accessibility-input-plan.md
+!/docs/accessibility-code-review.md
+!/docs/accessibility-validation.md
+!/docs/timeline-accessibility-plan.md
 
 # Local artwork review and interface prototypes
 /art-review/
@@ -41,6 +46,7 @@
 !/tools/release_metadata.py
 !/tools/sign_windows_release.py
 !/tools/test_sign_windows_release.py
+!/tools/test_android_accessibility.py
 !/tools/build_legacy_tables.py
 
 *.log

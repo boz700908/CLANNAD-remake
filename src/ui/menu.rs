@@ -581,12 +581,9 @@ impl Ui {
     }
     pub(super) fn pause_menu(&mut self, f: &mut Frame) {
         // The backdrop stays fixed while the drawer moves. Its controls take hit priority.
-        self.buttons.push(Button {
-            rect: self
+        self.buttons.push(Button::new(self
                 .menu
-                .local_rect(true, [0., 0., crate::render::W, crate::render::H]),
-            action: Action::Back,
-        });
+                .local_rect(true, [0., 0., crate::render::W, crate::render::H]), Action::Back));
         self.menu_surface(f, PANEL);
         let p = self.menu.palette;
         f.image(
@@ -599,10 +596,7 @@ impl Ui {
         }
         line(f, [310., 65.], [320., 75.], p.foreground(0.85));
         line(f, [320., 65.], [310., 75.], p.foreground(0.85));
-        self.buttons.push(Button {
-            rect: [298., 54., 34., 34.],
-            action: Action::Back,
-        });
+        self.buttons.push(Button::new([298., 54., 34., 34.], Action::Back));
         f.text(
             "panel_heading",
             "暂停片刻",
@@ -654,10 +648,7 @@ impl Ui {
                 if i < 4 { 24. } else { 23. },
                 p.ink,
             );
-            self.buttons.push(Button {
-                rect,
-                action: pause_action(i),
-            });
+            self.buttons.push(Button::named(format!("pause/{i}"), label, rect, pause_action(i)));
         }
         f.rect([48., 455., 286., 1.], p.line(0.22));
         self.menu.stationary_start = Some((f.quads.len(), f.text.len()));

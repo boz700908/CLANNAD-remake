@@ -12,6 +12,7 @@ FONT_NOTICES = [
 ]
 parser=argparse.ArgumentParser()
 parser.add_argument('--profile',choices=['release','debug'],default='release')
+parser.add_argument('--accessibility',action='store_true',help='package the accessibility feature build and its runtime notices')
 parser.add_argument('--signing-config', type=Path, help='local publisher signing.json (never packaged)')
 args=parser.parse_args()
 check_source(base)
@@ -20,6 +21,7 @@ identity=signing_identity(args.signing_config) if args.profile=='release' else N
 system=platform.system().lower()
 arch=platform.machine().lower()
 name=f'clannad-remake-v{release.version}-{system}-{arch}'
+if args.accessibility:name+='-accessibility'
 output=base/'dist'/name
 output.mkdir(parents=True,exist_ok=True)
 package_files=[]
@@ -36,6 +38,31 @@ if system=='darwin':
 else:binary=output/source.name
 shutil.copy2(source,binary)
 package_files.append(binary)
+if system=='windows':
+    build=base/'target'/args.profile/'build'
+    candidates=list(build.glob('clannad-remake-*/out/standard.pak'))
+    if not candidates:raise SystemExit('Missing standard.pak; rebuild the Windows executable')
+    # The packaged executable must refer to the matching build fingerprint.
+    import mmap
+    with source.open('rb') as stream,mmap.mmap(stream.fileno(),0,access=mmap.ACCESS_READ) as image:
+        matching=[path for path in candidates if image.find(path.parent.parent.name.encode())>=0]
+    if len(matching)!=1:raise SystemExit('Cannot identify the executable’s matching standard.pak')
+    destination=output/'standard.pak'
+    shutil.copy2(matching[0],destination)
+    package_files.append(destination)
+if args.accessibility:
+    notices=[('packaging/accessibility/README.zh-CN.txt','无障碍使用说明.txt')]
+    notices.extend([('assets/accessibility/NOTICE.txt','licenses/CPyMO-FEEDBACK-NOTICE.txt'),
+                    ('assets/accessibility/LICENSE.txt','licenses/CPyMO-LICENSE.txt')])
+    if system=='windows':
+        notices.extend([('vendor/tolk/LICENSE.txt','licenses/TOLK-LICENSE.txt'),
+                        ('vendor/tolk/LICENSE-NVDA.txt','licenses/NVDA-LICENSE.txt'),
+                        ('vendor/tolk/NOTICE.txt','licenses/TOLK-NOTICE.txt')])
+    for origin,relative in notices:
+        destination=output/relative
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(base/origin,destination)
+        package_files.append(destination)
 if system!='windows':binary.chmod(0o755)
 if system=='linux':
     recipe = base / 'packaging/linux/build-audio-helper.sh'

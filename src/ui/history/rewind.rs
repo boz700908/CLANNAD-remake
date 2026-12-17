@@ -350,10 +350,7 @@ impl Ui {
                 paper,
             ),
         );
-        self.buttons.push(Button {
-            rect: skip,
-            action: Action::FinishHistoryJump,
-        });
+        self.buttons.push(Button::new(skip, Action::FinishHistoryJump));
     }
 }
 
