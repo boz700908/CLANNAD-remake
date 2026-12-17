@@ -530,14 +530,18 @@ impl Ui {
         let s=&self.cg_gallery;
         let name=match control {
             Control::Group(index)=>ALBUM.groups.get(*index)?.title.to_owned(),
+            Control::Person(index)=>format!("人物范围，{}", index.map_or("全部人物".into(), |i| format!("第{}位人物", i + 1))),
             Control::Frame(index)=>format!("第{}张图片",index+1),
             Control::Step(direction)=>if *direction<0{"上一张"}else{"下一张"}.into(),
             Control::Rotate=>if s.playing{"停止轮播"}else{"开始轮播"}.into(),
             Control::Enlarge=>if s.full{"返回相簿"}else{"放大图片"}.into(),
             Control::Clean=>if s.clean{"显示界面"}else{"隐藏界面"}.into(),
-            Control::Open(picker)=>match picker {Picker::Scope=>format!("显示范围，{}",if s.show_locked{"全部场景"}else{"已解锁"}),
+            Control::Open(picker)=>match picker {Picker::Person=>"人物范围".into(),Picker::Scope=>format!("显示范围，{}",if s.show_locked{"全部场景"}else{"已解锁"}),
                 Picker::Version=>format!("画面版本，{}",if s.original{"原版"}else{"重绘"})},
-            Control::Choose(picker,value)=>match picker {Picker::Scope=>if *value{"全部场景"}else{"已解锁"},Picker::Version=>if *value{"原版"}else{"重绘"}}.into(),
+            Control::Choose(picker,value)=>match picker {Picker::Person=>if *value{"人物筛选开启"}else{"全部人物"},Picker::Scope=>if *value{"全部场景"}else{"已解锁"},Picker::Version=>if *value{"原版"}else{"重绘"}}.into(),
+            Control::OnlyFavorites=>if s.only_favorites{"仅收藏，已开启"}else{"仅收藏，已关闭"}.into(),
+            Control::Favorite=>"收藏当前图片".into(),
+            Control::ResetFilters=>"重置筛选".into(),
             Control::Dismiss=>return None,
         };
         Some((format!("gallery/{control:?}"),name))
@@ -632,6 +636,7 @@ impl Ui {
                     self.toggle_gallery_original();
                 }
             }
+            Control::Choose(Picker::Person, _) => {}
             Control::OnlyFavorites => {
                 s.only_favorites = !s.only_favorites;
                 s.calibrate();
