@@ -436,6 +436,7 @@ mod tests {
         );
         ui.save(1);
         ui.perform(Action::Open(View::Save));
+        ui.wait_for_archive_preview();
         let preview = ui.frame();
         let saved_text = preview.text.iter().find(|t| t.id == "slot_1_body").unwrap();
         assert_eq!(saved_text.value, "「この学校は、好きですか」");

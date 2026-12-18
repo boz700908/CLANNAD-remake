@@ -236,6 +236,7 @@ pub(super) struct State {
     scope: String,
     targets: Vec<Target>,
     focus: Option<String>,
+    pending_focus: Option<String>,
     saved: HashMap<String, String>,
     pub shift: bool,
     body_read: bool,
@@ -250,6 +251,7 @@ pub(super) struct State {
     refreshing: bool,
     retain_next_scope_notice: bool,
     pub choice_groups: Vec<ChoiceGroup>,
+    reported_play_state: (bool, bool),
 }
 impl Default for State {
     fn default() -> Self {
@@ -263,6 +265,7 @@ impl Default for State {
             scope: String::new(),
             targets: vec![],
             focus: None,
+            pending_focus: None,
             saved: HashMap::new(),
             shift: false,
             body_read: false,
@@ -277,6 +280,7 @@ impl Default for State {
             vibration: None,
             retain_next_scope_notice: false,
             choice_groups: Vec::new(),
+            reported_play_state: (false, false),
         }
     }
 }
@@ -340,6 +344,41 @@ mod tests {
                 .targets
                 .iter()
                 .any(|t| t.name.contains("已选中"))
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_hold_skip_and_release_report_state_when_focus_is_on_a_tool() {
+        use clannad_remake::accessibility::Effect;
+        let (mut ui, path) = temporary_ui("a11y-held-state");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.accessibility_focus("history");
+        ui.automatic = true;
+        ui.accessibility_tick();
+        ui.set_skip_held(true);
+        ui.accessibility_test_complete_speech();
+        let started = ui.accessibility.output.take_recorded();
+        let spoken = started
+            .into_iter()
+            .filter_map(|effect| {
+                if let Effect::Speak(text) = effect {
+                    Some(text)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert!(spoken.iter().any(|text| text == "快进已开启"));
+        assert!(!ui.automatic);
+        ui.set_skip_held(false);
+        ui.accessibility_test_complete_speech();
+        assert!(
+            ui.accessibility
+                .output
+                .take_recorded()
+                .iter()
+                .any(|effect| matches!(effect, Effect::Speak(text) if text == "快进已关闭"))
         );
         std::fs::remove_dir_all(path).ok();
     }
@@ -679,10 +718,21 @@ impl Ui {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        self.frame();
-        if self.accessibility.targets.iter().any(|t| t.id == id) {
-            self.accessibility.focus = Some(id.into());
-            self.accessibility_announce();
+        if id.starts_with("archive/slot/") {
+            self.accessibility.pending_focus = Some(id.into());
+            self.frame();
+        } else {
+            self.accessibility.pending_focus = None;
+            self.frame();
+            if self
+                .accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == id)
+            {
+                self.accessibility.focus = Some(id.into());
+                self.accessibility_announce();
+            }
         }
     }
     pub(super) fn accessibility_slider_name(target: settings_input::SliderTarget) -> String {
@@ -843,6 +893,7 @@ impl Ui {
             return;
         }
         let now = self.accessibility.now();
+        self.accessibility_report_play_state();
         let actions = self.accessibility.gestures.tick(now);
         for action in actions {
             self.accessibility_gesture(action);
@@ -856,7 +907,7 @@ impl Ui {
         }
         if self.view == View::Play && !self.hidden && !self.is_fast_forwarding() {
             for (key, text) in content::events(self) {
-                if self.accessibility.content_seen.insert(key.clone()) && !cfg!(test) {
+                if self.accessibility.content_seen.insert(key.clone()) {
                     let epoch = self.accessibility.content_epoch;
                     self.accessibility.output.subtitle(epoch, key, text, now);
                 }
@@ -887,6 +938,61 @@ impl Ui {
                 && self.accessibility.body_read
                 && !self.accessibility.output.speech.busy())
     }
+    pub(super) fn accessibility_report_play_state(&mut self) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        let state = (self.automatic, self.is_fast_forwarding());
+        let previous = std::mem::replace(&mut self.accessibility.reported_play_state, state);
+        if self.view != View::Play {
+            return;
+        }
+        if previous.0 != state.0 {
+            self.accessibility_notify(if state.0 {
+                "自动阅读已开启"
+            } else {
+                "自动阅读已关闭"
+            });
+        }
+        if previous.1 != state.1 {
+            self.accessibility_notify(if state.1 {
+                "快进已开启"
+            } else {
+                "快进已关闭"
+            });
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn accessibility_test_complete_speech(&mut self) {
+        let mut now = self.accessibility.now();
+        for _ in 0..100 {
+            if !self.accessibility.output.speech.busy() {
+                return;
+            }
+            now += 600_000;
+            self.accessibility.output.tick(now);
+        }
+        assert!(
+            !self.accessibility.output.speech.busy(),
+            "test speech queue did not finish"
+        );
+    }
+    #[cfg(test)]
+    pub(super) fn accessibility_test_focus_action(&mut self, matches: impl Fn(&Action) -> bool) {
+        self.frame();
+        let count = self.accessibility.targets.len();
+        for _ in 0..=count {
+            if self
+                .accessibility
+                .current()
+                .is_some_and(|target| matches(&target.action))
+            {
+                return;
+            }
+            self.key_pressed(&Key::Named(NamedKey::Tab));
+        }
+        panic!("requested control is absent from keyboard focus navigation");
+    }
     pub(super) fn accessibility_before_action(&mut self, action: &Action) {
         if !cfg!(feature = "accessibility") {
             return;
@@ -907,6 +1013,7 @@ impl Ui {
                 | Action::CloseHistory
         ) {
             let a = &mut self.accessibility;
+            a.pending_focus = None;
             a.output.clear();
             if !matches!(
                 action,
@@ -1213,6 +1320,7 @@ impl Ui {
         let a = &mut self.accessibility;
         let changed = scope != a.scope;
         if changed {
+            a.pending_focus = None;
             let natural_end =
                 a.scope.starts_with("Play") && matches!(self.view, View::Title | View::End);
             if let Some(id) = a.focus.take() {
@@ -1220,6 +1328,9 @@ impl Ui {
             }
             a.scope = scope;
             a.focus = a.saved.get(&a.scope).cloned();
+            if self.view == View::Title {
+                a.focus = Some(format!("title/{}", self.title.selection));
+            }
             if a.scope.ends_with("/confirm") {
                 a.focus = None;
             }
@@ -1246,13 +1357,21 @@ impl Ui {
         }
         let previous = a.focus.clone();
         a.targets = targets;
+        if let Some(id) = &a.pending_focus {
+            if a.targets.iter().any(|target| &target.id == id) {
+                a.focus = a.pending_focus.take();
+            } else {
+                a.focus = None;
+            }
+        }
         if a.current().is_none() {
-            a.focus = if self.view == View::Play
-                && a.line_changed
-                && !a
-                    .targets
-                    .iter()
-                    .any(|t| matches!(t.action, Action::Choice(_)))
+            a.focus = if a.pending_focus.is_some()
+                || (self.view == View::Play
+                    && a.line_changed
+                    && !a
+                        .targets
+                        .iter()
+                        .any(|t| matches!(t.action, Action::Choice(_))))
             {
                 None
             } else {
@@ -1280,6 +1399,9 @@ impl Ui {
         let mut scope = format!("{:?}", self.view);
         if self.view == View::Settings {
             scope.push_str(&format!("/{}", self.settings_tab));
+            if self.controller_swap_pending() {
+                scope.push_str("/controller-conflict");
+            }
             if let Some(edit) = &self.inputs.edit {
                 scope.push_str(&format!(
                     "/binding/{:?}/{}/{}",
@@ -1306,8 +1428,21 @@ impl Ui {
         let Some(target) = self.accessibility.current().cloned() else {
             return;
         };
+        if self.accessibility.scope.ends_with("/confirm") {
+            self.panel.focus = Some(self.menu.local_rect(false, target.rect));
+        }
+        if let Some(slot) = target
+            .id
+            .strip_prefix("archive/slot/")
+            .and_then(|id| id.parse().ok())
+        {
+            self.accessibility_archive_selection(slot);
+        }
         if let Action::Choice(index) = target.action {
             self.accessibility_choice_focus(index);
+        }
+        if let Action::TitleSelect(index) = target.action {
+            self.accessibility_title_focus(index);
         }
         if let Action::HistoryRead(index)
         | Action::HistoryJump(index)
@@ -1349,6 +1484,7 @@ impl Ui {
     }
     fn accessibility_move(&mut self, delta: i32) {
         let a = &mut self.accessibility;
+        a.pending_focus = None;
         if a.targets.is_empty() {
             return;
         }
@@ -1420,7 +1556,16 @@ impl Ui {
             return None;
         }
         if self.view == View::Title
-            && matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space))
+            && matches!(
+                key,
+                Key::Named(
+                    NamedKey::Enter
+                        | NamedKey::Space
+                        | NamedKey::Tab
+                        | NamedKey::ArrowUp
+                        | NamedKey::ArrowDown
+                )
+            )
             && !self.title.ready()
         {
             self.title.finish();
@@ -1433,6 +1578,9 @@ impl Ui {
         if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space))
             && self.accessibility.focus.is_none()
         {
+            if self.accessibility.pending_focus.is_some() {
+                return Some(Signal::None);
+            }
             if self.view == View::Play && self.accessibility.line_changed {
                 return Some(Signal::None);
             }
@@ -1442,6 +1590,33 @@ impl Ui {
         }
         let now = self.accessibility.now();
         self.accessibility.output.speech.note_input(now);
+        if self.accessibility.scope.ends_with("/confirm")
+            && matches!(key, Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight))
+        {
+            self.accessibility_move(if matches!(key, Key::Named(NamedKey::ArrowLeft)) {
+                -1
+            } else {
+                1
+            });
+            return Some(Signal::None);
+        }
+        if matches!(self.view, View::Save | View::Load)
+            && (matches!(key, Key::Named(NamedKey::Home | NamedKey::End))
+                || self
+                    .accessibility
+                    .focus
+                    .as_ref()
+                    .or(self.accessibility.pending_focus.as_ref())
+                    .is_some_and(|id| id.starts_with("archive/slot/")))
+            && matches!(
+                key,
+                Key::Named(
+                    NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Home | NamedKey::End
+                )
+            )
+        {
+            return self.accessibility_archive_key(key);
+        }
         if self.view == View::Timeline
             && self.accessibility.focus.as_deref() == Some("timeline/tree")
             && let Some(signal) = self.accessibility_timeline_key(key)
@@ -1591,7 +1766,12 @@ impl Ui {
                         achievements::Control::Pick(_) | achievements::Control::Reveal
                     )
                 );
-                let result = self.perform(target.action);
+                let result = if let Action::PickArchive(slot) = target.action {
+                    self.accessibility_archive_request(slot);
+                    Signal::None
+                } else {
+                    self.perform(target.action)
+                };
                 self.frame();
                 if achievement_details {
                     self.accessibility.focus = Some("achievement/details".into());
