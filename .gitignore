@@ -76,3 +76,4 @@ __pycache__/
 /assets/branding/key-presented.png
 
 !/tools/test_android_accessibility.py
+!/tools/test_current_game.py

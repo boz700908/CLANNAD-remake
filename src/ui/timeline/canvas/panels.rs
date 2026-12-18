@@ -295,6 +295,31 @@ fn detail_button(
     f.text.last_mut().unwrap().color = ink(if enabled { PAPER_INK } else { [108, 117, 110] });
 }
 
+fn detail_text(
+    f: &mut Frame,
+    buttons: &mut Vec<Button>,
+    key: &str,
+    text: &str,
+    rect: Rect,
+    size: f32,
+) {
+    label(
+        f,
+        key,
+        &short(text, rect[2], size),
+        rect,
+        size,
+        ink(PAPER_INK),
+    );
+    if cfg!(feature = "accessibility") {
+        buttons.push(Button::named(
+            format!("timeline/details/text/{key}"),
+            text,
+            rect,
+            Action::Ignore,
+        ));
+    }
+}
 pub(super) fn details(
     f: &mut Frame,
     b: &mut Vec<Button>,
@@ -342,20 +367,73 @@ pub(super) fn details(
     let green = if hover { [39, 91, 68] } else { [55, 105, 81] };
     rounded_all_corners(f, read, color(green, 1.), 7., 0.);
     let white = [255, 254, 243];
-    f.styled_text("tl-read", action, [dx + 1084., y + 20., 103., 24.], 15., ink(white),
-        TextStyle { centered: true, ..Default::default() });
-    f.icon([if hover { dx + 1192. } else { dx + 1189. }, y + 23., 18., 18.], UiIcon::Forward, color(white, 1.));
-    b.push(Button::named("timeline/details/read",action,read,Action::Timeline(Control::Read)));
+    f.styled_text(
+        "tl-read",
+        action,
+        [dx + 1084., y + 20., 103., 24.],
+        15.,
+        ink(white),
+        TextStyle {
+            centered: true,
+            ..Default::default()
+        },
+    );
+    f.icon(
+        [
+            if hover { dx + 1192. } else { dx + 1189. },
+            y + 23.,
+            18.,
+            18.,
+        ],
+        UiIcon::Forward,
+        color(white, 1.),
+    );
+    b.push(Button::named(
+        "timeline/details/read",
+        action,
+        read,
+        Action::Timeline(Control::Read),
+    ));
     let close = [dx + 1230., y + 14., 36., 36.];
     if contains(close, pointer) {
         rounded_all_corners(f, close, color([223, 231, 219], 1.), 18., 0.);
     }
-    f.icon([dx + 1239., y + 23., 18., 18.], UiIcon::Close, color([86, 115, 98], 1.));
-    b.push(Button::named("timeline/details/close","关闭详情",close,Action::Timeline(Control::Blank)));
+    f.icon(
+        [dx + 1239., y + 23., 18., 18.],
+        UiIcon::Close,
+        color([86, 115, 98], 1.),
+    );
+    b.push(Button::named(
+        "timeline/details/close",
+        "关闭详情",
+        close,
+        Action::Timeline(Control::Blank),
+    ));
     if masked {
-        label(f, "tl-detail-meta", "防剧透已开启", [180., y + 4., 545., 21.], 13., ink(PAPER_INK));
-        label(f, "tl-detail-title", "未探索场景", [180., y + 24., 700., 32.], 21., ink(PAPER_INK));
-        label(f, "tl-hidden-detail", "阅读后显示场景内容", [180., y + 61., 700., 32.], 16., ink(PAPER_INK));
+        label(
+            f,
+            "tl-detail-meta",
+            "防剧透已开启",
+            [180., y + 4., 545., 21.],
+            13.,
+            ink(PAPER_INK),
+        );
+        label(
+            f,
+            "tl-detail-title",
+            "未探索场景",
+            [180., y + 24., 700., 32.],
+            21.,
+            ink(PAPER_INK),
+        );
+        label(
+            f,
+            "tl-hidden-detail",
+            "阅读后显示场景内容",
+            [180., y + 61., 700., 32.],
+            16.,
+            ink(PAPER_INK),
+        );
         return;
     }
     let saved = s.explore.saved(i);
@@ -371,11 +449,25 @@ pub(super) fn details(
         rounded_all_corners(f, star, color([223, 231, 219], 1.), 7., 0.);
     }
     let x = if saved { dx + 931. } else { dx + 946. };
-    let fill = if saved { Some([214, 156, 66]) } else { hover.then_some([234, 202, 141]) };
+    let fill = if saved {
+        Some([214, 156, 66])
+    } else {
+        hover.then_some([234, 202, 141])
+    };
     discovery::star(f, [x, y + if hover { 21. } else { 23. }, 18., 18.], fill);
-    f.text("tl-favorite", favorite, [x + 24., y + 20., 109., 24.], 15.,
-        ink(if saved { [128, 88, 23] } else { PAPER_INK }));
-    b.push(Button::named("timeline/details/favorite",favorite,star,Action::Timeline(Control::Favorite)));
+    f.text(
+        "tl-favorite",
+        favorite,
+        [x + 24., y + 20., 109., 24.],
+        15.,
+        ink(if saved { [128, 88, 23] } else { PAPER_INK }),
+    );
+    b.push(Button::named(
+        "timeline/details/favorite",
+        favorite,
+        star,
+        Action::Timeline(Control::Favorite),
+    ));
     let entry = engine.node_by_id(&MAP.nodes[i].entry_message);
     let voice = if let Some(l) = line {
         l.voice.as_ref()
@@ -389,9 +481,24 @@ pub(super) fn details(
             rounded_all_corners(f, rect, color([212, 227, 213], 1.), 17., 0.);
         }
         rounded_all_corners(f, rect, color([172, 189, 174], 1.), 17., 1.);
-        let icon = if playing { UiIcon::Stop } else { UiIcon::Listen };
+        let icon = if playing {
+            UiIcon::Stop
+        } else {
+            UiIcon::Listen
+        };
         f.icon([dx + 885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
-        if Audio::voice_available(id) {b.push(Button::named("timeline/details/voice",if playing {"停止语音"}else{"播放语音"},rect,Action::HistoryVoice(id.clone())));}
+        if Audio::voice_available(id) {
+            b.push(Button::named(
+                "timeline/details/voice",
+                if playing {
+                    "停止语音"
+                } else {
+                    "播放语音"
+                },
+                rect,
+                Action::HistoryVoice(id.clone()),
+            ));
+        }
     }
     let status = if i == s.current {
         "当前位置"
@@ -417,13 +524,19 @@ pub(super) fn details(
         13.,
         ink(PAPER_INK),
     );
-    label(
+    detail_text(
         f,
+        b,
         "tl-detail-title",
-        &short(if hidden_scene { "收藏台词" } else { &MAP.nodes[i].title }, 680., 21.),
+        if hidden_scene {
+            "收藏台词"
+        } else if MAP.nodes[i].accessible_title.is_empty() {
+            &MAP.nodes[i].title
+        } else {
+            &MAP.nodes[i].accessible_title
+        },
         [180., y + 24., 685., 32.],
         21.,
-        ink(PAPER_INK),
     );
     f.text
         .last_mut()
@@ -431,13 +544,13 @@ pub(super) fn details(
         .set_fixed_font(crate::ui::extras::SERIF);
     if let Some(l) = line {
         let (speaker, content) = l.caption(engine);
-        label(
+        detail_text(
             f,
+            b,
             "tl-line-preview",
-            &short(&format!("{speaker}　{content}"), 1040., 16.),
+            &format!("{speaker}　{content}"),
             [180., y + 61., 1060., 32.],
             16.,
-            ink(PAPER_INK),
         );
         return;
     }
@@ -523,13 +636,13 @@ pub(super) fn details(
     if links.is_empty()
         && let Some(node) = entry
     {
-        label(
+        detail_text(
             f,
+            b,
             "tl-scene-preview",
-            &short(&format!("{}　{}", node.speaker, node.text), 1040., 16.),
+            &format!("{}　{}", node.speaker, node.text),
             [180., y + 61., 1060., 32.],
             16.,
-            ink(PAPER_INK),
         );
     }
     let pages = links.len().div_ceil(4).max(1);
@@ -544,7 +657,9 @@ pub(super) fn details(
             c.clone(),
             true,
         );
-        if let Some(button)=b.last_mut(){button.semantic=Some((format!("timeline/details/link/{c:?}"),text.clone()));}
+        if let Some(button) = b.last_mut() {
+            button.semantic = Some((format!("timeline/details/link/{c:?}"), text.clone()));
+        }
     }
     if pages > 1 {
         detail_button(

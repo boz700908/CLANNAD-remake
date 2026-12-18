@@ -295,20 +295,25 @@ impl ApplicationHandler for App {
                 // X11 reads the window icon; Wayland shells resolve the matching
                 // desktop entry by app ID instead.
                 const APP_ID: &str = "org.springhill.clannad-remake";
-                let image = image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
-                    .context("decode Linux application icon")?
-                    .thumbnail(256, 256)
-                    .into_rgba8();
+                let image =
+                    image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
+                        .context("decode Linux application icon")?
+                        .thumbnail(256, 256)
+                        .into_rgba8();
                 let (width, height) = image.dimensions();
                 let icon = winit::window::Icon::from_rgba(image.into_raw(), width, height)?;
                 let attributes = attributes.with_window_icon(Some(icon));
                 if winit::platform::x11::ActiveEventLoopExtX11::is_x11(events) {
                     winit::platform::x11::WindowAttributesExtX11::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 } else {
                     winit::platform::wayland::WindowAttributesExtWayland::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 }
             };
@@ -350,16 +355,33 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         #[cfg(target_os = "android")]
-        if !self.original_audio.ready && matches!(&event, WindowEvent::Touch(_) | WindowEvent::MouseInput{..} | WindowEvent::MouseWheel{..} | WindowEvent::KeyboardInput{..} | WindowEvent::Ime(_)) { return; }
-        if matches!(&event, WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }) {
+        if !self.original_audio.ready
+            && matches!(
+                &event,
+                WindowEvent::Touch(_)
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::Ime(_)
+            )
+        {
+            return;
+        }
+        if matches!(
+            &event,
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+        ) {
             self.ui.mouse_activity();
         }
         // A page switch can change its geometry while the mouse stays still.
         // Re-map the physical position before the next click or scroll.
-        if matches!(&event, WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. })
-            && let (Some(renderer), Some((x, y))) = (&self.renderer, self.mouse_position)
+        if matches!(
+            &event,
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+        ) && let (Some(renderer), Some((x, y))) = (&self.renderer, self.mouse_position)
         {
-            self.ui.pointer_moved(renderer.logical_pointer(x, y, self.ui.ignores_safe_area()));
+            self.ui
+                .pointer_moved(renderer.logical_pointer(x, y, self.ui.ignores_safe_area()));
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -404,7 +426,11 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_position = Some((position.x as f32, position.y as f32));
                 if let Some(r) = &self.renderer {
-                    let pointer = r.logical_pointer(position.x as f32, position.y as f32, self.ui.ignores_safe_area());
+                    let pointer = r.logical_pointer(
+                        position.x as f32,
+                        position.y as f32,
+                        self.ui.ignores_safe_area(),
+                    );
                     let mut grip = WindowGrip::at(&r.window, position);
                     if grip == WindowGrip::Move
                         && (self.ui.gallery_hit(pointer) || self.ui.timeline_header_hit(pointer))
@@ -489,14 +515,25 @@ impl ApplicationHandler for App {
             WindowEvent::Ime(Ime::Commit(text)) => self.ui.type_search_query(&text),
             WindowEvent::Ime(Ime::Preedit(text, _)) => self.ui.search_preedit(text),
             WindowEvent::Ime(Ime::Disabled) => self.ui.search_preedit(String::new()),
-            WindowEvent::KeyboardInput { event, device_id: _device_id, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                device_id: _device_id,
+                ..
+            } => {
                 // winit keeps the native key code for Android gamepad buttons.
                 #[cfg(target_os = "android")]
-                if let winit::keyboard::PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Android(code)) = event.physical_key
+                if let winit::keyboard::PhysicalKey::Unidentified(
+                    winit::keyboard::NativeKeyCode::Android(code),
+                ) = event.physical_key
                     && let Some(button) = clannad_remake::gamepad::android_button(code)
                 {
                     if self.active && !event.repeat {
-                        for input in self.pad.button(_device_id, button, event.state.is_pressed(), &self.ui.settings.gamepad) {
+                        for input in self.pad.button(
+                            _device_id,
+                            button,
+                            event.state.is_pressed(),
+                            &self.ui.settings.gamepad,
+                        ) {
                             let signal = self.ui.gamepad(input);
                             self.signal(signal, events);
                         }
@@ -506,7 +543,10 @@ impl ApplicationHandler for App {
                 // 下屏的历史浮层开着时，十字键上下就是滚它。
                 // 放在「重复事件过滤」之前：按住应该连续滚，而不是滚一格就停。
                 #[cfg(target_os = "android")]
-                if self.ui.subscreen_reading() && self.ui.subscreen_history && event.state == ElementState::Pressed {
+                if self.ui.subscreen_reading()
+                    && self.ui.subscreen_history
+                    && event.state == ElementState::Pressed
+                {
                     let step = match event.logical_key {
                         Key::Named(NamedKey::ArrowUp) => Some(-1.),
                         Key::Named(NamedKey::ArrowDown) => Some(1.),
@@ -543,9 +583,12 @@ impl ApplicationHandler for App {
                     return;
                 }
                 self.ui.keyboard_activity();
-                if self.ui.controller_key(&event.logical_key) { return; }
+                if self.ui.controller_key(&event.logical_key) {
+                    return;
+                }
                 if event.repeat
                     && !self.ui.text_search_active()
+                    && !self.ui.accessibility_navigation_repeat(&event.logical_key)
                     && !(matches!(self.ui.view, View::Settings | View::Fonts)
                         && matches!(
                             event.logical_key,
@@ -579,20 +622,29 @@ impl ApplicationHandler for App {
                 let advance = self.original_audio.ready || self.ui.view == View::Title;
                 #[cfg(not(target_os = "android"))]
                 let advance = true;
-                if advance { self.ui.update(); }
-                if let Some(signal)=self.ui.take_accessibility_signal(){self.signal(signal,events);}
+                if advance {
+                    self.ui.update();
+                }
+                if let Some(signal) = self.ui.take_accessibility_signal() {
+                    self.signal(signal, events);
+                }
                 #[cfg(target_os = "android")]
                 if let Some(duration) = self.ui.take_accessibility_vibration() {
                     let _ = crate::android_bridge::with_env(|env, activity| {
-                        env.call_method(activity.as_obj(), "a11yControllerVibrate", "(I)V",
-                            &[jni::objects::JValue::Int(duration as i32)])?;
+                        env.call_method(
+                            activity.as_obj(),
+                            "a11yControllerVibrate",
+                            "(I)V",
+                            &[jni::objects::JValue::Int(duration as i32)],
+                        )?;
                         Ok(())
                     });
                 }
                 let ignore_safe_area = self.ui.ignores_safe_area();
                 if let Some(renderer) = &self.renderer {
                     self.ui.set_display_bounds(
-                        renderer.ui_bounds(ignore_safe_area), renderer.surface_bounds(ignore_safe_area),
+                        renderer.ui_bounds(ignore_safe_area),
+                        renderer.surface_bounds(ignore_safe_area),
                         renderer.canvas_bounds(ignore_safe_area),
                     );
                 }
@@ -620,7 +672,9 @@ impl ApplicationHandler for App {
                     renderer.window.set_cursor_visible(self.ui.cursor_visible());
                     let drawn = renderer.draw(&frame);
                     #[cfg(target_os = "android")]
-                    if matches!(&drawn, Ok(true)) { self.original_audio.after_present(&mut self.ui); }
+                    if matches!(&drawn, Ok(true)) {
+                        self.original_audio.after_present(&mut self.ui);
+                    }
                     if let Err(error) = drawn {
                         self.error = Some(format!("{error:#}"));
                         events.exit();
@@ -635,8 +689,10 @@ impl ApplicationHandler for App {
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         #[cfg(target_os = "android")]
-        if let Err(error)=self.original_audio.poll(&mut self.ui,self.active) {
-            self.error=Some(error.to_string());events.exit();return;
+        if let Err(error) = self.original_audio.poll(&mut self.ui, self.active) {
+            self.error = Some(error.to_string());
+            events.exit();
+            return;
         }
         #[cfg(target_os = "android")]
         if !self.active {
@@ -664,7 +720,9 @@ impl App {
     /// 把这一帧的阅读状态推给下屏。失败静默：下屏是可选输出。
     #[cfg(target_os = "android")]
     fn publish_dualscreen(&mut self) {
-        if !self.active || !self.original_audio.ready || !self.ui.settings.subscreen_reader
+        if !self.active
+            || !self.original_audio.ready
+            || !self.ui.settings.subscreen_reader
             || !crate::dualscreen::attached()
         {
             self.ui.set_subscreen_history(false);
@@ -697,30 +755,39 @@ impl App {
             if !self.active || !self.original_audio.ready || !self.ui.subscreen_reading() {
                 break;
             }
-            if cfg!(feature="accessibility"){
-                if let Some(key)=command.arrow(){
-                    let signal=self.ui.key_pressed(&key);self.signal(signal,events);continue;
+            if cfg!(feature = "accessibility") {
+                if let Some(key) = command.arrow() {
+                    let signal = self.ui.key_pressed(&key);
+                    self.signal(signal, events);
+                    continue;
                 }
-                match command{
-                    Cmd::Advance=>{let signal=self.ui.key_pressed(&Key::Named(NamedKey::Enter));self.signal(signal,events);continue;}
-                    Cmd::History(true)=>{let signal=self.ui.perform(Action::Open(View::History));self.signal(signal,events);continue;}
-                    _=>{}
+                match command {
+                    Cmd::Advance => {
+                        let signal = self.ui.key_pressed(&Key::Named(NamedKey::Enter));
+                        self.signal(signal, events);
+                        continue;
+                    }
+                    Cmd::History(true) => {
+                        let signal = self.ui.perform(Action::Open(View::History));
+                        self.signal(signal, events);
+                        continue;
+                    }
+                    _ => {}
                 }
             }
-            if self.ui.view != View::Play && !matches!(command, Cmd::Back | Cmd::Theme(_) | Cmd::Up | Cmd::Down | Cmd::Left | Cmd::Right) {
+            if self.ui.view != View::Play
+                && !matches!(
+                    command,
+                    Cmd::Back | Cmd::Theme(_) | Cmd::Up | Cmd::Down | Cmd::Left | Cmd::Right
+                )
+            {
                 continue;
             }
             // 十字键先分流：它要的是「移动光标」，和 Advance/Rollback 不是一回事。
             if let Some(key) = command.arrow() {
                 // 浮层开着时上下不是「移动光标」，是滚那张列表。
-                if self.ui.subscreen_history
-                    && matches!(command, Cmd::Up | Cmd::Down)
-                {
-                    crate::dualscreen::android::nudge(if command == Cmd::Up {
-                        -1.
-                    } else {
-                        1.
-                    });
+                if self.ui.subscreen_history && matches!(command, Cmd::Up | Cmd::Down) {
+                    crate::dualscreen::android::nudge(if command == Cmd::Up { -1. } else { 1. });
                     continue;
                 }
                 let signal = self.ui.key_pressed(&key);
@@ -734,7 +801,9 @@ impl App {
                 Cmd::Advance => Action::Advance,
                 Cmd::Rollback => Action::Rollback,
                 Cmd::Up | Cmd::Down | Cmd::Left | Cmd::Right => continue,
-                Cmd::Choose(index) if index < options && self.ui.subscreen_shows_choices() => Action::Choice(index),
+                Cmd::Choose(index) if index < options && self.ui.subscreen_shows_choices() => {
+                    Action::Choice(index)
+                }
                 Cmd::Choose(_) => continue,
                 Cmd::ToggleAuto => Action::Auto,
                 Cmd::ToggleSkip => Action::Skip,
@@ -767,7 +836,9 @@ impl App {
 
     #[cfg(target_os = "android")]
     fn android_back(&mut self, events: &ActiveEventLoop) {
-        if !self.original_audio.ready {return;}
+        if !self.original_audio.ready {
+            return;
+        }
         if self.ui.subscreen_history && self.ui.subscreen_reading() {
             self.ui.set_subscreen_history(false);
             return;
@@ -913,14 +984,31 @@ impl App {
             return;
         };
         let ignore_safe_area = self.ui.ignores_safe_area();
-        let p = renderer.logical_pointer(touch.location.x as f32, touch.location.y as f32, ignore_safe_area);
-        let inside = renderer.touch_in_bounds(touch.location.x as f32, touch.location.y as f32, ignore_safe_area);
-        if cfg!(feature="accessibility"){
+        let p = renderer.logical_pointer(
+            touch.location.x as f32,
+            touch.location.y as f32,
+            ignore_safe_area,
+        );
+        let inside = renderer.touch_in_bounds(
+            touch.location.x as f32,
+            touch.location.y as f32,
+            ignore_safe_area,
+        );
+        if cfg!(feature = "accessibility") {
             use clannad_remake::accessibility::gesture::Phase as P;
-            let phase=match touch.phase{TouchPhase::Started=>P::Start,TouchPhase::Moved=>P::Move,TouchPhase::Ended=>P::End,TouchPhase::Cancelled=>P::Cancel};
-            let signal=self.ui.accessibility_touch(touch.id,phase,p.0,p.1);self.signal(signal,events);return;
+            let phase = match touch.phase {
+                TouchPhase::Started => P::Start,
+                TouchPhase::Moved => P::Move,
+                TouchPhase::Ended => P::End,
+                TouchPhase::Cancelled => P::Cancel,
+            };
+            let signal = self.ui.accessibility_touch(touch.id, phase, p.0, p.1);
+            self.signal(signal, events);
+            return;
         }
-        if touch.phase == TouchPhase::Started { self.ui.mouse_activity(); }
+        if touch.phase == TouchPhase::Started {
+            self.ui.mouse_activity();
+        }
         let phase = match touch.phase {
             TouchPhase::Started => Phase::Start,
             TouchPhase::Moved => Phase::Move,
@@ -934,7 +1022,9 @@ impl App {
         } else {
             Area::Other
         };
-        let gesture = self.gestures.update(touch.id, phase, p, area, Instant::now());
+        let gesture = self
+            .gestures
+            .update(touch.id, phase, p, area, Instant::now());
         if gesture.began {
             self.touch = None;
             self.ui.cancel_touch();
@@ -1020,14 +1110,20 @@ static WAKE_GAME: std::sync::OnceLock<winit::event_loop::EventLoopProxy<()>> =
 
 #[cfg(target_os = "android")]
 pub(crate) fn wake_android() {
-    if let Some(proxy) = WAKE_GAME.get() { let _ = proxy.send_event(()); }
+    if let Some(proxy) = WAKE_GAME.get() {
+        let _ = proxy.send_event(());
+    }
 }
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 extern "system" fn Java_org_springhill_clannadremake_GameActivity_setInsets(
-    _env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void,
-    left: i32, top: i32, right: i32, bottom: i32,
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
 ) {
     render::layout::set_insets([left, top, right, bottom]);
 }
@@ -1035,10 +1131,13 @@ extern "system" fn Java_org_springhill_clannadremake_GameActivity_setInsets(
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 extern "system" fn Java_org_springhill_clannadremake_GameActivity_requestBack(
-    _env: *mut std::ffi::c_void, _class: *mut std::ffi::c_void,
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
 ) {
     BACK_REQUESTED.store(true, std::sync::atomic::Ordering::Release);
-    if let Some(proxy) = WAKE_GAME.get() { let _ = proxy.send_event(()); }
+    if let Some(proxy) = WAKE_GAME.get() {
+        let _ = proxy.send_event(());
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -1072,7 +1171,9 @@ extern "system" fn Java_org_springhill_clannadremake_GameActivity_subscreenComma
     _class: jni::objects::JClass,
     raw: jni::objects::JString,
 ) {
-    let Ok(value) = env.get_string(&raw) else { return };
+    let Ok(value) = env.get_string(&raw) else {
+        return;
+    };
     let value: String = value.into();
     if let Some(command) = crate::dualscreen::Cmd::parse(&value) {
         crate::dualscreen::android::push(command);
@@ -1121,7 +1222,9 @@ impl ApplicationHandler for AndroidStartup {
                 game.android_back(events);
             }
             game.apply_subscreen_commands(events);
-            if let Some(renderer) = &game.renderer { renderer.window.request_redraw(); }
+            if let Some(renderer) = &game.renderer {
+                renderer.window.request_redraw();
+            }
             return;
         }
         let result = match self.story.try_recv() {
@@ -1213,7 +1316,8 @@ impl App {
         let y = touch.location.y as f32;
         // 菜单类页面（暂停 / 存档 / 设置 / 标题）和选项界面里，方向就是「移动光标」。
         // 这时再用「下 = 推进」会直接把玩家的选择吞掉，所以先按方向键走。
-        let navigating = cfg!(feature="accessibility") || self.ui.view != View::Play
+        let navigating = cfg!(feature = "accessibility")
+            || self.ui.view != View::Play
             || !self.ui.director.choice_options().is_empty();
         let command = if navigating {
             if x <= -0.55 {

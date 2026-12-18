@@ -3,9 +3,9 @@ use crate::render::UiIcon;
 use crate::ui::settings_design::{color, rounded_all_corners};
 
 mod atlas;
+mod discovery;
 mod graph;
 mod panels;
-mod discovery;
 const PANEL: [u8; 3] = [39, 45, 60];
 const CARD_INK: [u8; 3] = [48, 55, 71];
 const ACTIVE: [u8; 3] = [200, 217, 235];
@@ -78,7 +78,14 @@ fn control(
     );
     f.text.last_mut().unwrap().clip = Some(r);
     if enabled {
-        buttons.push(Button::named(key, name, r, Action::Timeline(c)));
+        let spoken = match (&c, name) {
+            (Control::ClearSearch, "←") => format!("返回{DIRECTORY_TITLE}"),
+            (Control::Directory, "‹") => format!("收起{DIRECTORY_TITLE}"),
+            (Control::DetailPage(value), _) if *value < 0 => "上一页".into(),
+            (Control::DetailPage(_), _) => "下一页".into(),
+            _ => name.into(),
+        };
+        buttons.push(Button::named(key, spoken, r, Action::Timeline(c)));
     }
 }
 fn picture(
@@ -523,16 +530,36 @@ impl Ui {
         if s.details
             && let Some(i) = s.selected
         {
-            panels::details(f, &mut self.buttons, &self.engine, s, i, &self.audio, cursor);
+            panels::details(
+                f,
+                &mut self.buttons,
+                &self.engine,
+                s,
+                i,
+                &self.audio,
+                cursor,
+            );
         }
         f.rect([0., footer, right, 40.], color(PANEL, 1.));
         f.rect([0., footer, right, 1.], color(RULE, 1.));
         let word = node_word_rect(footer);
-        label(f, "tl-count", &format!("全部 {} 个", MAP.nodes.len()),
-              [16., word[1], word[0] - 16., word[3]], 14., ink(QUIET));
+        label(
+            f,
+            "tl-count",
+            &format!("全部 {} 个", MAP.nodes.len()),
+            [16., word[1], word[0] - 16., word[3]],
+            14.,
+            ink(QUIET),
+        );
         label(f, "tl-node-word", "节点", word, 14., ink(QUIET));
-        label(f, "tl-visited", &format!("　·　已走过 {}", s.bookmarks.len()),
-              [word[0] + word[2], word[1], 240., word[3]], 14., ink(QUIET));
+        label(
+            f,
+            "tl-visited",
+            &format!("　·　已走过 {}", s.bookmarks.len()),
+            [word[0] + word[2], word[1], 240., word[3]],
+            14.,
+            ink(QUIET),
+        );
         let hovering = if s.dragged || s.library || z < 0.085 {
             None
         } else {
@@ -576,14 +603,25 @@ impl Ui {
                 ] {
                     let x = x + right - 1280.;
                     f.rect([x, footer + 19., 14., 3.], color(tone, 1.));
-                    label(f, k, text, [x + 19., footer + 7., 134., 27.], 14., ink(tone));
+                    label(
+                        f,
+                        k,
+                        text,
+                        [x + 19., footer + 7., 134., 27.],
+                        14.,
+                        ink(tone),
+                    );
                 }
             }
         } else {
             label(
                 f,
                 "tl-hints",
-                if cfg!(target_os = "android") { "轻点查看　双击进入　拖动浏览　双指缩放　系统返回" } else { "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回" },
+                if cfg!(target_os = "android") {
+                    "轻点查看　双击进入　拖动浏览　双指缩放　系统返回"
+                } else {
+                    "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回"
+                },
                 [right - 495., footer + 7., 483., 26.],
                 14.,
                 ink(QUIET),
@@ -592,4 +630,3 @@ impl Ui {
         s.place_frame(f, &mut self.buttons);
     }
 }
-

@@ -1166,19 +1166,19 @@ impl Ui {
         }
         let label = match target {
             SliderTarget::GamepadScroll => {
-                if displayed.round() == 10. {
+                if value.round() == 10. {
                     "标准".to_owned()
-                } else if displayed < 10. {
+                } else if value < 10. {
                     "慢速".to_owned()
                 } else {
                     "快速".to_owned()
                 }
             }
-            SliderTarget::TextSpeed => format!("{}字/秒", displayed.round() as u32),
+            SliderTarget::TextSpeed => format!("{}字/秒", value.round() as u32),
             SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => {
-                (displayed.round() as u32).to_string()
+                (value.round() as u32).to_string()
             }
-            _ => format!("{}%", (displayed * 100.).round() as u32),
+            _ => format!("{}%", (value * 100.).round() as u32),
         };
         f.styled_text(
             format!("{id}_value"),
@@ -1217,6 +1217,17 @@ impl Ui {
                 ),
                 track,
                 Action::Slider(target),
+            ));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::named(
+                id,
+                format!(
+                    "{}，{label}，不可用",
+                    Self::settings_control_heading(f, id, rect)
+                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
+                ),
+                rect,
+                Action::Ignore,
             ));
         }
     }
