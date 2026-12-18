@@ -14,6 +14,7 @@ pub struct Output {
     backend: Option<backend::Backend>,
     failed: bool,
     failure_notice: bool,
+    recorded: Option<Vec<Effect>>,
 }
 impl Default for Output {
     fn default() -> Self {
@@ -22,6 +23,7 @@ impl Default for Output {
             backend: Some(backend::Backend::default()),
             failed: false,
             failure_notice: false,
+            recorded: None,
         }
     }
 }
@@ -33,7 +35,15 @@ impl Output {
             backend: None,
             failed: false,
             failure_notice: false,
+            recorded: Some(Vec::new()),
         }
+    }
+    /// Effects emitted by a silent channel, for end-to-end semantic checks.
+    pub fn take_recorded(&mut self) -> Vec<Effect> {
+        self.recorded
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
     pub fn take_failure(&mut self) -> bool {
         std::mem::take(&mut self.failure_notice)
@@ -42,7 +52,7 @@ impl Output {
         let completion = self
             .backend
             .as_mut()
-            .map_or(Completion::Unavailable, |b| b.completion());
+            .map_or(Completion::Unknown, |b| b.completion());
         if completion == Completion::Unavailable && self.speech.busy() && !self.failed {
             self.failure_notice = true;
             self.failed = true;
@@ -75,6 +85,9 @@ impl Output {
         self.apply(effects);
     }
     fn apply(&mut self, effects: Vec<Effect>) {
+        if let Some(recorded) = &mut self.recorded {
+            recorded.extend(effects.iter().cloned());
+        }
         let Some(backend) = self.backend.as_mut() else {
             return;
         };

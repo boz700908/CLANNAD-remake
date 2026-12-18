@@ -196,6 +196,7 @@ impl Ui {
                 s.accessible_tree.focus = Some(id);
                 s.accessible_sync();
                 let name = s.accessible_name();
+                self.accessibility_feedback(2);
                 self.accessibility_notify(&name);
             }
         }
@@ -210,13 +211,14 @@ impl Ui {
             Key::Named(NamedKey::Home) => Direction::First,
             Key::Named(NamedKey::End) => Direction::Last,
             Key::Named(NamedKey::Enter | NamedKey::Space) => {
+                self.accessibility_feedback(0);
                 if let Some(index) = self.timeline.accessible_scene() {
                     self.timeline_control(Control::AccessibleDetails(index));
                     let title = self.timeline.accessible_name();
                     self.accessibility_notify(&format!(
                         "场景详情，{title}。选择从这里阅读才进入剧情。"
                     ));
-                    self.accessibility_focus("timeline/details/read");
+                    self.accessibility_focus("timeline/details/text/tl-detail-meta");
                 } else {
                     self.timeline.accessible_tree.toggle();
                     let name = self.timeline.accessible_name();
@@ -226,9 +228,13 @@ impl Ui {
             }
             _ => return None,
         };
+        let before = self.timeline.accessible_name();
         self.timeline.accessible_tree.navigate(direction);
         self.timeline.accessible_sync();
         let name = self.timeline.accessible_name();
+        if before != name {
+            self.accessibility_feedback(2);
+        }
         self.accessibility_notify(&name);
         Some(Signal::None)
     }

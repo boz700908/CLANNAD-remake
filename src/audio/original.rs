@@ -1409,12 +1409,19 @@ mod tests {
         fs::write(f.0.join("Koe/Z0414.OVK"), [0u8; 8]).unwrap();
         assert!(audio.voice("041400260").is_err());
         let f = fixture("collision");
-        fs::create_dir(f.0.join("bgm")).unwrap();
-        fs::write(f.0.join("bgm/bgm01.nwa"), [0u8; 44]).unwrap();
+        // Separate directories work on case-insensitive filesystems too. Both
+        // copies still resolve to the same case-insensitive resource ID.
+        fs::create_dir(f.0.join("duplicate-music")).unwrap();
+        fs::write(f.0.join("duplicate-music/bgm01.nwa"), [0u8; 44]).unwrap();
         assert!(OriginalAudio::open(&f.0).is_err());
         let f = fixture("empty");
         fs::remove_file(f.0.join("BGM/BGM01.NWA")).unwrap();
-        assert!(OriginalAudio::open(&f.0).unwrap().contains_voice("041400260").unwrap());
+        assert!(
+            OriginalAudio::open(&f.0)
+                .unwrap()
+                .contains_voice("041400260")
+                .unwrap()
+        );
         fs::remove_file(f.0.join("Wav/S00.nwa")).unwrap();
         fs::remove_file(f.0.join("Koe/Z0414.OVK")).unwrap();
         assert!(OriginalAudio::open(&f.0).is_err());
@@ -1437,45 +1444,76 @@ mod tests {
         assert!(audio.location("effect", "S00").contains("效果"));
     }
 
+    fn wave_pcm(bytes: &[u8]) -> &[u8] {
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        let mut offset = 12;
+        while offset + 8 <= bytes.len() {
+            let size =
+                u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap()) as usize;
+            if &bytes[offset..offset + 4] == b"data" {
+                return &bytes[offset + 8..offset + 8 + size];
+            }
+            offset += 8 + size + (size & 1);
+        }
+        panic!("reference decoder emitted no PCM data chunk");
+    }
+
     #[test]
-    #[ignore = "needs CLANNAD_ORIGINAL_GAME_DIR and CLANNAD_AUDIO_REFERENCE"]
-    fn official_audio_matches_existing_lossless_reference() {
+    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR and CLANNAD_NWA_REFERENCE_DECODER (vgmstream-cli)"]
+    fn official_audio_matches_current_independent_decoder_and_archive_bytes() {
         let root = PathBuf::from(std::env::var_os("CLANNAD_ORIGINAL_GAME_DIR").unwrap());
-        let reference = PathBuf::from(std::env::var_os("CLANNAD_AUDIO_REFERENCE").unwrap());
+        let decoder = PathBuf::from(std::env::var_os("CLANNAD_NWA_REFERENCE_DECODER").unwrap());
         let provider = OriginalAudio::open(&root).unwrap();
         let mut nwa_count = 0;
-        for (files, folder) in [(&provider.music, "bgm"), (&provider.effects, "sfx")] {
+        for files in [&provider.music, &provider.effects] {
             for (id, path) in files {
                 let actual = provider.nwa(files, id).unwrap();
-                let target = reference
-                    .join(folder)
-                    .join(path.file_stem().unwrap())
-                    .with_extension("wav");
-                let expected = fs::read(&target).unwrap();
-                assert!(actual == expected, "NWA PCM differs: {}", path.display());
+                // Decode the current NWA independently. Never compare against
+                // a stale WAV fixture retained from an earlier game revision.
+                let reference = std::process::Command::new(&decoder)
+                    .args(["-i", "-p"])
+                    .arg(path)
+                    .output()
+                    .unwrap();
+                assert!(
+                    reference.status.success(),
+                    "independent NWA decode failed: {}",
+                    path.display()
+                );
+                let (actual_pcm, expected_pcm) = (wave_pcm(&actual), wave_pcm(&reference.stdout));
+                assert!(actual_pcm == expected_pcm,
+                    "NWA PCM differs: {}; actual {} bytes, independent {} bytes",
+                    path.display(), actual_pcm.len(), expected_pcm.len());
                 nwa_count += 1;
             }
         }
         let mut voice_count = 0;
         for (bank, path) in &provider.voices {
-            let table = read_voice_table(&mut File::open(path).unwrap()).unwrap();
-            let number: u32 = bank[1..].parse().unwrap();
-            for entry in table.entries.keys() {
-                let id = format!("{:09}", number * 100_000 + entry);
+            let mut file = File::open(path).unwrap();
+            let mut count = [0; 4];
+            file.read_exact(&mut count).unwrap();
+            let mut rows = vec![0; u32::from_le_bytes(count) as usize * 16];
+            file.read_exact(&mut rows).unwrap();
+            let bank: u32 = bank[1..].parse().unwrap();
+            for row in rows.chunks_exact(16) {
+                let size = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
+                let offset = u32::from_le_bytes(row[4..8].try_into().unwrap());
+                let entry = u32::from_le_bytes(row[8..12].try_into().unwrap());
+                let id = format!("{:09}", bank * 100_000 + entry);
                 let actual = provider.voice(&id).unwrap();
-                let target = reference.join("voice").join(format!(
-                    "{}_{}.ogg",
-                    path.file_stem().unwrap().to_string_lossy(),
-                    entry
-                ));
-                let expected = fs::read(&target).unwrap();
+                file.seek(SeekFrom::Start(u64::from(offset))).unwrap();
+                let mut expected = vec![0; size];
+                file.read_exact(&mut expected).unwrap();
+                let mask = expected[0] ^ b'O';
+                expected.iter_mut().for_each(|byte| *byte ^= mask);
                 assert!(actual == expected, "OVK payload differs: {id}");
                 voice_count += 1;
             }
         }
+        assert!(nwa_count > 0 && voice_count > 0);
         println!(
-            "Original audio verified: {nwa_count} NWA files, {voice_count} OVK clips in {} archives",
-            provider.voices.len()
+            "Current original audio verified: {nwa_count} independent NWA decodes, {voice_count} exact OVK clips"
         );
     }
 }

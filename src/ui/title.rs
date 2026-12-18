@@ -345,7 +345,12 @@ mod tests {
             assert!(ui.title_background());
             assert_eq!(ui.director.snapshot(), before);
             if view == View::Timeline {
-                assert!(ui.frame().text.iter().any(|t| t.id == "tl-back" && t.value == "返回标题"));
+                assert!(
+                    ui.frame()
+                        .text
+                        .iter()
+                        .any(|t| t.id == "tl-back" && t.value == "返回标题")
+                );
                 assert!(ui.buttons.iter().any(|b| {
                     matches!(b.action, Action::Timeline(super::timeline::Control::Exit))
                 }));
@@ -848,14 +853,7 @@ impl Ui {
             if interactive && self.title.ready() {
                 self.buttons.push(Button::named(
                     format!("title/{index}"),
-                    [
-                        "开始游戏",
-                        "读取存档",
-                        "剧情时间线",
-                        "环境设置",
-                        "特别内容",
-                        "退出游戏",
-                    ][index],
+                    word.label(),
                     rect,
                     Action::TitleSelect(index),
                 ));

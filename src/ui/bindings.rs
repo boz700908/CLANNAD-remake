@@ -67,6 +67,7 @@ impl Ui {
             BindingAction::Input(input) => {
                 if let Some(edit) = self.inputs.edit.as_mut() {
                     if edit.conflict.is_some() {
+                        self.accessibility_binding_capture();
                         return;
                     }
                     if !edit.group.accepts(&input) {
@@ -81,6 +82,7 @@ impl Ui {
                     {
                         edit.conflict = Some(input);
                         edit.focused_tool = Some(1);
+                        self.accessibility_binding_capture();
                         return;
                     }
                     self.settings
@@ -105,6 +107,7 @@ impl Ui {
                 }
             }
         }
+        self.accessibility_binding_capture();
     }
     pub(super) fn capture_key(&mut self, key: &Key) -> bool {
         let Some(edit) = self.inputs.edit.as_mut() else {
@@ -121,6 +124,7 @@ impl Ui {
                     1
                 };
                 edit.focused_tool = Some(edit.focused_tool.map_or(0, |i| (i + 1) % count));
+                self.accessibility_binding_capture();
                 return true;
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) if edit.focused_tool.is_some() => {
@@ -180,9 +184,6 @@ impl Ui {
         })
     }
     pub fn key_pressed(&mut self, key: &Key) -> Signal {
-        if let Some(signal) = self.accessibility_key(key) {
-            return signal;
-        }
         if let Some(signal) = self.menu_key(key) {
             return signal;
         }

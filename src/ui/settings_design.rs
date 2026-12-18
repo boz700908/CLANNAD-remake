@@ -834,7 +834,27 @@ impl Ui {
         selected: usize,
         (position, pulse): (f32, f32),
     ) {
+        let heading = frame
+            .text
+            .iter()
+            .rev()
+            .find(|t| t.id == format!("{id}_label"))
+            .map(|t| t.value.clone())
+            .unwrap_or_else(|| id.to_owned());
         let [x, y, w, h] = rail;
+        self.accessibility
+            .choice_groups
+            .push(super::accessibility::ChoiceGroup {
+                id: id.into(),
+                heading: heading.clone(),
+                rect: rail,
+                selected,
+                activate: Action::Ignore,
+                choices: choices
+                    .iter()
+                    .map(|(caption, action)| (caption.to_string(), action.clone()))
+                    .collect(),
+            });
         let cell = (w - 6.) / N as f32;
         rounded_all_corners(frame, rail, color([46, 113, 86], 0.14), h / 2., 0.);
         rounded_all_corners(frame, rail, color([49, 106, 84], 0.22), h / 2., 1.);
@@ -883,7 +903,14 @@ impl Ui {
             } else {
                 self.buttons.push(Button::named(
                     format!("{id}/{index}"),
-                    caption,
+                    format!(
+                        "{heading}，{caption}，{}",
+                        if index == selected {
+                            "已选中"
+                        } else {
+                            "未选中"
+                        }
+                    ),
                     rect,
                     action,
                 ));
@@ -1986,7 +2013,13 @@ impl Ui {
                 },
             );
             if bindings::supported(name) && (mapping.owner(name).is_some() || edit.is_some()) {
-                self.buttons.push(Button::new(
+                let binding = mapping
+                    .owner(name)
+                    .map(|(group, _)| group.title())
+                    .unwrap_or("未绑定");
+                self.buttons.push(Button::named(
+                    format!("binding/diagram/{name}"),
+                    format!("{}，{binding}", bindings::label(name)),
                     rect,
                     Action::Binding(BindingAction::Input(name.clone())),
                 ));
@@ -1997,7 +2030,13 @@ impl Ui {
         }
         draw_mouse_guide(f, selected_input);
         for (rect, input) in MOUSE_AREAS {
-            self.buttons.push(Button::new(
+            let binding = mapping
+                .owner(input)
+                .map(|(group, _)| group.title())
+                .unwrap_or("未绑定");
+            self.buttons.push(Button::named(
+                format!("binding/diagram/{input}"),
+                format!("{}，{binding}", bindings::label(input)),
                 rect,
                 Action::Binding(BindingAction::Input(input.into())),
             ));
@@ -2009,8 +2048,28 @@ impl Ui {
                 rounded_all_corners(f, rect, control(true), 5., 0.);
                 f.rect([rect[0], y + 6., 2., 14.], color(INPUT_SELECTED, 0.9));
             }
-            self.buttons
-                .push(Button::new(rect, Action::SettingsShortcut(i)));
+            let row_name = if let Some(&group) = Shortcut::ALL.get(i) {
+                let keys = mapping
+                    .get(group)
+                    .iter()
+                    .map(|input| bindings::label(input))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                format!(
+                    "{}，{}",
+                    group.title(),
+                    if keys.is_empty() { "未绑定" } else { &keys }
+                )
+            } else {
+                let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
+                format!("{title}，{key}")
+            };
+            self.buttons.push(Button::named(
+                format!("binding/row/{i}"),
+                row_name,
+                rect,
+                Action::SettingsShortcut(i),
+            ));
             if let Some(&group) = Shortcut::ALL.get(i) {
                 let inputs = mapping.get(group);
                 let captions: Vec<_> = inputs
@@ -2058,7 +2117,9 @@ impl Ui {
                         [x + 2., y + 21., (w - 5.).max(3.), 0.75],
                         color(INPUT_SELECTED, 0.65),
                     );
-                    self.buttons.push(Button::new(
+                    self.buttons.push(Button::named(
+                        format!("binding/edit/{i}/{slot}"),
+                        format!("{}，{}，第{}个绑定", group.title(), caption, slot + 1),
                         hit,
                         Action::Binding(BindingAction::Edit(group, slot)),
                     ));
@@ -2093,7 +2154,9 @@ impl Ui {
                     false,
                 );
                 if !full {
-                    self.buttons.push(Button::new(
+                    self.buttons.push(Button::named(
+                        format!("binding/add/{i}"),
+                        format!("{}，添加绑定", group.title()),
                         add,
                         Action::Binding(BindingAction::Edit(group, inputs.len())),
                     ));
@@ -2183,8 +2246,12 @@ impl Ui {
                     14.,
                     true,
                 );
-                self.buttons
-                    .push(Button::new(rect, Action::Binding(action)));
+                self.buttons.push(Button::named(
+                    format!("binding/tool/{i}"),
+                    text,
+                    rect,
+                    Action::Binding(action),
+                ));
             }
         } else {
             let (key, description) = if let Some(input) = hovered.filter(|s| group_for(s).is_none())

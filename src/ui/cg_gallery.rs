@@ -655,7 +655,7 @@ impl Ui {
                 s.person = None;
                 s.calibrate();
             }
-            Control::Choose(Picker::Person, _) | Control::Dismiss => {}
+            Control::Dismiss => {}
         }
     }
     pub(super) fn gallery_wheel(&mut self, y: f32) {
