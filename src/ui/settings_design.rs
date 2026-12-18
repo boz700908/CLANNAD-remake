@@ -2541,7 +2541,8 @@ mod tests {
         let saved = std::fs::read(&ui.settings_path).unwrap();
         ui.perform(Action::SelectVoice(1));
         let switched = ui.frame();
-        assert_eq!(value(&switched), "40%");
+        assert_eq!(value(&switched), "160%");
+        assert!((ui.settings_design.volume.value - 0.4).abs() < 0.001);
         for (id, rect) in controls.iter().zip(&positions) {
             let text = switched.text.iter().find(|t| t.id == *id).unwrap();
             assert_eq!(&text.rect, rect);
@@ -2555,15 +2556,19 @@ mod tests {
         );
         ui.settings_design.tick(60, true);
         let early = ui.frame();
-        assert_eq!(value(&early), "59%");
+        assert_eq!(value(&early), "160%");
+        assert!(ui.settings_design.volume.value > 0.4 && ui.settings_design.volume.value < 1.);
         ui.settings_design.tick(60, true);
-        assert_eq!(value(&ui.frame()), "100%");
+        assert_eq!(value(&ui.frame()), "160%");
+        assert!((ui.settings_design.volume.value - 1.).abs() < 0.001);
         assert!((ui.settings.audio.character_volumes[1] - 1.6).abs() < 0.001);
         assert_eq!(std::fs::read(&ui.settings_path).unwrap(), saved);
         ui.perform(Action::SelectVoice(2)); // Reverse from the value currently on screen.
-        assert_eq!(value(&ui.frame()), "100%");
+        assert_eq!(value(&ui.frame()), "90%");
+        assert!((ui.settings_design.volume.value - 1.).abs() < 0.001);
         ui.settings_design.tick(120, true);
-        assert_eq!(value(&ui.frame()), "95%");
+        assert_eq!(value(&ui.frame()), "90%");
+        assert!((ui.settings_design.volume.value - 0.95).abs() < 0.001);
         assert_eq!(std::fs::read(&ui.settings_path).unwrap(), saved);
         let slider = *ui
             .panel
