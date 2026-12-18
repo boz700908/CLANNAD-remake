@@ -10,7 +10,7 @@ use std::{borrow::Cow, io::Cursor};
 mod decoder;
 #[cfg(target_os = "ios")]
 mod ios_opening;
-mod music;
+mod music;`r`nmod score;
 pub(crate) mod original;
 use decoder::decode_audio;
 mod settings;
@@ -1695,3 +1695,4 @@ mod tests {
         }
     }
 }
+

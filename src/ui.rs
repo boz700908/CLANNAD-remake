@@ -17,7 +17,7 @@ mod achievements;
 mod archive;
 mod bindings;
 mod gamepad;
-mod save_files;
+mod save_files;`r`nmod restore;
 use bindings::BindingAction;
 pub use bindings::HeldInput;
 mod accessibility;
@@ -2985,3 +2985,4 @@ mod school_route_ui_tests {
         }
     }
 }
+
