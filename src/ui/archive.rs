@@ -1781,7 +1781,15 @@ mod separation_tests {
         ui.key_pressed(&Key::Named(NamedKey::End));
         assert_eq!(ui.archive.scroll, 4);
         assert_eq!(ui.archive.visible_slots()[5], 10);
-        ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+        if cfg!(feature = "accessibility") {
+            assert_eq!(
+                ui.archive.selection,
+                Some(10),
+                "End places focus on the last branch save"
+            );
+        } else {
+            ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+        }
         assert_eq!(ui.archive.selection, Some(10));
         ui.frame();
         ui.perform(Action::Back);
