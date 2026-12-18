@@ -1538,6 +1538,12 @@ impl Ui {
         self.accessibility_announce();
     }
     pub(super) fn accessibility_key(&mut self, key: &Key) -> Option<Signal> {
+        if self.view == View::Play
+            && matches!(key, Key::Named(NamedKey::Space))
+            && matches!(self.mapped_action("Space"), Some(Action::ToggleDialogue))
+        {
+            return None;
+        }
         if cfg!(feature = "accessibility") && self.accessibility_legacy_editing() {
             if matches!(
                 key,

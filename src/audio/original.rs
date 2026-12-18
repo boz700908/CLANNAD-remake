@@ -21,8 +21,14 @@ pub(crate) fn ffmpeg() -> std::process::Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let bundled=std::env::current_exe().ok().and_then(|exe|Some(exe.parent()?.join("tools/ffmpeg.exe")));
-        let mut cmd=std::process::Command::new(bundled.filter(|p|p.is_file()).unwrap_or_else(||"ffmpeg.exe".into()));
+        let bundled = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("tools/ffmpeg.exe")));
+        let mut cmd = std::process::Command::new(
+            bundled
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| "ffmpeg.exe".into()),
+        );
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
         cmd
     }
@@ -32,7 +38,7 @@ pub(crate) fn ffmpeg() -> std::process::Command {
 
 pub struct OriginalAudio {
     #[cfg(windows)]
-    _lease:Option<File>,
+    _lease: Option<File>,
     music: BTreeMap<String, PathBuf>,
     effects: BTreeMap<String, PathBuf>,
     voices: BTreeMap<String, PathBuf>,
@@ -60,7 +66,7 @@ impl OriginalAudio {
     pub fn open_cancellable(root: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result<Self> {
         let root = root.canonicalize()?;
         #[cfg(windows)]
-        let lease=super::setup::windows::read_lease(&root)?;
+        let lease = super::setup::windows::read_lease(&root)?;
         let files = scan_cancellable(&root, cancel)?;
         if files.music.is_empty()
             && files.effects.is_empty()
@@ -80,7 +86,7 @@ impl OriginalAudio {
         );
         Ok(Self {
             #[cfg(windows)]
-            _lease:lease,
+            _lease: lease,
             music: files.music,
             effects: files.effects,
             voices: files.voices,
@@ -852,12 +858,17 @@ mod tests {
         fs::write(f.0.join("Koe/Z0414.OVK"), [0u8; 8]).unwrap();
         assert!(audio.voice("041400260").is_err());
         let f = fixture("collision");
-        fs::create_dir(f.0.join("bgm")).unwrap();
-        fs::write(f.0.join("bgm/bgm01.nwa"), [0u8; 44]).unwrap();
+        fs::create_dir(f.0.join("duplicate-music")).unwrap();
+        fs::write(f.0.join("duplicate-music/bgm01.nwa"), [0u8; 44]).unwrap();
         assert!(OriginalAudio::open(&f.0).is_err());
         let f = fixture("empty");
         fs::remove_file(f.0.join("BGM/BGM01.NWA")).unwrap();
-        assert!(OriginalAudio::open(&f.0).unwrap().contains_voice("041400260").unwrap());
+        assert!(
+            OriginalAudio::open(&f.0)
+                .unwrap()
+                .contains_voice("041400260")
+                .unwrap()
+        );
         fs::remove_file(f.0.join("Wav/S00.nwa")).unwrap();
         fs::remove_file(f.0.join("Koe/Z0414.OVK")).unwrap();
         assert!(OriginalAudio::open(&f.0).is_err());
@@ -918,9 +929,13 @@ mod tests {
                     path.display()
                 );
                 let (actual_pcm, expected_pcm) = (wave_pcm(&actual), wave_pcm(&reference.stdout));
-                assert!(actual_pcm == expected_pcm,
+                assert!(
+                    actual_pcm == expected_pcm,
                     "NWA PCM differs: {}; actual {} bytes, independent {} bytes",
-                    path.display(), actual_pcm.len(), expected_pcm.len());
+                    path.display(),
+                    actual_pcm.len(),
+                    expected_pcm.len()
+                );
                 nwa_count += 1;
             }
         }

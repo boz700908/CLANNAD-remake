@@ -1326,7 +1326,9 @@ mod tests {
         let snapshot = ui.engine.snapshot();
         for (slot, seconds) in [(0, 500), (9, 100), (74, 200)] {
             persistence::write_snapshot(&ui.slot(slot), &snapshot).unwrap();
-            File::open(ui.slot(slot))
+            File::options()
+                .write(true)
+                .open(ui.slot(slot))
                 .unwrap()
                 .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
                 .unwrap();
@@ -1400,7 +1402,9 @@ mod tests {
             if slot == 10001 {
                 fs::write(ui.slot(slot), "corrupt").unwrap();
             }
-            fs::File::open(ui.slot(slot))
+            fs::File::options()
+                .write(true)
+                .open(ui.slot(slot))
                 .unwrap()
                 .set_modified(std::time::SystemTime::now() + Duration::from_secs(seconds))
                 .unwrap();

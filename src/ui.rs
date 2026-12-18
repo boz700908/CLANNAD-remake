@@ -296,6 +296,24 @@ impl Ui {
             && (self.view != View::Play || !self.director.state.effects.cursor_hidden)
     }
     pub fn new(save_dir: PathBuf) -> anyhow::Result<Self> {
+        #[cfg(test)]
+        {
+            static ORIGINAL: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+            ORIGINAL
+                .get_or_init(|| {
+                    if let Some(root) = std::env::var_os("CLANNAD_ORIGINAL_GAME_DIR") {
+                        let db = clannad_remake::local_content::load(
+                            std::path::Path::new(&root),
+                            || false,
+                        )
+                        .map_err(|error| format!("current original text: {error:#}"))?;
+                        clannad_remake::local_content::install(db);
+                    }
+                    Ok(())
+                })
+                .as_ref()
+                .map_err(|message| anyhow::anyhow!(message.clone()))?;
+        }
         let engine = Engine::embedded()?;
         // The asynchronous audio setup verifies availability before enabling gameplay.
         let font_preferences_path = save_dir.join("font-settings.json");
