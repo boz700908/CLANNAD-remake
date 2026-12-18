@@ -317,7 +317,9 @@ impl Default for Motion {
     }
 }
 impl Motion {
-    pub fn ready(&self) -> bool { self.elapsed >= 400 }
+    pub fn ready(&self) -> bool {
+        self.elapsed >= 400
+    }
     pub fn begin(&mut self) {
         // A rapid second selection continues the current exit instead of flashing
         // the untouched old page back to full opacity. The newest tab wins.
@@ -539,9 +541,9 @@ impl State {
             self.control_hover.clear();
         }
     }
-    pub(super) fn scroll_voice_to(&mut self,index:usize){
-        self.voice_scroll_target=if index>=16{38.}else{0.};
-        self.voice_scroll=self.voice_scroll_target;
+    pub(super) fn scroll_voice_to(&mut self, index: usize) {
+        self.voice_scroll_target = if index >= 16 { 38. } else { 0. };
+        self.voice_scroll = self.voice_scroll_target;
     }
     pub fn tick(&mut self, delta: u64, animated: bool) {
         self.voice_scroll += (self.voice_scroll_target - self.voice_scroll)
@@ -699,7 +701,12 @@ impl Ui {
         let tint = color([36, 75, 64], 0.85);
         line(f, [125., 111.], [113., 123.], tint);
         line(f, [113., 123.], [125., 135.], tint);
-        self.buttons.push(Button::named("settings/back", "返回", [100., 97., 40., 48.], Action::Back));
+        self.buttons.push(Button::named(
+            "settings/back",
+            "返回",
+            [100., 97., 40., 48.],
+            Action::Back,
+        ));
         f.rect([110., 165., 1050., 1.], color([32, 105, 81], 0.18));
     }
     pub(super) fn draw_settings_tabs(&mut self, f: &mut Frame) {
@@ -809,7 +816,12 @@ impl Ui {
                     ..Default::default()
                 },
             );
-            self.buttons.push(Button::named(format!("settings/tab/{index}"), title, rect, Action::SettingsTab(index)));
+            self.buttons.push(Button::named(
+                format!("settings/tab/{index}"),
+                title,
+                rect,
+                Action::SettingsTab(index),
+            ));
         }
     }
 
@@ -822,7 +834,27 @@ impl Ui {
         selected: usize,
         (position, pulse): (f32, f32),
     ) {
+        let heading = frame
+            .text
+            .iter()
+            .rev()
+            .find(|t| t.id == format!("{id}_label"))
+            .map(|t| t.value.clone())
+            .unwrap_or_else(|| id.to_owned());
         let [x, y, w, h] = rail;
+        self.accessibility
+            .choice_groups
+            .push(super::accessibility::ChoiceGroup {
+                id: id.into(),
+                heading: heading.clone(),
+                rect: rail,
+                selected,
+                activate: Action::Ignore,
+                choices: choices
+                    .iter()
+                    .map(|(caption, action)| (caption.to_string(), action.clone()))
+                    .collect(),
+            });
         let cell = (w - 6.) / N as f32;
         rounded_all_corners(frame, rail, color([46, 113, 86], 0.14), h / 2., 0.);
         rounded_all_corners(frame, rail, color([49, 106, 84], 0.22), h / 2., 1.);
@@ -869,7 +901,19 @@ impl Ui {
             if matches!(action, Action::Ignore) {
                 frame.text.last_mut().unwrap().color[3] = 128;
             } else {
-                self.buttons.push(Button::named(format!("{id}/{index}"), caption, rect, action));
+                self.buttons.push(Button::named(
+                    format!("{id}/{index}"),
+                    format!(
+                        "{heading}，{caption}，{}",
+                        if index == selected {
+                            "已选中"
+                        } else {
+                            "未选中"
+                        }
+                    ),
+                    rect,
+                    action,
+                ));
             }
         }
     }
@@ -942,7 +986,10 @@ impl Ui {
         let displayed = displayed.clamp(min, max);
         let ratio = (displayed - min) / (max - min);
         let center_y = y + height * 0.5;
-        let compact = matches!(target, SliderTarget::GamepadDeadzone | SliderTarget::GamepadScroll);
+        let compact = matches!(
+            target,
+            SliderTarget::GamepadDeadzone | SliderTarget::GamepadScroll
+        );
         let end_width = if compact { 24. } else { 34. };
         let value_width = if compact {
             44.
@@ -993,7 +1040,11 @@ impl Ui {
             );
         }
         let radius = if compact {
-            if dragging && !self.settings.no_window_animation { 6.5 } else { 5. }
+            if dragging && !self.settings.no_window_animation {
+                6.5
+            } else {
+                5.
+            }
         } else if dragging && !self.settings.no_window_animation {
             9.
         } else {
@@ -1050,25 +1101,37 @@ impl Ui {
                 },
             );
             if step_enabled {
-                self.buttons.push(Button::new(hit, Action::Setting(Self::slider_change(target, delta))));
+                self.buttons.push(Button::new(
+                    hit,
+                    Action::Setting(Self::slider_change(target, delta)),
+                ));
             }
         }
         let label = match target {
-            SliderTarget::GamepadScroll => if displayed.round() == 10. {
-                "标准".to_owned()
-            } else if displayed < 10. {
-                "慢速".to_owned()
-            } else {
-                "快速".to_owned()
-            },
+            SliderTarget::GamepadScroll => {
+                if displayed.round() == 10. {
+                    "标准".to_owned()
+                } else if displayed < 10. {
+                    "慢速".to_owned()
+                } else {
+                    "快速".to_owned()
+                }
+            }
             SliderTarget::TextSpeed => format!("{}字/秒", displayed.round() as u32),
-            SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => (displayed.round() as u32).to_string(),
+            SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => {
+                (displayed.round() as u32).to_string()
+            }
             _ => format!("{}%", (displayed * 100.).round() as u32),
         };
         f.styled_text(
             format!("{id}_value"),
             &label,
-            [x + width - value_width, center_y - if compact { 8. } else { 11. }, value_width, if compact { 18. } else { 27. }],
+            [
+                x + width - value_width,
+                center_y - if compact { 8. } else { 11. },
+                value_width,
+                if compact { 18. } else { 27. },
+            ],
             if compact { 12. } else { 18. },
             if !enabled {
                 [76, 104, 91, 185]
@@ -1088,7 +1151,12 @@ impl Ui {
                 rect: track,
                 target,
             });
-            self.buttons.push(Button::named(id, format!("{}，{label}",Self::accessibility_slider_name(target)), track, Action::Slider(target)));
+            self.buttons.push(Button::named(
+                id,
+                format!("{}，{label}", Self::accessibility_slider_name(target)),
+                track,
+                Action::Slider(target),
+            ));
         }
     }
 
@@ -1274,7 +1342,8 @@ impl Ui {
                     MUTED
                 },
             );
-            self.buttons.push(Button::new(rect, Action::RequestReset(scope)));
+            self.buttons
+                .push(Button::new(rect, Action::RequestReset(scope)));
         }
         let rect = [1006., 620., 154., 44.];
         let [x, y, width, height] = rect;
@@ -1348,7 +1417,8 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button::new(rect, Action::ReturnFromSettings));
+        self.buttons
+            .push(Button::new(rect, Action::ReturnFromSettings));
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
@@ -1530,7 +1600,10 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button::new(restore_rect, Action::RequestReset(ResetScope::Character(i))));
+        self.buttons.push(Button::new(
+            restore_rect,
+            Action::RequestReset(ResetScope::Character(i)),
+        ));
         let note = if !self.settings.audio.enabled[0] || self.settings.audio.volumes[0] <= 0. {
             "总音量已静音，请在声音页面开启。"
         } else if self
@@ -1681,7 +1754,10 @@ impl Ui {
             if contains(reset, self.menu.local_point(false, self.cursor)) {
                 f.rect([1040., 262., 86., 1.], color(INPUT_SELECTED, 0.8));
             }
-            self.buttons.push(Button::new(reset, Action::RequestReset(ResetScope::Bindings)));
+            self.buttons.push(Button::new(
+                reset,
+                Action::RequestReset(ResetScope::Bindings),
+            ));
         }
         let mut keys = Vec::new();
         keys.push(("Esc".to_owned(), 10., 5., 40., 27.));
@@ -1937,14 +2013,33 @@ impl Ui {
                 },
             );
             if bindings::supported(name) && (mapping.owner(name).is_some() || edit.is_some()) {
-                self.buttons.push(Button::new(rect, Action::Binding(BindingAction::Input(name.clone()))));
+                let binding = mapping
+                    .owner(name)
+                    .map(|(group, _)| group.title())
+                    .unwrap_or("未绑定");
+                self.buttons.push(Button::named(
+                    format!("binding/diagram/{name}"),
+                    format!("{}，{binding}", bindings::label(name)),
+                    rect,
+                    Action::Binding(BindingAction::Input(name.clone())),
+                ));
             } else if let Some(index) = used {
-                self.buttons.push(Button::new(rect, Action::SettingsShortcut(index)));
+                self.buttons
+                    .push(Button::new(rect, Action::SettingsShortcut(index)));
             }
         }
         draw_mouse_guide(f, selected_input);
         for (rect, input) in MOUSE_AREAS {
-            self.buttons.push(Button::new(rect, Action::Binding(BindingAction::Input(input.into()))));
+            let binding = mapping
+                .owner(input)
+                .map(|(group, _)| group.title())
+                .unwrap_or("未绑定");
+            self.buttons.push(Button::named(
+                format!("binding/diagram/{input}"),
+                format!("{}，{binding}", bindings::label(input)),
+                rect,
+                Action::Binding(BindingAction::Input(input.into())),
+            ));
         }
         for i in 0..row_count {
             let rect = row_rect(i);
@@ -1953,7 +2048,28 @@ impl Ui {
                 rounded_all_corners(f, rect, control(true), 5., 0.);
                 f.rect([rect[0], y + 6., 2., 14.], color(INPUT_SELECTED, 0.9));
             }
-            self.buttons.push(Button::new(rect, Action::SettingsShortcut(i)));
+            let row_name = if let Some(&group) = Shortcut::ALL.get(i) {
+                let keys = mapping
+                    .get(group)
+                    .iter()
+                    .map(|input| bindings::label(input))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                format!(
+                    "{}，{}",
+                    group.title(),
+                    if keys.is_empty() { "未绑定" } else { &keys }
+                )
+            } else {
+                let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
+                format!("{title}，{key}")
+            };
+            self.buttons.push(Button::named(
+                format!("binding/row/{i}"),
+                row_name,
+                rect,
+                Action::SettingsShortcut(i),
+            ));
             if let Some(&group) = Shortcut::ALL.get(i) {
                 let inputs = mapping.get(group);
                 let captions: Vec<_> = inputs
@@ -2001,7 +2117,12 @@ impl Ui {
                         [x + 2., y + 21., (w - 5.).max(3.), 0.75],
                         color(INPUT_SELECTED, 0.65),
                     );
-                    self.buttons.push(Button::new(hit, Action::Binding(BindingAction::Edit(group, slot))));
+                    self.buttons.push(Button::named(
+                        format!("binding/edit/{i}/{slot}"),
+                        format!("{}，{}，第{}个绑定", group.title(), caption, slot + 1),
+                        hit,
+                        Action::Binding(BindingAction::Edit(group, slot)),
+                    ));
                     x += w;
                 }
                 if inputs.is_empty() {
@@ -2033,7 +2154,12 @@ impl Ui {
                     false,
                 );
                 if !full {
-                    self.buttons.push(Button::new(add, Action::Binding(BindingAction::Edit(group, inputs.len()))));
+                    self.buttons.push(Button::named(
+                        format!("binding/add/{i}"),
+                        format!("{}，添加绑定", group.title()),
+                        add,
+                        Action::Binding(BindingAction::Edit(group, inputs.len())),
+                    ));
                 }
             } else {
                 let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
@@ -2120,7 +2246,12 @@ impl Ui {
                     14.,
                     true,
                 );
-                self.buttons.push(Button::new(rect, Action::Binding(action)));
+                self.buttons.push(Button::named(
+                    format!("binding/tool/{i}"),
+                    text,
+                    rect,
+                    Action::Binding(action),
+                ));
             }
         } else {
             let (key, description) = if let Some(input) = hovered.filter(|s| group_for(s).is_none())

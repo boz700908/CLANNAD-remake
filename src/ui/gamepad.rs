@@ -262,6 +262,17 @@ impl Ui {
                     Pad::Replay if self.view == View::History => {
                         return self.controller_history_replay();
                     }
+                    Pad::Backlog | Pad::Replay
+                        if cfg!(feature = "accessibility") && self.view == View::Timeline =>
+                    {
+                        let shifted = self.accessibility.shift;
+                        self.accessibility.shift = action == Pad::Backlog;
+                        let signal = self
+                            .accessibility_key(&Key::Named(NamedKey::Tab))
+                            .unwrap_or(Signal::None);
+                        self.accessibility.shift = shifted;
+                        return signal;
+                    }
                     Pad::Rollback | Pad::Skip if self.view == View::Timeline => {
                         return self.perform(Action::Timeline(super::timeline::Control::Zoom(
                             if action == Pad::Skip { 1.2 } else { 1. / 1.2 },

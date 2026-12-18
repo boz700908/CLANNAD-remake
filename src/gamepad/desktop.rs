@@ -97,6 +97,11 @@ impl Desktop {
             self.pending.push(Event::Reset);
         }
         if self.focused != focused {
+            if !focused {
+                for opened in self.pads.values_mut() {
+                    let _ = opened.pad.set_rumble(0, 0, 0);
+                }
+            }
             self.focused = focused;
             self.mapper.focus(focused);
             self.pending.push(Event::Reset);

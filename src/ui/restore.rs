@@ -257,6 +257,7 @@ pub(super) fn wait_for_load(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn skipping_warms_future_art_and_only_flushes_new_read_ids() {
@@ -328,7 +329,13 @@ mod tests {
         ui.perform(Action::Load(1));
         let submit = started.elapsed();
         assert_eq!(ui.director.snapshot(), start);
-        wait_for_load(&mut ui);
+        // Exercise the real application update loop, not the test-only worker
+        // polling helper: a merged-out call here used to strand large saves.
+        while ui.loader.busy() {
+            ui.update();
+            assert!(started.elapsed() < Duration::from_secs(15));
+            std::thread::sleep(Duration::from_millis(1));
+        }
         eprintln!(
             "256 entries: queued in {submit:?}, restored in {:?}",
             started.elapsed()

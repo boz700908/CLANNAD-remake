@@ -291,10 +291,12 @@ impl Ui {
                     ACCENT,
                     false,
                 );
-                buttons.push(Button {
+                buttons.push(Button::named(
+                    format!("transfer/option/{i}"),
+                    format!("{name}，{desc}"),
                     rect,
-                    action: Action::LegacyImport(control),
-                });
+                    Action::LegacyImport(control),
+                ));
             }
             f.rect([left, 542., width, 1.], [0.78, 0.82, 0.73, 1.]);
         } else if let Stage::Exported(path) = &state.stage {
@@ -455,10 +457,12 @@ fn draw_export(
         MUTED,
         false,
     );
-    buttons.push(Button {
-        rect: path,
-        action: Action::LegacyImport(Control::Focus),
-    });
+    buttons.push(Button::named(
+        "transfer/path",
+        format!("保存位置，{shown}"),
+        path,
+        Action::LegacyImport(Control::Focus),
+    ));
     import_button(
         f,
         buttons,
@@ -508,10 +512,18 @@ fn draw_export(
                 if contains(rect, cursor) || data.focus == Some(i) {
                     f.rect(rect, [0.885, 0.93, 0.86, 1.]);
                 }
-                buttons.push(Button {
+                buttons.push(Button::named(
+                    format!("transfer/slot/{i}"),
+                    format!(
+                        "{}，{}，{}，{}",
+                        pos.title,
+                        pos.text,
+                        row.slot,
+                        if yes { "已选中" } else { "未选中" }
+                    ),
                     rect,
-                    action: Action::LegacyImport(Control::Toggle(i)),
-                });
+                    Action::LegacyImport(Control::Toggle(i)),
+                ));
                 (
                     format!(
                         "{}   {}",

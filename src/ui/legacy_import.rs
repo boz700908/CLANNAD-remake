@@ -165,7 +165,8 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 
 impl Ui {
     pub(super) fn accessibility_legacy_editing(&self)->bool {
-        self.view==View::LegacyImport && self.legacy_import.input_focused && matches!(self.legacy_import.stage,Stage::Editing)
+        self.view==View::LegacyImport && self.legacy_import.input_focused
+            && matches!(self.legacy_import.stage,Stage::Editing | Stage::Installation | Stage::Export(_))
     }
     pub(super) fn accessibility_legacy_blur(&mut self){self.legacy_import.input_focused=false;}
     pub(crate) fn legacy_import_source(&mut self, root: &Path) {
