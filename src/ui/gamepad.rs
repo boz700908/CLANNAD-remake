@@ -1,4 +1,4 @@
-//! Controller routing, remapping and input presentation.
+//! PC controller routing, remapping and input presentation.
 use super::{Action, HeldInput, Signal, Ui, View};
 use clannad_remake::gamepad::{
     self as pad, Action as Pad, Button, Device, Direction, Event, Family,
@@ -38,8 +38,12 @@ pub enum Control {
     Icons,
 }
 impl Ui {
+    pub(super) fn controller_swap_pending(&self) -> bool {
+        self.controller.pending.is_some()
+    }
     pub(super) fn accessibility_capturing(&self) -> bool {
-        self.controller.capture.is_some() || self.inputs.edit.is_some()
+        (self.controller.capture.is_some() && self.controller.pending.is_none())
+            || self.inputs.edit.is_some()
     }
     pub(super) fn controller_editing(&self) -> bool {
         self.controller.capture.is_some()
@@ -139,7 +143,7 @@ impl Ui {
                         }
                     }
                 }
-                self.notify(format!("{} 已断开，可继续触控", device.name));
+                self.notify(format!("{} 已断开，键鼠仍可操作", device.name));
             }
             Event::Reset => {
                 self.controller.pressed.clear();
@@ -307,9 +311,9 @@ impl Ui {
                     }
                     Pad::Backlog | Pad::Replay if matches!(self.view, View::Save | View::Load) => {
                         return self.key_pressed(&Key::Named(if action == Pad::Backlog {
-                            NamedKey::ArrowLeft
+                            NamedKey::PageUp
                         } else {
-                            NamedKey::ArrowRight
+                            NamedKey::PageDown
                         }));
                     }
                     _ => {}
@@ -669,6 +673,7 @@ mod tests {
     #[test]
     fn pc_controller_actions_are_independent_and_editing_stays_on_the_controller_surface() {
         let (mut ui, directory) = super::super::tests::temporary_ui("pc-controller");
+        ui.settings.no_window_animation = true;
         let device = Device {
             id: 42,
             name: "PC test controller".into(),
@@ -710,6 +715,12 @@ mod tests {
             pressed: true,
         });
         assert!(ui.controller.pending.is_some());
+        if cfg!(feature = "accessibility") {
+            // Conflict confirmation defaults to Cancel. Explicitly select Swap
+            // with the same navigation a player uses before confirming it.
+            ui.frame();
+            ui.gamepad(Event::Navigate(Direction::Down));
+        }
         ui.gamepad(Event::Button {
             id: 42,
             button: Button::South,

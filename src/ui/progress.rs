@@ -133,8 +133,12 @@ mod tests {
         assert!(ui.story_progress.flags.is_empty());
         ui.perform(Action::Open(View::Extras));
         ui.tick_collection(600);
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::StartAfterStory));
+        } else {
         for _ in 0..3 {
             ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        }
         }
         ui.menu_key(&Key::Named(NamedKey::Enter));
         assert_eq!(ui.view, View::AfterStoryConfirm);
