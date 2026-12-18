@@ -1,5 +1,6 @@
 //! Scene-aware menu surfaces and a reversible, presentation-only drawer clock.
 use super::*;
+use clannad_remake::asset_data::AssetData;
 use crate::render::{Quad, Text};
 use glyphon::Weight;
 use winit::keyboard::{Key, NamedKey};
@@ -427,7 +428,7 @@ fn source(ui: &Ui) -> (usize, Option<&'static str>, [f32; 2], [u8; 3]) {
     };
     (
         crate::render::scene_texture(scene),
-        name,
+        Some(resource),
         [1280., 720.],
         if scene == Scene::White {
             [255; 3]
