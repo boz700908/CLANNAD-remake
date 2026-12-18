@@ -41,7 +41,13 @@ impl ChoiceState {
         } else {
             (0..self.emphasis.len()).find(|&i| {
                 contains(
-                    choice_rect_mode(i, self.emphasis.len(), self.bilingual, self.bottom, self.row_height),
+                    choice_rect_mode(
+                        i,
+                        self.emphasis.len(),
+                        self.bilingual,
+                        self.bottom,
+                        self.row_height,
+                    ),
                     pointer,
                 )
             })
@@ -60,9 +66,17 @@ fn choice_rect(index: usize, count: usize) -> Rect {
     choice_rect_mode(index, count, false, BOTTOM, 0.)
 }
 
-fn choice_rect_mode(index: usize, count: usize, bilingual: bool, bottom: f32, row_height: f32) -> Rect {
+fn choice_rect_mode(
+    index: usize,
+    count: usize,
+    bilingual: bool,
+    bottom: f32,
+    row_height: f32,
+) -> Rect {
     let bottom = if bottom > 0. { bottom } else { BOTTOM };
-    let height = if row_height > 0. { row_height } else if bilingual {
+    let height = if row_height > 0. {
+        row_height
+    } else if bilingual {
         if count >= 5 { 64. } else { 72. }
     } else {
         HEIGHT
@@ -78,23 +92,46 @@ fn choice_rect_mode(index: usize, count: usize, bilingual: bool, bottom: f32, ro
 }
 
 impl Ui {
-    pub(super) fn accessibility_choice_focus(&mut self,index:usize){
-        let count=self.director.choice_options().len();
-        if index>=count{return;}
-        self.choices.sync(self.director.cursor(),count);
-        self.choices.selection=Some(index);self.choices.keyboard_focus=true;
-        self.choices.last_focus=Some(index);
+    pub(super) fn accessibility_choice_focus(&mut self, index: usize) {
+        let count = self.director.choice_options().len();
+        if index >= count {
+            return;
+        }
+        self.choices.sync(self.director.cursor(), count);
+        self.choices.selection = Some(index);
+        self.choices.keyboard_focus = true;
+        self.choices.last_focus = Some(index);
     }
     fn update_choice_layout(&mut self) {
         let count = self.director.choice_options().len();
         self.choices.bilingual = self.settings.text_mode.bilingual();
-        let scale = self.settings.text_mode.languages().iter()
-            .map(|&target| self.font_preferences.size_scale(target)).fold(0., f32::max);
+        let scale = self
+            .settings
+            .text_mode
+            .languages()
+            .iter()
+            .map(|&target| self.font_preferences.size_scale(target))
+            .fold(0., f32::max);
         self.choices.bottom = if self.choices.bilingual || (scale - 1.).abs() > 0.001 {
-            (self.dialogue_blocks()[0].rect[1] - (25. * self.font_preferences.size_scale(self.settings.text_mode.primary()) * 1.5 + 28.).max(70.)).min(BOTTOM)
-        } else { BOTTOM };
-        let base = if self.choices.bilingual { if count >= 5 { 64. } else { 72. } } else { HEIGHT };
-        let available = (self.choices.bottom - 20. - count.saturating_sub(1) as f32 * GAP) / count.max(1) as f32;
+            (self.dialogue_blocks()[0].rect[1]
+                - (25.
+                    * self
+                        .font_preferences
+                        .size_scale(self.settings.text_mode.primary())
+                    * 1.5
+                    + 28.)
+                    .max(70.))
+            .min(BOTTOM)
+        } else {
+            BOTTOM
+        };
+        let base = if self.choices.bilingual {
+            if count >= 5 { 64. } else { 72. }
+        } else {
+            HEIGHT
+        };
+        let available = (self.choices.bottom - 20. - count.saturating_sub(1) as f32 * GAP)
+            / count.max(1) as f32;
         self.choices.row_height = (base * scale).min(available).max(20.);
     }
     pub(super) fn choice_pointer_moved(&mut self, pointer: (f32, f32)) {
@@ -183,7 +220,13 @@ impl Ui {
         };
         let alpha = 1. - (1. - progress).powi(3);
         for (index, option) in self.director.choice_options().iter().enumerate() {
-            let rect = choice_rect_mode(index, count, self.choices.bilingual, self.choices.bottom, self.choices.row_height);
+            let rect = choice_rect_mode(
+                index,
+                count,
+                self.choices.bilingual,
+                self.choices.bottom,
+                self.choices.row_height,
+            );
             let [x, top, w, h] = rect;
             let y = top + (1. - alpha) * 6.;
             let active = self.choices.emphasis[index];
@@ -241,7 +284,8 @@ impl Ui {
                 self.settings.text_mode,
                 [x + TEXT_INSET, y + 1., w - TEXT_INSET * 2., h],
                 FONT_SIZE,
-                1, &self.font_preferences,
+                1,
+                &self.font_preferences,
             );
             let text_start = frame.text.len();
             super::text::draw_blocks(
@@ -260,7 +304,8 @@ impl Ui {
                 text.style.centered = true;
                 text.style.tracking = 0.04;
             }
-            if self.settings.mark_choices && self.timeline.journal.was_chosen(&self.director, index) {
+            if self.settings.mark_choices && self.timeline.journal.was_chosen(&self.director, index)
+            {
                 let size = (h * 0.38).clamp(10., 14.);
                 frame.text(
                     format!("choice_mark{index}"),
@@ -271,10 +316,23 @@ impl Ui {
                 );
             }
             // Geometry is stable throughout the entrance and hover transition.
-            let spoken = super::text::speech_languages(self.settings.text_mode).iter().map(|target| {
-                if *target == FontTarget::Japanese { japanese.as_str() } else { chinese.as_str() }
-            }).collect::<Vec<_>>().join("，");
-            self.buttons.push(Button::named(format!("choice/{index}"), spoken, rect, Action::Choice(index)));
+            let spoken = super::text::speech_languages(self.settings.text_mode)
+                .iter()
+                .map(|target| {
+                    if *target == FontTarget::Japanese {
+                        japanese.as_str()
+                    } else {
+                        chinese.as_str()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("，");
+            self.buttons.push(Button::named(
+                format!("choice/{index}"),
+                spoken,
+                rect,
+                Action::Choice(index),
+            ));
         }
     }
 }
@@ -311,7 +369,9 @@ mod tests {
         ui.perform(Action::Advance);
         assert_eq!(ui.director.choice_options().len(), 2);
         let saved = ui.director.snapshot();
-        ui.menu_key(&Key::Named(NamedKey::Enter));
+        if !cfg!(feature = "accessibility") {
+            ui.menu_key(&Key::Named(NamedKey::Enter));
+        }
         assert_eq!(ui.director.snapshot(), saved);
         ui.menu_key(&Key::Named(NamedKey::ArrowUp));
         assert_eq!(ui.choices.selection, Some(1));
@@ -336,7 +396,11 @@ mod tests {
         ui.perform(Action::Jump("chapter1.02520".into()));
         ui.perform(Action::Advance);
         ui.tick_choices(220);
-        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::Choice(0)));
+        } else {
+            ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        }
         assert_eq!(ui.choices.focused(ui.cursor), Some(0));
         ui.pointer_moved((10., 10.));
         assert_eq!(ui.choices.focused(ui.cursor), None);

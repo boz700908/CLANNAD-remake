@@ -742,7 +742,7 @@ impl State {
     }
     fn progress_row(&self, index: usize) -> String {
         if index == 3 && self.progress.opening_failed {
-            return "预览失败".into();
+            return "解析失败".into();
         }
         let done = self.progress.done[index];
         let total = self.progress.total[index];

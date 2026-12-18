@@ -7,7 +7,17 @@ use winit::keyboard::{Key, NamedKey};
 mod metrics;
 
 pub(super) fn is_menu(view: View) -> bool {
-    !matches!(view, View::Play | View::Title | View::Extras | View::LegacyImport | View::MusicRoom | View::CgGallery | View::Achievements | View::Timeline)
+    !matches!(
+        view,
+        View::Play
+            | View::Title
+            | View::Extras
+            | View::LegacyImport
+            | View::MusicRoom
+            | View::CgGallery
+            | View::Achievements
+            | View::Timeline
+    )
 }
 const PANEL: Rect = [26., 30., 330., 660.];
 const SHEET: Rect = [70., 55., 1140., 610.];
@@ -32,7 +42,13 @@ impl Palette {
             });
         Self {
             dark,
-            paper: mean.map(|v| if dark { (v * 0.28 + 5.) / 255. } else { (v * 0.08 + 230.) / 255. }),
+            paper: mean.map(|v| {
+                if dark {
+                    (v * 0.28 + 5.) / 255.
+                } else {
+                    (v * 0.08 + 230.) / 255.
+                }
+            }),
             ink: if dark { [255; 4] } else { [12, 22, 32, 255] },
         }
     }
@@ -226,7 +242,15 @@ impl MenuState {
         self.drawer.change(view == View::Pause, animate, true);
         self.sheet
             .change(is_menu(view) && view != View::Pause, animate, false);
-        if matches!(view, View::Title | View::Extras | View::MusicRoom | View::CgGallery | View::Achievements | View::Timeline) {
+        if matches!(
+            view,
+            View::Title
+                | View::Extras
+                | View::MusicRoom
+                | View::CgGallery
+                | View::Achievements
+                | View::Timeline
+        ) {
             self.amount = 0.;
             self.target = 0.;
             self.drawer = SurfaceMotion::default();
@@ -348,7 +372,9 @@ impl MenuState {
 }
 
 pub(super) fn portrait_bounds(resource: &str) -> Option<Rect> {
-    let i = metrics::PORTRAITS.binary_search_by_key(&resource, |row| row.0).ok()?;
+    let i = metrics::PORTRAITS
+        .binary_search_by_key(&resource, |row| row.0)
+        .ok()?;
     metrics::PORTRAITS[i].1
 }
 
@@ -365,7 +391,12 @@ fn source(ui: &Ui) -> (usize, Option<&'static str>, [f32; 2], [u8; 3]) {
         .filter(|t| t.progress(ui.director.now_ms) < 0.5)
         .map_or(ui.director.state.resource.as_str(), |t| t.from.as_str());
     if let Some(art) = clannad_remake::assets::art(resource) {
-        return (art.texture, art.bytes.map(|_| art.resource), art.size, [128, 128, 128]);
+        return (
+            art.texture,
+            art.bytes.map(|_| art.resource),
+            art.size,
+            [128, 128, 128],
+        );
     }
     if resource == "AKA" {
         return (0, None, [1280., 720.], [255, 0, 0]);
@@ -581,9 +612,11 @@ impl Ui {
     }
     pub(super) fn pause_menu(&mut self, f: &mut Frame) {
         // The backdrop stays fixed while the drawer moves. Its controls take hit priority.
-        self.buttons.push(Button::new(self
-                .menu
-                .local_rect(true, [0., 0., crate::render::W, crate::render::H]), Action::Back));
+        self.buttons.push(Button::new(
+            self.menu
+                .local_rect(true, [0., 0., crate::render::W, crate::render::H]),
+            Action::Back,
+        ));
         self.menu_surface(f, PANEL);
         let p = self.menu.palette;
         f.image(
@@ -596,7 +629,8 @@ impl Ui {
         }
         line(f, [310., 65.], [320., 75.], p.foreground(0.85));
         line(f, [320., 65.], [310., 75.], p.foreground(0.85));
-        self.buttons.push(Button::new([298., 54., 34., 34.], Action::Back));
+        self.buttons
+            .push(Button::new([298., 54., 34., 34.], Action::Back));
         f.text(
             "panel_heading",
             "暂停片刻",
@@ -648,7 +682,12 @@ impl Ui {
                 if i < 4 { 24. } else { 23. },
                 p.ink,
             );
-            self.buttons.push(Button::named(format!("pause/{i}"), label, rect, pause_action(i)));
+            self.buttons.push(Button::named(
+                format!("pause/{i}"),
+                label,
+                rect,
+                pause_action(i),
+            ));
         }
         f.rect([48., 455., 286., 1.], p.line(0.22));
         self.menu.stationary_start = Some((f.quads.len(), f.text.len()));
@@ -931,7 +970,11 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         ui.escape();
         assert_eq!(ui.view, View::Pause);
-        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::Open(View::Save)));
+        } else {
+            ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        }
         ui.menu_key(&Key::Named(NamedKey::Enter));
         assert_eq!(ui.view, View::Save);
         ui.perform(Action::Back);
@@ -967,13 +1010,20 @@ mod tests {
     fn every_bundled_scene_and_portrait_has_menu_metrics() {
         assert!(metrics::THEMES.windows(2).all(|p| p[0].0 < p[1].0));
         assert!(metrics::PORTRAITS.windows(2).all(|p| p[0].0 < p[1].0));
-        for art in clannad_remake::assets::CHAPTER_ART.iter().filter(|a| a.bytes.is_some()) {
+        for art in clannad_remake::assets::CHAPTER_ART
+            .iter()
+            .filter(|a| a.bytes.is_some())
+        {
             let found = if art.resource.starts_with("CG") {
                 metrics::PORTRAITS.binary_search_by_key(&art.resource, |row| row.0)
             } else {
                 metrics::THEMES.binary_search_by_key(&art.resource, |row| row.0)
             };
-            assert!(found.is_ok(), "regenerate menu metrics for {}", art.resource);
+            assert!(
+                found.is_ok(),
+                "regenerate menu metrics for {}",
+                art.resource
+            );
         }
     }
 
@@ -1127,7 +1177,12 @@ mod tests {
             let back = ui
                 .buttons
                 .iter()
-                .find(|b| matches!(b.action, Action::Back | Action::ReturnFromSettings | Action::CloseHistory))
+                .find(|b| {
+                    matches!(
+                        b.action,
+                        Action::Back | Action::ReturnFromSettings | Action::CloseHistory
+                    )
+                })
                 .unwrap();
             let local = ui.menu.local_rect(false, back.rect);
             let screen = ui.menu.transform(false).rect(local);
@@ -1221,9 +1276,11 @@ mod tests {
                     assert_eq!(frost, 1.);
                     // Stage petals also encode data in overlay_tint. Track the
                     // actual panel only, after the frosted scene boundary.
-                    let drawer = frame.quads[menu_start..]
-                        .iter()
-                        .find(|q| q.texture == original.texture && q.rect[2] <= PANEL[2] && q.overlay_tint[3] > 0.);
+                    let drawer = frame.quads[menu_start..].iter().find(|q| {
+                        q.texture == original.texture
+                            && q.rect[2] <= PANEL[2]
+                            && q.overlay_tint[3] > 0.
+                    });
                     if let Some(drawer) = drawer {
                         assert!(!disappeared, "drawer reappeared in {view:?}");
                         assert!(

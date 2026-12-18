@@ -65,10 +65,11 @@ struct Checkpoint {
     calendar: Option<String>,
 }
 static CHECKPOINTS: LazyLock<Vec<Checkpoint>> = LazyLock::new(|| {
-    let mut entries:Vec<Checkpoint> = serde_json::from_str(include_str!("../../assets/story/checkpoints.json"))
-        .expect("chapter checkpoints");
+    let mut entries: Vec<Checkpoint> =
+        serde_json::from_str(include_str!("../../assets/story/checkpoints.json"))
+            .expect("chapter checkpoints");
     for entry in &mut entries {
-        entry.label=clannad_remake::local_content::title(&entry.label);
+        entry.label = clannad_remake::local_content::title(&entry.label);
     }
     entries
 });
@@ -360,12 +361,19 @@ impl Ui {
     }
 
     pub fn text_search_active(&self) -> bool {
-        self.timeline_search_active() || self.review_search_active() || self.font_search_active() || self.font_size_edit_active()
+        self.timeline_search_active()
+            || self.review_search_active()
+            || self.font_search_active()
+            || self.font_size_edit_active()
     }
 
     pub fn text_search_rect(&self) -> Option<Rect> {
-        if self.timeline_search_active() { return self.timeline_search_rect(); }
-        if self.font_size_edit_active() { return self.font_size_edit_rect(); }
+        if self.timeline_search_active() {
+            return self.timeline_search_rect();
+        }
+        if self.font_size_edit_active() {
+            return self.font_size_edit_rect();
+        }
         if self.review_search_active() {
             self.buttons
                 .iter()
@@ -389,7 +397,10 @@ impl Ui {
     }
 
     pub fn search_preedit(&mut self, text: String) {
-        if self.timeline_search_active() { self.timeline_preedit(text); return; }
+        if self.timeline_search_active() {
+            self.timeline_preedit(text);
+            return;
+        }
         if self.review_search_active() {
             self.review_browser.preedit = text;
         } else {
@@ -398,8 +409,14 @@ impl Ui {
     }
 
     pub fn type_search_query(&mut self, text: &str) {
-        if self.timeline_search_active() { self.timeline_insert(text); return; }
-        if self.font_size_edit_active() { self.type_font_size(text); return; }
+        if self.timeline_search_active() {
+            self.timeline_insert(text);
+            return;
+        }
+        if self.font_size_edit_active() {
+            self.type_font_size(text);
+            return;
+        }
         if self.review_search_active() {
             self.review_browser
                 .query
@@ -487,7 +504,7 @@ impl Ui {
             f.rect([x + w * 0.36, y + h - 3., w * 0.28, 2.], color(LEAF, 0.8));
         }
         if let Some(action) = action {
-            self.buttons.push(Button::named(id,label,rect,action));
+            self.buttons.push(Button::named(id, label, rect, action));
         }
     }
 
@@ -515,7 +532,12 @@ impl Ui {
             17.,
             if selected { GREEN } else { DARK },
         );
-        self.buttons.push(Button::named(format!("review/group/{group}"),label,rect,Action::ReviewGroup(group)));
+        self.buttons.push(Button::named(
+            format!("review/group/{group}"),
+            label,
+            rect,
+            Action::ReviewGroup(group),
+        ));
     }
 
     fn draw_review_sidebar(&mut self, f: &mut Frame) {
@@ -558,7 +580,8 @@ impl Ui {
                 if contains(rect, self.menu.local_point(false, self.cursor)) {
                     rounded_all_corners(f, rect, color(LEAF, 0.10), 6., 0.);
                 }
-                self.buttons.push(Button::new(rect, Action::ReviewGroup(group)));
+                self.buttons
+                    .push(Button::new(rect, Action::ReviewGroup(group)));
             }
             let ink = color(LEAF, if group.is_some() { 1. } else { 0.27 });
             let tip = [x + 18. + 3. * direction, 230.];
@@ -688,14 +711,22 @@ impl Ui {
         self.buttons.push(Button::new(search, Action::ReviewSearch));
         if !self.review_browser.query.is_empty() {
             centered(f, "review_clear", "×", [283., 219., 25., 29.], 20., QUIET);
-            self.buttons.push(Button::new([283., 219., 25., 29.], Action::ReviewClearSearch));
+            self.buttons.push(Button::new(
+                [283., 219., 25., 29.],
+                Action::ReviewClearSearch,
+            ));
         }
         let all = [93., 260., 218., 29.];
         if self.review_browser.chapter.is_none() {
             rounded_all_corners(f, all, color(LEAF, 0.14), 4., 0.);
         }
         centered(f, "review_all_chapters", "全部章节", all, 15., GREEN);
-        self.buttons.push(Button::named("review/chapter/all","全部章节",all,Action::ReviewChapter(None)));
+        self.buttons.push(Button::named(
+            "review/chapter/all",
+            "全部章节",
+            all,
+            Action::ReviewChapter(None),
+        ));
         let visible: Vec<_> = self
             .review_browser
             .chapters
@@ -729,7 +760,12 @@ impl Ui {
                 size,
                 if selected { GREEN } else { DARK },
             );
-            self.buttons.push(Button::named(format!("review/chapter/{index}"),AFTER_CHAPTERS[index].title,rect,Action::ReviewChapter(Some(index))));
+            self.buttons.push(Button::named(
+                format!("review/chapter/{index}"),
+                AFTER_CHAPTERS[index].title,
+                rect,
+                Action::ReviewChapter(Some(index)),
+            ));
         }
         let page = self.review_browser.offset / CHAPTER_ROWS;
         let pages = self
@@ -859,10 +895,15 @@ impl Ui {
             detail_size,
             QUIET,
         );
-        self.buttons.push(Button::named(format!("review/entry/{}",entry.node_id),format!("{}，{}",entry.label,entry.detail),rect, entry.calendar.as_ref().map_or_else(
+        self.buttons.push(Button::named(
+            format!("review/entry/{}", entry.node_id),
+            format!("{}，{}", entry.label, entry.detail),
+            rect,
+            entry.calendar.as_ref().map_or_else(
                 || Action::Jump(entry.node_id.clone()),
                 |id| Action::Calendar(id.clone()),
-            )));
+            ),
+        ));
     }
 
     pub(super) fn draw_continuation(&mut self, f: &mut Frame) {
@@ -1137,7 +1178,17 @@ mod tests {
                 .count(),
             PAGE_SIZE
         );
-        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::ReviewChapter(Some(index)) if *index == chapter + 1));
+            assert_eq!(
+                ui.review_browser.chapter,
+                Some(chapter),
+                "browsing focus must not select the chapter"
+            );
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+        } else {
+            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        }
         assert_eq!(ui.review_browser.chapter, Some(chapter + 1));
         ui.perform(Action::ReviewPage(i32::MAX));
         assert_eq!(ui.review_page + 1, ui.review_page_count());
@@ -1378,7 +1429,8 @@ mod tests {
     fn loading_pre_calendar_save_migrates_history_and_preserves_live_choice_flags() {
         let (mut ui, p) = ui("legacy-calendar");
         // Only the four old positions are needed, not a copy of the old script.
-        let snapshot = serde_json::from_str(include_str!("../direction/fixtures/pre-calendar.json")).unwrap();
+        let snapshot =
+            serde_json::from_str(include_str!("../direction/fixtures/pre-calendar.json")).unwrap();
         persistence::write_snapshot(&ui.slot(1), &snapshot).unwrap();
         ui.load(1);
         assert_eq!(ui.view, View::Play);

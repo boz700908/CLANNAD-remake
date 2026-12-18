@@ -38,8 +38,12 @@ pub enum Control {
     Icons,
 }
 impl Ui {
-    pub(super) fn accessibility_capturing(&self)->bool {
-        self.controller.capture.is_some() || self.inputs.edit.is_some()
+    pub(super) fn controller_swap_pending(&self) -> bool {
+        self.controller.pending.is_some()
+    }
+    pub(super) fn accessibility_capturing(&self) -> bool {
+        (self.controller.capture.is_some() && self.controller.pending.is_none())
+            || self.inputs.edit.is_some()
     }
     pub(super) fn controller_editing(&self) -> bool {
         self.controller.capture.is_some()
@@ -87,7 +91,9 @@ impl Ui {
     pub fn controller_key(&mut self, key: &Key) -> bool {
         self.controller_leave_page();
         if self.controller.pending.is_some() {
-            if cfg!(feature="accessibility") {return false;}
+            if cfg!(feature = "accessibility") {
+                return false;
+            }
             if matches!(key, Key::Named(NamedKey::Enter)) {
                 self.controller_control(Control::Swap);
             } else if matches!(key, Key::Named(NamedKey::Escape)) {
@@ -178,7 +184,9 @@ impl Ui {
                 button,
                 pressed,
             } => {
-                if pressed {self.accessibility_note_input();}
+                if pressed {
+                    self.accessibility_note_input();
+                }
                 if self.controller.active.as_ref().is_none_or(|d| d.id == id) {
                     if pressed {
                         self.controller.pressed.insert(button);
@@ -193,8 +201,10 @@ impl Ui {
                     return Signal::None;
                 }
                 if self.controller.pending.is_some() {
-                    if cfg!(feature="accessibility") && button==Button::South {
-                        return self.accessibility_key(&Key::Named(NamedKey::Enter)).unwrap_or(Signal::None);
+                    if cfg!(feature = "accessibility") && button == Button::South {
+                        return self
+                            .accessibility_key(&Key::Named(NamedKey::Enter))
+                            .unwrap_or(Signal::None);
                     }
                     match button {
                         Button::South => self.controller_control(Control::Swap),
@@ -213,8 +223,10 @@ impl Ui {
                     }
                     return Signal::None;
                 }
-                if cfg!(feature="accessibility") && matches!(button,Button::LeftStick | Button::RightStick) {
-                    self.accessibility_copy(button==Button::RightStick);
+                if cfg!(feature = "accessibility")
+                    && matches!(button, Button::LeftStick | Button::RightStick)
+                {
+                    self.accessibility_copy(button == Button::RightStick);
                     return Signal::None;
                 }
                 let Some(action) = self.settings.gamepad.owner(button) else {
@@ -231,7 +243,9 @@ impl Ui {
                     return Signal::None;
                 }
                 let play = self.view == View::Play;
-                if action == Pad::Confirm && let Some(signal) = self.accessibility_key(&Key::Named(NamedKey::Enter)) {
+                if action == Pad::Confirm
+                    && let Some(signal) = self.accessibility_key(&Key::Named(NamedKey::Enter))
+                {
                     return signal;
                 }
                 match action {
@@ -248,13 +262,19 @@ impl Ui {
                     Pad::Pause => return self.key_pressed(&Key::Named(NamedKey::Escape)),
                     Pad::Hide if self.view == View::Load => return self.perform(Action::Continue),
                     Pad::Hide if play => return self.perform(Action::ToggleDialogue),
-                    Pad::Auto if self.view == View::Load => return self.key_pressed(&Key::Named(NamedKey::Tab)),
-                    Pad::QuickSave if self.view == View::Load => return self.perform(Action::PickArchive(0)),
+                    Pad::Auto if self.view == View::Load => {
+                        return self.key_pressed(&Key::Named(NamedKey::Tab));
+                    }
+                    Pad::QuickSave if self.view == View::Load => {
+                        return self.perform(Action::PickArchive(0));
+                    }
                     Pad::Auto if play => return self.perform(Action::Auto),
                     Pad::Backlog if play => return self.perform(Action::Open(View::History)),
                     Pad::Replay if play => return self.perform(Action::Replay),
                     Pad::Rollback if play => return self.perform(Action::Rollback),
-                    Pad::QuickSave if play || self.view == View::Save => return self.perform(Action::Save(0)),
+                    Pad::QuickSave if play || self.view == View::Save => {
+                        return self.perform(Action::Save(0));
+                    }
                     Pad::Skip if play => {
                         self.inputs.held.insert(HeldInput::Gamepad(id));
                         self.set_skip_held(true);
@@ -301,9 +321,15 @@ impl Ui {
             }
             Event::Navigate(direction) => {
                 if cfg!(feature = "accessibility") && !self.accessibility_capturing() {
-                    let key = match direction { Direction::Up => NamedKey::ArrowUp, Direction::Down => NamedKey::ArrowDown,
-                        Direction::Left => NamedKey::ArrowLeft, Direction::Right => NamedKey::ArrowRight };
-                    if let Some(signal) = self.accessibility_key(&Key::Named(key)) { return signal; }
+                    let key = match direction {
+                        Direction::Up => NamedKey::ArrowUp,
+                        Direction::Down => NamedKey::ArrowDown,
+                        Direction::Left => NamedKey::ArrowLeft,
+                        Direction::Right => NamedKey::ArrowRight,
+                    };
+                    if let Some(signal) = self.accessibility_key(&Key::Named(key)) {
+                        return signal;
+                    }
                 }
                 if self.view == View::Settings
                     && self.panel.reset.is_none()
@@ -647,6 +673,7 @@ mod tests {
     #[test]
     fn pc_controller_actions_are_independent_and_editing_stays_on_the_controller_surface() {
         let (mut ui, directory) = super::super::tests::temporary_ui("pc-controller");
+        ui.settings.no_window_animation = true;
         let device = Device {
             id: 42,
             name: "PC test controller".into(),
@@ -688,6 +715,12 @@ mod tests {
             pressed: true,
         });
         assert!(ui.controller.pending.is_some());
+        if cfg!(feature = "accessibility") {
+            // Conflict confirmation defaults to Cancel. Explicitly select Swap
+            // with the same navigation a player uses before confirming it.
+            ui.frame();
+            ui.gamepad(Event::Navigate(Direction::Down));
+        }
         ui.gamepad(Event::Button {
             id: 42,
             button: Button::South,
