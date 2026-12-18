@@ -80,3 +80,5 @@ __pycache__/
 !/docs/accessibility-code-review.md
 !/docs/timeline-accessibility-plan.md
 !/docs/accessibility-macos-validation.md
+!/tools/test_android_accessibility.py
+!/tools/test_current_game.py

@@ -1,6 +1,5 @@
 //! Scene-aware menu surfaces and a reversible, presentation-only drawer clock.
 use super::*;
-use clannad_remake::asset_data::AssetData;
 use crate::render::{Quad, Text};
 use glyphon::Weight;
 use winit::keyboard::{Key, NamedKey};
@@ -403,45 +402,23 @@ fn source(ui: &Ui) -> (usize, Option<&'static str>, [f32; 2], [u8; 3]) {
         return (0, None, [1280., 720.], [255, 0, 0]);
     }
     let scene = resource_scene(resource);
-    let bytes: Option<AssetData> = match scene {
-        Scene::Hill => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/hill.png"
-        ))),
-        Scene::Snow => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/snow.png"
-        ))),
-        Scene::Road => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/road.png"
-        ))),
-        Scene::Gate => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/gate.png"
-        ))),
-        Scene::Sky => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/sky.png"
-        ))),
-        Scene::NagisaA => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/nagisa-a.png"
-        ))),
-        Scene::NagisaB => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/nagisa-b.png"
-        ))),
-        Scene::NagisaC => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/nagisa-c.png"
-        ))),
-        Scene::NagisaD => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v3/nagisa-d.png"
-        ))),
-        Scene::NagisaE => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v4/nagisa-e.png"
-        ))),
-        Scene::Uphill => Some(AssetData::Embedded(include_bytes!(
-            "../../assets/art/opening-v4/uphill.png"
-        ))),
+    let name = match scene {
+        Scene::Hill => Some("hill"),
+        Scene::Snow => Some("snow"),
+        Scene::Road => Some("road"),
+        Scene::Gate => Some("gate"),
+        Scene::Sky => Some("sky"),
+        Scene::NagisaA => Some("nagisa-a"),
+        Scene::NagisaB => Some("nagisa-b"),
+        Scene::NagisaC => Some("nagisa-c"),
+        Scene::NagisaD => Some("nagisa-d"),
+        Scene::NagisaE => Some("nagisa-e"),
+        Scene::Uphill => Some("uphill"),
         _ => None,
     };
     (
         crate::render::scene_texture(scene),
-        Some(resource),
+        name,
         [1280., 720.],
         if scene == Scene::White {
             [255; 3]

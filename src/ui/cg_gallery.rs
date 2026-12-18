@@ -1170,7 +1170,8 @@ mod tests {
         assert!(
             ui.toast
                 .as_ref()
-                .is_some_and(|(message, _)| message.contains("原版美术不可用"))
+                .is_some_and(|(message, _)| message.contains("无法读取原版 CG")
+                    && message.contains("已恢复重绘"))
         );
         fs::remove_dir_all(root).unwrap();
     }

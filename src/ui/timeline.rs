@@ -27,8 +27,9 @@ use std::{
 };
 use visits::Journal;
 use winit::keyboard::{Key, NamedKey};
+pub(super) const DIRECTORY_TITLE: &str = "剧情目录";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     AccessibleTree,
     AccessibleDetails(usize),
@@ -110,6 +111,19 @@ pub(super) struct Timeline {
     last_node_word_click: Option<Instant>,
 }
 impl Timeline {
+    pub(super) fn hint_selected(&self, engine: &Engine, frame: &mut Frame) {
+        let Some(i) = self.selected else { return };
+        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) {
+            return;
+        }
+        if let Some(&j) = self.bookmarks.get(&i) {
+            let state = &self.journal.visits[j].stage.state;
+            stage::hint_artwork(frame, &state.resource, &state.portraits);
+        } else if let Some(node) = engine.node_by_id(&MAP.nodes[i].entry_message) {
+            stage::hint_artwork(frame, &node.background, &node.portraits);
+        }
+    }
+
     pub(super) fn close_entries(&mut self) {
         self.entry = entry::Loader::default();
     }
@@ -256,6 +270,10 @@ impl Timeline {
     }
     pub(super) fn bottom(&self) -> f32 {
         if self.details { 572. } else { 680. }
+    }
+    pub(super) fn accessibility_detail_text(&self, rect: Rect) -> bool {
+        let y = rect[1];
+        self.details && y >= self.bottom() && y < 680.
     }
     fn left(&self) -> f32 {
         if self.directory { 206. } else { 0. }
@@ -477,6 +495,7 @@ impl Timeline {
         self.y = anchor_y - p.y * self.zoom;
         self.clamp_pan();
         self.selected = Some(i);
+        self.accessible_reveal_scene(i);
     }
     pub(super) fn wheel(&mut self, y: f32, p: (f32, f32)) {
         if self.library && p.0 >= self.left() {
@@ -926,6 +945,11 @@ impl Ui {
         }
     }
     pub(super) fn timeline_control(&mut self, c: Control) {
+        let report = matches!(
+            c,
+            Control::Unfinished | Control::Favorites | Control::Shield | Control::DetailPage(_)
+        )
+        .then(|| c.clone());
         if matches!(c, Control::Favorites) && self.view == View::History {
             self.perform_inner(Action::Open(View::Timeline));
         }
@@ -1129,6 +1153,9 @@ impl Ui {
                 s.dismiss_details();
                 self.perform_inner(Action::Back);
             }
+        }
+        if let Some(control) = report {
+            self.accessibility_timeline_state(&control);
         }
     }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {

@@ -595,6 +595,7 @@ impl ApplicationHandler for App {
                 }
                 if event.repeat
                     && !self.ui.text_search_active()
+                    && !self.ui.accessibility_navigation_repeat(&event.logical_key)
                     && !(matches!(self.ui.view, View::Settings | View::Fonts)
                         && matches!(
                             event.logical_key,
