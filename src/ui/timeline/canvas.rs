@@ -3,7 +3,6 @@ use crate::render::UiIcon;
 use crate::ui::settings_design::{color, rounded_all_corners};
 
 mod atlas;
-mod discovery;
 mod graph;
 mod panels;
 mod discovery;

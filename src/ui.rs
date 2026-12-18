@@ -20,6 +20,7 @@ mod hd_import;
 mod hd_row;
 mod legacy_import;
 mod save_files;
+mod restore;
 use bindings::BindingAction;
 pub use bindings::HeldInput;
 mod accessibility;
