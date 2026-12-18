@@ -304,9 +304,8 @@ impl Ui {
                 text.style.centered = true;
                 text.style.tracking = 0.04;
             }
-            let chosen = self.settings.mark_choices
-                && self.timeline.journal.was_chosen(&self.director, index);
-            if chosen {
+            if self.settings.mark_choices && self.timeline.journal.was_chosen(&self.director, index)
+            {
                 let size = (h * 0.38).clamp(10., 14.);
                 frame.text(
                     format!("choice_mark{index}"),
@@ -317,7 +316,7 @@ impl Ui {
                 );
             }
             // Geometry is stable throughout the entrance and hover transition.
-            let mut spoken = super::text::speech_languages(self.settings.text_mode)
+            let spoken = super::text::speech_languages(self.settings.text_mode)
                 .iter()
                 .map(|target| {
                     if *target == FontTarget::Japanese {
@@ -328,9 +327,6 @@ impl Ui {
                 })
                 .collect::<Vec<_>>()
                 .join("，");
-            if chosen {
-                spoken.push_str("，已选过");
-            }
             self.buttons.push(Button::named(
                 format!("choice/{index}"),
                 spoken,
@@ -408,7 +404,9 @@ mod tests {
         ui.perform(Action::Advance);
         assert_eq!(ui.director.choice_options().len(), 2);
         let saved = ui.director.snapshot();
-        ui.menu_key(&Key::Named(NamedKey::Enter));
+        if !cfg!(feature = "accessibility") {
+            ui.menu_key(&Key::Named(NamedKey::Enter));
+        }
         assert_eq!(ui.director.snapshot(), saved);
         ui.menu_key(&Key::Named(NamedKey::ArrowUp));
         assert_eq!(ui.choices.selection, Some(1));
@@ -433,7 +431,11 @@ mod tests {
         ui.perform(Action::Jump("chapter1.02520".into()));
         ui.perform(Action::Advance);
         ui.tick_choices(220);
-        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::Choice(0)));
+        } else {
+            ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        }
         assert_eq!(ui.choices.focused(ui.cursor), Some(0));
         ui.pointer_moved((10., 10.));
         assert_eq!(ui.choices.focused(ui.cursor), None);

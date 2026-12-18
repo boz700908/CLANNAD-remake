@@ -1211,7 +1211,17 @@ mod tests {
                 .count(),
             PAGE_SIZE
         );
-        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::ReviewChapter(Some(index)) if *index == chapter + 1));
+            assert_eq!(
+                ui.review_browser.chapter,
+                Some(chapter),
+                "browsing focus must not select the chapter"
+            );
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+        } else {
+            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        }
         assert_eq!(ui.review_browser.chapter, Some(chapter + 1));
         ui.perform(Action::ReviewPage(i32::MAX));
         assert_eq!(ui.review_page + 1, ui.review_page_count());

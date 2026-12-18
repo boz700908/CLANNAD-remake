@@ -111,26 +111,20 @@ mod tests {
         };
         let snapshot = slot_snapshot(&engine, &mut director, &slot).unwrap();
         let flags = &snapshot.direction.as_ref().unwrap().state.flags;
-        let known: Vec<&str> = flags
-            .keys()
-            .map(String::as_str)
-            .filter(|key| key.contains("名前＿") || key.contains("呼称＿"))
-            .collect();
-        assert!(known.len() <= 6);
-        for name in known {
-            assert!(
-                matches!(
-                    name,
-                    "@名前＿渚＿渚"
-                        | "@呼称＿朋也→渚＿渚"
-                        | "@呼称＿渚→朋也＿朋也くん"
-                        | "@呼称＿早苗→朋也＿朋也さん"
-                        | "@呼称＿朋也→公子＿伊吹先生"
-                        | "@名前＿秋生＿秋生"
-                ),
-                "unexpected address flag {name}"
-            );
-        }
+        let mut replay = Director::embedded().unwrap();
+        replay.seek(slot.node_id.as_deref().unwrap()).unwrap();
+        let address = |values: &std::collections::HashMap<String, i32>| {
+            values
+                .iter()
+                .filter(|(key, _)| key.contains("名前＿") || key.contains("呼称＿"))
+                .map(|(key, value)| (key.clone(), *value))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        assert_eq!(
+            address(flags),
+            address(&replay.state.flags),
+            "import must preserve the current replay's address flags"
+        );
     }
 
     #[test]

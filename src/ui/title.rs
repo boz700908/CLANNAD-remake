@@ -366,14 +366,26 @@ mod tests {
             if view == View::Extras {
                 ui.tick_collection(600);
                 assert!(ui.frame().text.iter().any(|t| t.value == "音乐鉴赏"));
-                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                if cfg!(feature = "accessibility") {
+                    ui.accessibility_test_focus_action(|action| {
+                        matches!(action, Action::Open(View::Achievements))
+                    });
+                } else {
+                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                }
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::Achievements);
                 assert!(ui.frame().text.iter().any(|t| t.value == "本地成就"));
                 ui.escape();
                 assert_eq!(ui.view, View::Extras);
-                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                if cfg!(feature = "accessibility") {
+                    ui.accessibility_test_focus_action(|action| {
+                        matches!(action, Action::Open(View::Credits))
+                    });
+                } else {
+                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                }
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::Credits);
                 let credits = ui.frame();
@@ -381,8 +393,14 @@ mod tests {
                 assert!(credit("Murongxin").size > credit("sanpaji").size);
                 ui.escape();
                 assert_eq!(ui.view, View::Extras);
-                for _ in 0..3 {
-                    ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+                if cfg!(feature = "accessibility") {
+                    ui.accessibility_test_focus_action(|action| {
+                        matches!(action, Action::Open(View::MusicRoom))
+                    });
+                } else {
+                    for _ in 0..3 {
+                        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+                    }
                 }
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::MusicRoom);
@@ -618,6 +636,10 @@ impl Ui {
         self.title.has_focus = true;
         self.title.finish();
     }
+    pub(super) fn accessibility_title_focus(&mut self, index: usize) {
+        self.title.selection = index;
+        self.title.has_focus = true;
+    }
     pub(super) fn activate_title(&mut self) -> Signal {
         if !self.title.ready() {
             self.title.finish();
@@ -672,6 +694,9 @@ impl Ui {
         }
     }
     pub fn menu_key(&mut self, key: &Key) -> Option<Signal> {
+        if let Some(signal) = self.accessibility_key(key) {
+            return Some(signal);
+        }
         if self.hd_import.help {
             if matches!(key, Key::Named(NamedKey::Escape)) {
                 self.close_hd_help();

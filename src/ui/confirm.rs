@@ -647,13 +647,20 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            let spoken = if !accept {
+            let cancel = matches!(
+                &action,
+                Action::Hd(HdControl::Cancel)
+                    | Action::CancelReset
+                    | Action::Back
+                    | Action::ArchiveDecide(false)
+            );
+            let spoken = if cancel {
                 format!("{}，{}，{label}", dialog.question, dialog.detail)
             } else {
                 label.into()
             };
             self.buttons.push(Button::named(
-                format!("confirm/{accept}"),
+                format!("confirm/{}", !cancel),
                 spoken,
                 rect,
                 action,
