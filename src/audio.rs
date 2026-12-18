@@ -1571,14 +1571,15 @@ mod tests {
                         || (file == "seen7400.ss"
                             && (5488..=8116).contains(&s["source"]["line"].as_u64().unwrap())))
             })
-            .map(|s| s["clip_id"].as_str().unwrap())
+            .map(|s| s["clip_id"].as_str().unwrap().to_owned())
             .collect();
+        drop(score);
         assert!(
             !clips.is_empty(),
             "current score must retain the April 27 voice paths"
         );
         for id in clips {
-            let bytes = voice_data(id).unwrap_or_else(|| panic!("missing original voice {id}"));
+            let bytes = voice_data(&id).unwrap_or_else(|| panic!("missing original voice {id}"));
             let mut decoder = Decoder::try_from(Cursor::new(bytes)).unwrap();
             assert!(decoder.next().is_some(), "empty voice {id}");
         }
@@ -1594,11 +1595,11 @@ mod tests {
             serde_json::from_str(include_str!("../assets/direction/opening.json")).unwrap();
         // A message can have different voices in conditional branches. Its
         // static text entry retains only one; execution uses the score's clip.
-        let mut clips: std::collections::HashSet<&str> = story
+        let mut clips: std::collections::BTreeSet<String> = story
             .story
             .nodes
             .iter()
-            .filter_map(|n| n.voice.as_deref())
+            .filter_map(|n| n.voice.clone())
             .collect();
         clips.extend(
             score["steps"]
@@ -1606,11 +1607,13 @@ mod tests {
                 .unwrap()
                 .iter()
                 .filter(|s| s["kind"] == "voice")
-                .map(|s| s["clip_id"].as_str().unwrap()),
+                .map(|s| s["clip_id"].as_str().unwrap().to_owned()),
         );
         assert_eq!(clips.len(), VOICE_IDS.len());
+        drop(score);
+        drop(story);
         for id in clips {
-            let data = voice_data(id).unwrap_or_else(|| panic!("missing original voice {id}"));
+            let data = voice_data(&id).unwrap_or_else(|| panic!("missing original voice {id}"));
             let mut decoder = Decoder::try_from(Cursor::new(data)).unwrap();
             assert!(decoder.next().is_some(), "empty voice {id}");
         }
