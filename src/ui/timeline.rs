@@ -110,6 +110,7 @@ pub(super) struct Timeline {
     last_node_word_click: Option<Instant>,
 }
 impl Timeline {
+    pub(super) fn hint_selected(&self, _engine: &Engine, _frame: &mut Frame) {}
     pub(super) fn close_entries(&mut self) {
         self.entry = entry::Loader::default();
     }

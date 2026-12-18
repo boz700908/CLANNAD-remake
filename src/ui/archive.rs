@@ -1145,6 +1145,7 @@ impl Ui {
                     ),
                     Slot::Empty => format!("存档{slot}，空槽"),
                     Slot::Unavailable => format!("存档{slot}，不可用"),
+                    Slot::Loading => format!("存档{slot}，读取中"),
                 };
                 self.buttons.push(Button::named(
                     format!("archive/slot/{slot}"),
