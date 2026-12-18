@@ -1,4 +1,3 @@
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod audio_setup;
 mod progress;
 use crate::{
@@ -17,8 +16,9 @@ mod achievements;
 mod archive;
 mod bindings;
 mod gamepad;
-mod save_files;
+mod hd_import;
 mod restore;
+mod save_files;
 use bindings::BindingAction;
 pub use bindings::HeldInput;
 mod accessibility;
@@ -32,6 +32,7 @@ mod credits;
 mod diagnostics;
 mod extras;
 mod fonts;
+mod hd_row;
 mod hill;
 mod history;
 mod legacy_import;
@@ -42,7 +43,6 @@ mod preferences;
 mod settings;
 mod settings_design;
 mod settings_input;
-mod setup_card;
 mod stage;
 mod text;
 mod timeline;
@@ -54,20 +54,12 @@ pub(crate) use timeline::navigator::texture as timeline_navigation_texture;
 const INK: [u8; 4] = [35, 51, 57, 255];
 const MUTED: [u8; 4] = [95, 109, 108, 255];
 const ROSE: [u8; 4] = [151, 65, 84, 255];
-#[derive(Clone, Copy)]
-pub struct AudioResume {
-    pub theme: &'static str,
-    pub position_ms: u64,
-    pub looping: bool,
-    pub paused: bool,
-}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum View {
     Title,
     Play,
     Pause,
     TitleConfirm,
-    AfterStoryConfirm,
     Save,
     Load,
     History,
@@ -88,6 +80,7 @@ pub enum View {
 #[derive(Clone, Debug)]
 pub enum Action {
     Controller(gamepad::Control),
+    Hd(hd_import::Control),
     LegacyImport(legacy_import::Control),
     Start(bool),
     StartAfterStory,
@@ -179,11 +172,12 @@ pub struct Button {
 }
 impl Button {
     fn new(rect: Rect, action: Action) -> Self {
-        let semantic = accessibility::action_semantic(&action);
         Self {
             rect,
             action,
-            semantic,
+            // Resolve the name with the actual frame text. Explicit names are
+            // reserved for image-only controls and grouped semantics.
+            semantic: None,
         }
     }
     fn named(id: impl Into<String>, name: impl Into<String>, rect: Rect, action: Action) -> Self {
@@ -202,9 +196,6 @@ pub struct Ui {
     previous: View,
     pub buttons: Vec<Button>,
     pub cursor: (f32, f32),
-    display_bounds: Rect,
-    surface_bounds: Rect,
-    canvas_bounds: Rect,
     pub speed: f32,
     pub automatic: bool,
     pub hidden: bool,
@@ -222,7 +213,7 @@ pub struct Ui {
     direction_history: Vec<PlaybackSnapshot>,
     departure: Option<PlaybackSnapshot>,
     submillis_us: u64,
-    diagnostics: Option<diagnostics::Logger>,
+    diagnostics: diagnostics::Logger,
     title: title::TitleState,
     credits: credits::State,
     extras: extras::State,
@@ -253,6 +244,7 @@ pub struct Ui {
     pub settings: Settings,
     settings_path: PathBuf,
     artwork: original_art::Selection,
+    hd_import: hd_import::State,
     settings_tab: usize,
     settings_design: settings_design::State,
     settings_preview_started: Instant,
@@ -273,45 +265,30 @@ pub struct Ui {
     lookahead: stage::Lookahead,
     pending_read_count: u8,
 }
-pub(crate) struct LoadedStory {
-    engine: Engine,
-    director: Director,
-    archive: archive::Archive,
-}
-
-impl LoadedStory {
-    pub(crate) fn load() -> anyhow::Result<Self> {
-        let engine = Engine::embedded()?;
-        let director = Director::embedded()?;
-        director.validate_nodes(
-            &engine
-                .story
-                .nodes
-                .iter()
-                .map(|n| n.id.clone())
-                .collect::<Vec<_>>(),
-        )?;
-        let archive = archive::Archive::new(&engine)?;
-        Ok(Self {
-            engine,
-            director,
-            archive,
-        })
-    }
-}
-
 impl Ui {
     pub fn bind_original(
         &mut self,
         db: clannad_remake::legacy::local_text::Catalogue,
     ) -> anyhow::Result<()> {
-        if clannad_remake::local_content::installed().is_none() {
-            self.director.bind_text(&db, &mut self.engine)?;
-            self.engine.bind_text(&db)?;
-            clannad_remake::local_content::install(db);
-            timeline::Timeline::warm_catalog();
+        let db = clannad_remake::local_content::install(db);
+        self.bind_original_text(db)
+    }
+    fn bind_original_text(
+        &mut self,
+        db: &clannad_remake::legacy::local_text::Catalogue,
+    ) -> anyhow::Result<()> {
+        if self
+            .engine
+            .story
+            .nodes
+            .iter()
+            .any(|node| node.text.starts_with("@db:"))
+        {
+            self.director.bind_text(db, &mut self.engine)?;
+            self.engine.bind_text(db)?;
             self.archive = archive::Archive::new(&self.engine)?;
         }
+        timeline::Timeline::warm_catalog();
         Ok(())
     }
     pub fn cursor_visible(&self) -> bool {
@@ -319,15 +296,25 @@ impl Ui {
             && (self.view != View::Play || !self.director.state.effects.cursor_hidden)
     }
     pub fn new(save_dir: PathBuf) -> anyhow::Result<Self> {
-        Self::from_story(save_dir, LoadedStory::load()?)
-    }
-
-    pub(crate) fn from_story(save_dir: PathBuf, loaded: LoadedStory) -> anyhow::Result<Self> {
-        let LoadedStory {
-            engine,
-            mut director,
-            archive,
-        } = loaded;
+        #[cfg(test)]
+        {
+            static ORIGINAL: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+            ORIGINAL
+                .get_or_init(|| {
+                    if let Some(root) = std::env::var_os("CLANNAD_ORIGINAL_GAME_DIR") {
+                        let db = clannad_remake::local_content::load(
+                            std::path::Path::new(&root),
+                            || false,
+                        )
+                        .map_err(|error| format!("current original text: {error:#}"))?;
+                        clannad_remake::local_content::install(db);
+                    }
+                    Ok(())
+                })
+                .as_ref()
+                .map_err(|message| anyhow::anyhow!(message.clone()))?;
+        }
+        let engine = Engine::embedded()?;
         let font_preferences_path = save_dir.join("font-settings.json");
         let (font_preferences, font_error) = match FontPreferences::load(&font_preferences_path) {
             Ok(preferences) => (preferences, None),
@@ -346,6 +333,7 @@ impl Ui {
                 None
             })
             .unwrap_or_default();
+        let mut director = Director::embedded()?;
         director.set_visual_preferences(
             settings.transition_speed,
             settings.no_transition_animation,
@@ -355,8 +343,17 @@ impl Ui {
         let story_progress = progress::load(&story_progress_path, &director);
         let mut audio = Audio::inactive();
         audio.apply_settings(&settings.audio);
+        director.validate_nodes(
+            &engine
+                .story
+                .nodes
+                .iter()
+                .map(|n| n.id.clone())
+                .collect::<Vec<_>>(),
+        )?;
+        let archive = archive::Archive::new(&engine)?;
         let music_room = music_room::State::load(&save_dir);
-        Ok(Self {
+        let mut ui = Self {
             accessibility: Default::default(),
             cg_gallery: cg_gallery::State::load(&save_dir),
             achievements: achievements::State::load(&save_dir, &story_progress),
@@ -371,9 +368,6 @@ impl Ui {
             previous: View::Play,
             buttons: Vec::new(),
             cursor: (-1., -1.),
-            display_bounds: [0., 0., 1280., 720.],
-            surface_bounds: [0., 0., 1280., 720.],
-            canvas_bounds: [0., 0., 1280., 720.],
             speed: settings.text_speed,
             automatic: false,
             hidden: false,
@@ -391,11 +385,7 @@ impl Ui {
             direction_history: Vec::new(),
             departure: None,
             submillis_us: 0,
-            diagnostics: if cfg!(target_os = "android") {
-                None
-            } else {
-                Some(diagnostics::Logger::new()?)
-            },
+            diagnostics: diagnostics::Logger::new()?,
             title: title::TitleState::default(),
             credits: credits::State::default(),
             menu: menu::MenuState::default(),
@@ -421,6 +411,7 @@ impl Ui {
             settings,
             settings_path,
             artwork: Default::default(),
+            hd_import: Default::default(),
             settings_tab: 0,
             settings_design: settings_design::State::default(),
             settings_preview_started: Instant::now(),
@@ -440,42 +431,21 @@ impl Ui {
             loader: Default::default(),
             lookahead: Default::default(),
             pending_read_count: 0,
-        })
+        };
+        if let Some(db) = clannad_remake::local_content::installed() {
+            ui.bind_original_text(db)?;
+        }
+        Ok(ui)
     }
     pub(crate) fn notify(&mut self, text: impl Into<String>) {
         let text = text.into();
         self.accessibility_notify(&text);
         self.toast = Some((text, Instant::now()));
     }
-    /// Audio state captured before iOS suspends the process, so returning to
-    /// the app resumes the current track instead of restarting it.
-    pub fn audio_resume_point(&self) -> Option<AudioResume> {
-        // During reading the story clock owns the music position, and
-        // `start_audio` re-syncs it from the director.
-        if self.view == View::Play || !self.audio.available() {
-            return None;
-        }
-        let (theme, position_ms, paused) = self.audio.resume_point()?;
-        Some(AudioResume {
-            theme,
-            position_ms,
-            paused,
-            looping: theme != clannad_remake::movies::TV_ENDING,
-        })
-    }
     pub fn start_audio(&mut self) {
-        self.start_audio_resuming(None);
-    }
-    pub fn start_audio_resuming(&mut self, resume: Option<AudioResume>) {
         self.audio = Audio::new();
         self.audio.apply_settings(&self.settings.audio);
-        if let Some(resume) = resume {
-            self.audio
-                .restore_music(resume.theme, resume.position_ms, resume.looping);
-            if resume.paused {
-                self.audio.pause_music();
-            }
-        } else if self.view == View::Play {
+        if self.view == View::Play {
             self.sync_audio(true);
         } else if self.title_background() {
             self.start_title_audio();
@@ -514,7 +484,6 @@ impl Ui {
         self.hidden = false;
     }
     fn sync_music(&mut self) {
-        let voice = true;
         self.deferred_music = false;
         let music = &self.director.state.music;
         let now = self.director.now_ms;
@@ -539,8 +508,12 @@ impl Ui {
         } else {
             self.audio.stop_music();
         }
-        self.audio
-            .set_music_gain(self.director.state.music.gain(self.director.now_ms));
+    }
+    fn sync_audio(&mut self, voice: bool) {
+        self.deferred_voice = None;
+        self.audio.stop_effects();
+        self.sync_ambience();
+        self.sync_music();
         if voice && let Some((id, start)) = &self.director.state.effects.caption_voice {
             self.audio
                 .play_caption_voice_at(id, self.director.now_ms.saturating_sub(*start));
@@ -613,11 +586,7 @@ impl Ui {
                         self.audio.play_voice(None);
                         self.audio.stop_effects();
                     }
-                    self.audio
-                        .restore_music(theme, 0, self.director.state.music.looping);
-                    if self.audio.available() {
-                        self.heard_music(theme);
-                    }
+                    self.deferred_music = true;
                 }
                 Cue::Voice(id) if passing => self.deferred_voice = Some(id),
                 Cue::Voice(id) => {
@@ -657,7 +626,8 @@ impl Ui {
                 self.sync_music();
             }
         } else {
-            self.audio.set_music_gain(self.director.state.music.gain(self.director.now_ms));
+            self.audio
+                .set_music_gain(self.director.state.music.gain(self.director.now_ms));
         }
         if ended {
             self.toast = None;
@@ -725,6 +695,7 @@ impl Ui {
         }
     }
     fn resume_story_view(&mut self) {
+        self.accessibility_restore_position();
         if self.director.is_story_ending() {
             self.show_story_end();
         } else {
@@ -738,6 +709,17 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
+        if self.loader.busy() {
+            match action {
+                Action::Back => {
+                    self.loader.cancel();
+                    self.notify("已取消读取");
+                    return Signal::None;
+                }
+                Action::Quit => self.loader.cancel(),
+                _ => return Signal::None,
+            }
+        }
         self.accessibility_before_action(&action);
         if !matches!(action, Action::FontSizeInput) {
             self.finish_font_size_edit();
@@ -769,6 +751,9 @@ impl Ui {
             self.inputs.edit = None;
             self.buttons.clear();
             self.menu_view_changed();
+            if cfg!(feature = "accessibility") {
+                self.frame();
+            }
         }
     }
     fn perform_inner(&mut self, action: Action) -> Signal {
@@ -776,6 +761,16 @@ impl Ui {
             match action {
                 Action::Back => self.archive_decide(false),
                 Action::ArchiveDecide(yes) => self.archive_decide(yes),
+                _ => {}
+            }
+            return Signal::None;
+        }
+        if self.hd_import.prompt.is_some() {
+            match action {
+                Action::Hd(control) => self.hd_control(control),
+                Action::Back | Action::ReturnFromSettings => {
+                    self.hd_control(hd_import::Control::Cancel)
+                }
                 _ => {}
             }
             return Signal::None;
@@ -792,6 +787,7 @@ impl Ui {
             return Signal::None;
         }
         match action {
+            Action::Hd(control) => self.hd_control(control),
             Action::Timeline(control) => self.timeline_control(control),
             Action::StartAfterStory => return self.start_after_story(),
             Action::Start(preview) => {
@@ -905,6 +901,7 @@ impl Ui {
                     self.reveal_all = true;
                 } else {
                     self.record_read();
+                    // Coalesce writes during continuous skip, with a final flush on release.
                     if !self.is_fast_forwarding() || self.pending_read_count >= 32 {
                         self.flush_read_progress();
                     }
@@ -993,7 +990,7 @@ impl Ui {
                 }
             }
             Action::Back => {
-                if self.view == View::LegacyImport && self.legacy_import.running() {
+                if self.view == View::LegacyImport && self.legacy_import_back() {
                     return Signal::None;
                 }
                 if self.view == View::LegacyImport {
@@ -1240,11 +1237,15 @@ impl Ui {
                 } else {
                     self.flush_read_progress();
                 }
+                self.notify(if self.skipping {
+                    "快进已开启"
+                } else {
+                    "快进已关闭"
+                });
             }
             Action::FavoriteLine(index) => self.toggle_history_favorite(index),
             Action::HistoryJump(index) => self.begin_history_jump(index),
             Action::FinishHistoryJump => {}
-            Action::FavoriteLine(index) => self.toggle_history_favorite(index),
             Action::HistoryRead(index) => self.accessibility_read_history(index),
             Action::HistoryVoice(id) => {
                 if self.audio.previewing_clip(&id) {
@@ -1300,35 +1301,6 @@ impl Ui {
             self.hidden = !self.hidden;
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub fn dialogue_touch_available(&self) -> bool {
-        self.view == View::Play && !self.menu.closing()
-    }
-
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub fn defer_dialogue_touch_press(&self) -> bool {
-        self.view == View::Play
-            && (self.hidden
-                || matches!(
-                    self.mapped_action("MouseLeft"),
-                    Some(Action::ToggleDialogue)
-                ))
-    }
-
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub fn apply_dialogue_tap(&mut self, tap: crate::touch::Tap) -> bool {
-        if !self.dialogue_touch_available() || (!self.hidden && tap == crate::touch::Tap::Single) {
-            return false;
-        }
-        self.toggle_dialogue();
-        if self.hidden {
-            self.stop_skipping();
-        } else if self.line_completed_ms.is_some() {
-            self.line_completed_ms = Some(self.director.now_ms);
-        }
-        true
-    }
-
     pub fn escape(&mut self) {
         if self.view == View::Play {
             self.perform(Action::Open(View::Pause));
@@ -1336,51 +1308,16 @@ impl Ui {
             self.perform(Action::Back);
         }
     }
-
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub fn cancel_touch(&mut self) {
-        self.clear_held_inputs();
-        self.finish_slider();
-        self.end_music_drag();
-        self.end_archive_drag();
-        self.timeline.release();
-        self.pointer_moved((-1., -1.));
-    }
-
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub fn touch_scrollable(&self) -> bool {
-        if matches!(self.view, View::Save | View::Load) {
-            return self.archive.can_swipe();
-        }
-        if self.view == View::LegacyImport {
-            return self.legacy_import_list_hit(self.cursor);
-        }
-        self.panel.dragging.is_none()
-            && !self.music_room.dragging()
-            && (matches!(
-                self.view,
-                View::History | View::Continue | View::MusicRoom | View::Achievements
-            ) || (self.view == View::CgGallery && self.cg_gallery.list_at(self.cursor))
-                || self.font_dropdown.is_some()
-                || (self.view == View::Settings && self.settings_tab == 3))
-    }
-
     pub fn update(&mut self) {
         self.accessibility_tick();
+        if self.poll_load() {
+            return;
+        }
+        self.poll_artwork();
+        self.poll_hd_import();
         self.poll_timeline_import();
         self.poll_timeline_entry();
-        #[cfg(target_os = "android")]
-        if let Some(notice) = crate::render::hd_art::android::take_notice() {
-            if notice.enable {
-                self.settings.hd_art = true;
-                self.save_settings();
-            }
-            if !notice.text.is_empty() {
-                self.notify(notice.text);
-            }
-        }
         self.legacy_import_tick();
-        self.poll_artwork();
         let now = Instant::now();
         let micros = now
             .duration_since(self.last_tick)
@@ -1444,15 +1381,9 @@ impl Ui {
         if self.title_background() && self.view != View::MusicRoom {
             self.tick_title_orbs(delta);
         }
-        let reading_paused = cfg!(any(target_os = "android", target_os = "ios"))
-            && self.view == View::Play
-            && self.hidden;
         if self.view == View::Play && !closing {
             let cues = self.director.tick(delta);
             self.apply_cues(cues);
-            if reading_paused && self.view == View::Play {
-                self.hidden = true;
-            }
         } else if self.view == View::Title {
             self.tick_title(delta);
         }
@@ -1467,19 +1398,19 @@ impl Ui {
         if !self.skipping && !self.skip_held {
             self.record_read();
         }
-        if !closing && !reading_paused {
+        if !closing {
             self.update_skipping();
         }
         if self.view == View::Play
             && !closing
-            && !reading_paused
             && self.automatic
             && self.director.is_message()
             && self.complete()
             && !self.audio.speaking()
             && self.accessibility_auto_ready()
             && self.line_completed_ms.is_some_and(|completed| {
-                self.director.now_ms.saturating_sub(completed) >= self.settings.auto_wait_ms(self.displayed_character_count())
+                self.director.now_ms.saturating_sub(completed)
+                    >= self.settings.auto_wait_ms(self.displayed_character_count())
             })
         {
             self.perform(Action::Advance);
@@ -1654,7 +1585,7 @@ impl Ui {
                 q.additive = layer.blend_id == 1;
             } else if resource == "SPSCKEY00" {
                 // Preserve cloud proportions using cover/overscan for the original 1440px tall pan.
-                f.background_image(
+                f.image(
                     [x - 320., y, 1920., 1080.],
                     crate::render::scene_texture(Scene::Sky),
                     alpha,
@@ -1671,12 +1602,12 @@ impl Ui {
                 );
             } else if resource == "SPSCKEY20" {
                 debug_assert_eq!(layer.blend_id, 1);
-                f.background_glow([x, y, 850., 642.], [1., 0.97, 0.88, alpha * 0.32], false);
+                f.glow([x, y, 850., 642.], [1., 0.97, 0.88, alpha * 0.32], false);
             } else if resource == "SPSCKEY30" {
                 debug_assert_eq!(layer.blend_id, 1);
-                f.background_glow([x, y, 837., 315.75], [0.75, 0.86, 1., alpha * 0.24], true);
+                f.glow([x, y, 837., 315.75], [0.75, 0.86, 1., alpha * 0.24], true);
             } else if resource.starts_with("SPSCLT") {
-                f.background_glow([x, y, 195., 146.25], [1., 0.97, 0.90, alpha * 0.45], false);
+                f.glow([x, y, 195., 146.25], [1., 0.97, 0.90, alpha * 0.45], false);
             } else if resource.starts_with("SPSCLN") {
                 f.rect([x, y, 929., 1.], [0.45, 0.55, 0.68, alpha * 0.6]);
             } else {
@@ -1870,10 +1801,6 @@ impl Ui {
             self.menu_view_changed();
         }
         let mut f = Frame::with_fonts(self.font_preferences.clone());
-        if self.view == View::Title && self.title.pending.is_none() {
-            self.confirmation.hint_quit(&mut f, self.last_tick);
-        }
-        f.ignore_safe_area = self.ignores_safe_area();
         f.hd_art = self.settings.hd_art;
         if self.view == View::CgGallery {
             if self.cg_gallery.original() {
@@ -1881,9 +1808,11 @@ impl Ui {
             }
         } else if self.settings.original_art {
             f.original_pack = self.artwork.pack.clone();
-            f.original_canvas_bounds = Some(self.canvas_bounds);
         }
         f.fast_forward = self.is_fast_forwarding();
+        if self.view == View::Title && self.title.pending.is_none() {
+            self.confirmation.hint_quit(&mut f, self.last_tick);
+        }
         if self.view == View::Play {
             self.lookahead.hint(&self.director, &mut f);
         } else if self.view == View::Load {
@@ -1904,16 +1833,20 @@ impl Ui {
             self.draw_timeline(&mut f);
             self.timeline.hint_selected(&self.engine, &mut f);
             if let Some(elapsed) = self.timeline.waiting_since() {
-                toast::draw(&mut f, "正在定位剧情…", elapsed.min(std::time::Duration::from_secs(1)), self.canvas_bounds);
+                toast::draw(
+                    &mut f,
+                    "正在定位剧情…",
+                    elapsed.min(std::time::Duration::from_secs(1)),
+                );
             } else if let Some((message, started)) = &self.toast {
-                toast::draw(&mut f, message, started.elapsed(), self.canvas_bounds);
+                toast::draw(&mut f, message, started.elapsed());
             }
             return f;
         }
         if self.view == View::CgGallery {
             self.draw_cg_gallery(&mut f);
             if let Some((message, started)) = &self.toast {
-                toast::draw(&mut f, message, started.elapsed(), self.canvas_bounds);
+                toast::draw(&mut f, message, started.elapsed());
             }
             return f;
         }
@@ -1924,7 +1857,7 @@ impl Ui {
         if self.view == View::MusicRoom {
             self.draw_music_room(&mut f);
             if let Some((message, started)) = &self.toast {
-                toast::draw(&mut f, message, started.elapsed(), self.canvas_bounds);
+                toast::draw(&mut f, message, started.elapsed());
             }
             return f;
         }
@@ -1942,7 +1875,6 @@ impl Ui {
         if self.view != View::Title {
             self.draw_story_overlays(&mut f, &self.director.state, self.director.now_ms);
         }
-        f.scene_content((0, 0));
         if self.view == View::Play && !self.review_mode && !self.menu.closing() {
             self.cg_gallery.observe_stage(&f);
         }
@@ -1968,33 +1900,18 @@ impl Ui {
             {
                 let quad_start = f.quads.len();
                 let text_start = f.text.len();
-                let button_start = self.buttons.len();
-                let bottom_offset = self.display_bounds[1] + self.display_bounds[3] - 720.;
-                let [surface_left, surface_top, surface_width, surface_height] =
-                    self.surface_bounds;
-                // The backdrop reaches the screen edges; text and controls stay safe.
-                // All dialogue quads receive bottom_offset below, so subtract it here.
-                let backdrop_bottom = surface_top + surface_height - bottom_offset;
                 let blocks = self.dialogue_blocks();
                 let body_top = blocks[0].rect[1];
                 let band_top = body_top - 16.;
                 f.vertical_gradient(
-                    [surface_left, band_top - 36., surface_width, 36.],
+                    [0., band_top - 36., 1280., 36.],
                     [0.025, 0.065, 0.14, 0.],
                     [0.025, 0.065, 0.14, self.settings.window_opacity],
                 );
                 f.rect(
-                    [
-                        surface_left,
-                        band_top,
-                        surface_width,
-                        (backdrop_bottom - band_top).max(0.),
-                    ],
+                    [0., band_top, 1280., 720. - band_top],
                     [0.025, 0.065, 0.14, self.settings.window_opacity],
                 );
-                for quad in &mut f.quads[quad_start..] {
-                    quad.placement = crate::render::layout::Placement::Surface;
-                }
                 f.rect([80., band_top, 1120., 1.], [0.68, 0.79, 0.96, 0.28]);
                 let node = self.engine.node();
                 let speaker = self.dialogue_speaker(node);
@@ -2097,25 +2014,17 @@ impl Ui {
                 }
                 let opacity = self.director.state.window.opacity(self.director.now_ms);
                 for quad in &mut f.quads[quad_start..] {
-                    quad.rect[1] += bottom_offset;
                     quad.tint[3] *= opacity;
                     quad.bottom_tint[3] *= opacity;
                 }
                 for text in &mut f.text[text_start..] {
-                    text.rect[1] += bottom_offset;
                     text.color[3] = (text.color[3] as f32 * opacity) as u8;
-                }
-                for button in &mut self.buttons[button_start..] {
-                    button.rect[1] += bottom_offset;
                 }
             } else if self.view == View::Pause {
                 self.pause_menu(&mut f);
             } else if matches!(self.view, View::Save | View::Load) {
                 self.draw_archive(&mut f);
-            } else if matches!(
-                self.view,
-                View::QuitConfirm | View::TitleConfirm | View::AfterStoryConfirm
-            ) {
+            } else if matches!(self.view, View::QuitConfirm | View::TitleConfirm) {
                 self.draw_navigation_confirmation(&mut f);
             } else if self.view == View::History {
                 self.draw_history(&mut f);
@@ -2274,24 +2183,12 @@ impl Ui {
         self.menu_finish_frame(&mut f, menu_start);
         if let Some((message, started)) = &self.toast {
             // System feedback stays above all UI text and outside scene shake.
-            toast::draw(&mut f, message, started.elapsed(), self.canvas_bounds);
+            toast::draw(&mut f, message, started.elapsed());
         }
         if matches!(self.view, View::Play | View::End) && !self.review_mode {
             self.draw_achievement_notice(&mut f);
         }
         f
-    }
-    pub fn ignores_safe_area(&self) -> bool {
-        matches!(self.view, View::CgGallery | View::Timeline)
-    }
-
-    pub fn set_display_bounds(&mut self, bounds: Rect, surface: Rect, canvas: Rect) {
-        if self.view == View::Timeline {
-            self.timeline.set_screen_bounds(bounds);
-        }
-        self.display_bounds = bounds;
-        self.surface_bounds = surface;
-        self.canvas_bounds = canvas;
     }
 }
 fn draw_native_caption(frame: &mut Frame, resource: &str, alpha: f32, center_y: f32) {
@@ -2468,7 +2365,10 @@ fn music_theme(resource: &str) -> &'static str {
 }
 fn resource_scene(resource: &str) -> Scene {
     opening_scene(resource).unwrap_or_else(|| {
-        assert!(clannad_remake::assets::art(resource).is_some(), "unmapped scene {resource}");
+        assert!(
+            clannad_remake::assets::art(resource).is_some(),
+            "unmapped scene {resource}"
+        );
         Scene::Chapter
     })
 }
@@ -2880,4 +2780,3 @@ mod school_route_ui_tests {
         }
     }
 }
-

@@ -1,7 +1,12 @@
 //! CPyMO's Tolk output channel, isolated to our versioned per-user runtime.
 use super::Completion;
 use std::os::windows::ffi::OsStrExt;
-use std::{ffi::c_void, path::PathBuf};
+use std::{
+    cell::RefCell,
+    ffi::c_void,
+    path::PathBuf,
+    rc::{Rc, Weak},
+};
 type Load = unsafe extern "C" fn();
 type Output = unsafe extern "C" fn(*const u16, bool) -> bool;
 type Silence = unsafe extern "C" fn() -> bool;
@@ -14,7 +19,7 @@ unsafe extern "system" {
 }
 #[derive(Default)]
 pub struct Backend {
-    module: Option<Module>,
+    module: Option<Rc<Module>>,
     attempted: bool,
 }
 struct Module {
@@ -23,12 +28,21 @@ struct Module {
     silence: Silence,
     unload: Load,
 }
+// Tolk_Load/Unload control process-wide driver state, even when LoadLibrary
+// returns several handles. Setup and gameplay must retain the same lifetime.
+thread_local! {
+    static CHANNEL: RefCell<Weak<Module>> = const { RefCell::new(Weak::new()) };
+}
 impl Backend {
     fn initialize(&mut self) {
         if self.attempted {
             return;
         }
         self.attempted = true;
+        if let Some(module) = CHANNEL.with(|channel| channel.borrow().upgrade()) {
+            self.module = Some(module);
+            return;
+        }
         let external = std::env::var_os("CLANNAD_TOLK_DIR").map(PathBuf::from);
         let root = external.clone().unwrap_or_else(|| {
             std::env::var_os("LOCALAPPDATA")
@@ -79,12 +93,14 @@ impl Backend {
             }
             let load: Load = std::mem::transmute(load);
             load();
-            self.module = Some(Module {
+            let module = Rc::new(Module {
                 handle,
                 output: std::mem::transmute(output),
                 silence: std::mem::transmute(silence),
                 unload: std::mem::transmute(unload),
             });
+            CHANNEL.with(|channel| *channel.borrow_mut() = Rc::downgrade(&module));
+            self.module = Some(module);
         }
     }
     pub fn speak(&mut self, text: &str) -> bool {
@@ -116,15 +132,55 @@ impl Backend {
         }
     }
 }
-impl Drop for Backend {
+impl Drop for Module {
     fn drop(&mut self) {
-        if let Some(module) = self.module.take() {
-            unsafe {
-                (module.silence)();
-                (module.unload)();
-                FreeLibrary(module.handle);
+        unsafe {
+            (self.silence)();
+            (self.unload)();
+            if !self.handle.is_null() {
+                FreeLibrary(self.handle);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static UNLOADS: AtomicUsize = AtomicUsize::new(0);
+    static OUTPUTS: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn silence() -> bool {
+        true
+    }
+    unsafe extern "C" fn unload() {
+        UNLOADS.fetch_add(1, Ordering::SeqCst);
+    }
+    unsafe extern "C" fn output(_: *const u16, _: bool) -> bool {
+        OUTPUTS.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+    #[test]
+    fn accessibility_setup_drop_keeps_gameplay_tolk_channel_alive() {
+        let module = Rc::new(Module {
+            handle: std::ptr::null_mut(),
+            output,
+            silence,
+            unload,
+        });
+        CHANNEL.with(|slot| *slot.borrow_mut() = Rc::downgrade(&module));
+        let setup = Backend {
+            module: Some(module),
+            attempted: true,
+        };
+        let mut game = Backend::default();
+        assert!(game.speak("标题"));
+        drop(setup);
+        assert_eq!(UNLOADS.load(Ordering::SeqCst), 0);
+        assert!(game.speak("设置"));
+        assert_eq!(OUTPUTS.load(Ordering::SeqCst), 2);
+        drop(game);
+        assert_eq!(UNLOADS.load(Ordering::SeqCst), 1);
     }
 }
 

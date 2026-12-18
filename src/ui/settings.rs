@@ -24,8 +24,6 @@ pub enum SettingChange {
     ClickSkipTransitions,
     ReduceCpu,
     HdArt,
-    #[cfg(target_os = "android")]
-    ImportHdArt,
     OriginalArt(bool),
     Fullscreen(bool),
     NoWindowAnimation,
@@ -54,6 +52,7 @@ pub(super) const SETTINGS_TABS: [(usize, &str); 6] = [
 
 impl Ui {
     pub(super) fn draw_settings(&mut self, f: &mut Frame) {
+        self.accessibility.choice_groups.clear();
         self.draw_settings_tabs(f);
         self.settings_footer(f);
         let start = self.settings_content_start(f);
@@ -120,7 +119,7 @@ impl Ui {
         use super::settings_design::color;
         let action = action.into();
 
-        let x = rect[0] + rect[2] - 108.;
+        let x = rect[0] + (rect[2] - 108.).max(0.);
         let y = rect[1];
         let (ink, scale, lift) = if action.is_some() {
             self.settings_hover_style(rect)
@@ -181,11 +180,40 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            let name = if let Action::Setting(change) = &action {
-                format!("{}，{label}", Self::accessibility_setting_name(change))
-            } else {
-                label.into()
-            };
+            let heading = f
+                .text
+                .iter()
+                .rev()
+                .find(|text| text.id == format!("{id}_label"))
+                .or_else(|| {
+                    f.text.iter().rev().find(|text| {
+                        text.id.ends_with("_label")
+                            && text.rect[0] < rect[0]
+                            && (text.rect[1] - rect[1]).abs() < 25.
+                    })
+                })
+                .map(|text| text.value.clone())
+                .unwrap_or_else(|| {
+                    if let Action::Setting(change) = &action {
+                        Self::accessibility_setting_name(change)
+                    } else {
+                        id.into()
+                    }
+                });
+            let name = format!("{heading}，{label}");
+            self.accessibility
+                .choice_groups
+                .push(super::accessibility::ChoiceGroup {
+                    id: id.into(),
+                    heading,
+                    rect,
+                    selected: usize::from(value),
+                    choices: vec![
+                        (if !value { label } else { "关闭" }.into(), action.clone()),
+                        (if value { label } else { "开启" }.into(), action.clone()),
+                    ],
+                    activate: action.clone(),
+                });
             self.buttons.push(Button::named(id, name, rect, action));
         }
     }
@@ -206,31 +234,29 @@ impl Ui {
         self.settings_slider_presented(f, id, rect, target, enabled, value);
     }
     fn draw_display_settings(&mut self, f: &mut Frame) {
-        let animated = !self.settings.no_window_animation;
-        let row_y = |row: u8| {
-            236. + 48.
-                * (f32::from(row) - f32::from(cfg!(any(target_os = "android", target_os = "ios"))))
-        };
-        if !cfg!(any(target_os = "android", target_os = "ios")) {
-            Self::settings_label(f, "display_mode_label", "画面模式", row_y(0));
-            let selected = usize::from(self.settings.fullscreen);
-            let motion = self
-                .settings_design
-                .display_mode_selection
-                .selection_sample(selected, animated);
-            self.draw_segmented_choices(
-                f,
-                "display_mode",
-                [375., row_y(0), 216., 40.],
-                [
-                    ("窗口", Action::Setting(SettingChange::Fullscreen(false))),
-                    ("全屏", Action::Setting(SettingChange::Fullscreen(true))),
-                ],
-                selected,
-                motion,
-            );
-        }
         let original = self.settings.original_art;
+        let row_y = |row: u8| {
+            let index = if original && row > 2 { row - 1 } else { row };
+            236. + 48. * f32::from(index)
+        };
+        Self::settings_label(f, "display_mode_label", "画面模式", row_y(0));
+        let animated = !self.settings.no_window_animation;
+        let selected = usize::from(self.settings.fullscreen);
+        let motion = self
+            .settings_design
+            .display_mode_selection
+            .selection_sample(selected, animated);
+        self.draw_segmented_choices(
+            f,
+            "display_mode",
+            [375., row_y(0), 216., 40.],
+            [
+                ("窗口", Action::Setting(SettingChange::Fullscreen(false))),
+                ("全屏", Action::Setting(SettingChange::Fullscreen(true))),
+            ],
+            selected,
+            motion,
+        );
         Self::settings_label(f, "art_style_label", "游戏美术", row_y(1));
         let selected = usize::from(original);
         let motion = self
@@ -243,7 +269,14 @@ impl Ui {
             [375., row_y(1), 216., 40.],
             [
                 ("重绘", Action::Setting(SettingChange::OriginalArt(false))),
-                ("原版", Action::Setting(SettingChange::OriginalArt(true))),
+                (
+                    "原版",
+                    if self.hd_import.busy() {
+                        Action::Ignore
+                    } else {
+                        Action::Setting(SettingChange::OriginalArt(true))
+                    },
+                ),
             ],
             selected,
             motion,
@@ -257,7 +290,11 @@ impl Ui {
                 MUTED,
             );
         }
-        Self::settings_label(f, "transition_speed_label", "场景转场", row_y(2));
+        if !original {
+            Self::settings_label(f, "hd_art_label", "高清素材", row_y(2));
+            self.draw_hd_controls(f, row_y(2));
+        }
+        Self::settings_label(f, "transition_speed_label", "场景转场", row_y(3));
         let selected = if self.settings.no_transition_animation {
             2
         } else {
@@ -270,7 +307,7 @@ impl Ui {
         self.draw_segmented_choices(
             f,
             "transition_speed",
-            [375., row_y(2), 320., 40.],
+            [375., row_y(3), 320., 40.],
             [("正常", 0), ("加快", 1), ("无动画", 2)].map(|(label, speed)| {
                 (
                     label,
@@ -280,67 +317,44 @@ impl Ui {
             selected,
             motion,
         );
-        Self::settings_label(f, "window_animation_label", "文本窗与菜单动画", row_y(3));
+        Self::settings_label(f, "window_animation_label", "文本窗与菜单动画", row_y(4));
         self.settings_toggle(
             f,
             "window_animation",
             375.,
-            row_y(3),
+            row_y(4),
             !self.settings.no_window_animation,
             SettingChange::NoWindowAnimation,
         );
-        Self::settings_label(
-            f,
-            "click_skip_label",
-            if cfg!(any(target_os = "android", target_os = "ios")) {
-                "轻点跳过转场"
-            } else {
-                "单击跳过转场"
-            },
-            row_y(4),
-        );
+        Self::settings_label(f, "click_skip_label", "单击跳过转场", row_y(5));
         self.settings_toggle(
             f,
             "click_skip",
             375.,
-            row_y(4),
+            row_y(5),
             self.settings.click_skip_transitions,
             SettingChange::ClickSkipTransitions,
         );
-        Self::settings_label(f, "window_opacity_label", "对话框不透明度", row_y(5));
+        Self::settings_label(f, "window_opacity_label", "对话框不透明度", row_y(6));
         self.settings_slider(
             f,
             "window_opacity",
-            [375., row_y(5), 420., 40.],
+            [375., row_y(6), 420., 40.],
             SliderTarget::Opacity,
             true,
         );
-        Self::settings_label(f, "reduce_cpu_label", "限制帧率（30 FPS）", row_y(6));
+        Self::settings_label(f, "reduce_cpu_label", "限制帧率（30 FPS）", row_y(7));
         self.settings_toggle(
             f,
             "reduce_cpu",
             375.,
-            row_y(6),
+            row_y(7),
             self.settings.reduce_cpu,
             SettingChange::ReduceCpu,
         );
-        if !original && (cfg!(target_os = "android") || crate::render::hd_art::available()) {
-            Self::settings_label(f, "hd_art_label", "高清素材", row_y(7));
-            #[cfg(target_os = "android")]
-            self.draw_android_hd_settings(f, row_y(7));
-            #[cfg(not(target_os = "android"))]
-            self.settings_toggle(
-                f,
-                "hd_art",
-                375.,
-                row_y(7),
-                self.settings.hd_art,
-                SettingChange::HdArt,
-            );
-        }
         let preview = [835., 236., 310., 310. * 9. / 16.];
         self.settings_preview(f, "display", preview, false);
-        if !cfg!(any(target_os = "android", target_os = "ios")) && !self.settings.fullscreen {
+        if !self.settings.fullscreen {
             f.text(
                 "window_drag_note",
                 "拖动窗口边缘即可调整大小",
@@ -388,52 +402,51 @@ impl Ui {
             selected,
             motion,
         );
-        for (row, (id, label, value, change)) in [
+        for (row, id, label, value, change) in [
             (
+                0,
                 "skip_unread",
                 "允许快进未读文字",
                 self.settings.skip_unread,
                 SettingChange::SkipUnread,
             ),
             (
+                1,
                 "wheel_advance",
                 "滚轮向下推进",
                 self.settings.wheel_advance,
                 SettingChange::WheelAdvance,
             ),
             (
+                2,
                 "continue_voice",
                 "换句时继续配音",
                 self.settings.audio.continue_voice,
                 SettingChange::ContinueVoice,
             ),
             (
+                3,
                 "show_date",
                 "剧情日期显示",
                 self.settings.show_date,
                 SettingChange::ShowDate,
             ),
             (
+                4,
                 "mark_choices",
                 "标记已选过的选项",
                 self.settings.mark_choices,
                 SettingChange::MarkChoices,
             ),
-        ]
-        .into_iter()
-        .filter(|(id, _, _, _)| !cfg!(target_os = "android") || *id != "wheel_advance")
-        .enumerate()
-        {
-            let y = row_y(row as u8 + 3);
+        ] {
+            let y = row_y(row + 3);
             Self::settings_label(f, &format!("{id}_label"), label, y);
             self.settings_toggle(f, id, 375., y, value, change);
         }
         let skip = self.settings.bindings.get(crate::bindings::Shortcut::Skip);
         f.text(
             "skip_help",
-            if cfg!(any(target_os = "android", target_os = "ios")) {
-                "点「快进」开始或停止。".into()
-            } else if skip.is_empty() {
+            if skip.is_empty() {
                 "快进尚未绑定键位".into()
             } else {
                 format!(
@@ -448,21 +461,19 @@ impl Ui {
             18.,
             MUTED,
         );
-        if !cfg!(target_os = "android") {
-            f.text(
-                "wheel_help",
-                match self.settings.bindings.owner("WheelDown") {
-                    Some((crate::bindings::Shortcut::Advance, _)) => {
-                        "控制向下滚动是否推进对话。".into()
-                    }
-                    Some((group, _)) => format!("向下滚动可{}", group.title()),
-                    None => "滚轮向下未绑定".into(),
-                },
-                [510., row_y(4) + 8., 290., 30.],
-                18.,
-                MUTED,
-            );
-        }
+        f.text(
+            "wheel_help",
+            match self.settings.bindings.owner("WheelDown") {
+                Some((crate::bindings::Shortcut::Advance, _)) => {
+                    "控制向下滚动是否推进对话。".into()
+                }
+                Some((group, _)) => format!("向下滚动可{}", group.title()),
+                None => "滚轮向下未绑定".into(),
+            },
+            [510., row_y(4) + 8., 290., 30.],
+            18.,
+            MUTED,
+        );
         self.settings_preview(f, "reading", [835., 236., 310., 250.], true);
         self.button(
             f,
