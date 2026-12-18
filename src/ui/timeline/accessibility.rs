@@ -118,6 +118,9 @@ impl Timeline {
         self.accessible_scroll_to_focus();
     }
     pub(super) fn accessible_reveal_scene(&mut self, index: usize) {
+        if self.accessible_tree.nodes.is_empty() {
+            self.accessible_rebuild();
+        }
         self.accessible_tree.reveal(&format!("scene/{index}"));
         self.accessible_scroll_to_focus();
     }
