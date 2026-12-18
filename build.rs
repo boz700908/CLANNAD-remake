@@ -437,16 +437,18 @@ pub fn art(resource:&str)->Option<&'static Art>{
         .map(PathBuf::from)
         .unwrap_or_else(|| base.join(".build-deps").join("tv-ending"));
     let python = if cfg!(windows) { "python" } else { "python3" };
-    let status = Command::new(python)
-        .arg("tools/import_tv_ending.py")
-        .arg(&tv_folder)
-        .current_dir(&base)
-        .status()
-        .expect("Python is required to prepare the ending movie");
-    assert!(
-        status.success(),
-        "could not prepare the two ending clips with FFmpeg"
-    );
+    if !tv_folder.join("complete.json").is_file() {
+        let status = Command::new(python)
+            .arg("tools/import_tv_ending.py")
+            .arg(&tv_folder)
+            .current_dir(&base)
+            .status()
+            .expect("Python is required to prepare the ending movie");
+        assert!(
+            status.success(),
+            "could not prepare the two ending clips with FFmpeg"
+        );
+    }
     let mut banks: Vec<_> = fs::read_dir(&tv_folder)
         .unwrap()
         .map(|e| e.unwrap().path())
