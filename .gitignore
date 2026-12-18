@@ -3,10 +3,6 @@
 /dist/
 /artifacts/
 /assets/art-upscaled/
-# Original-game audio stays on the developer's machine; public builds use the player's copy.
-/assets/audio/*
-!/assets/audio/*.json
-!/assets/audio/menu-hover.wav
 /reference/
 /AGENTS.md
 
@@ -15,12 +11,6 @@
 !/docs/settings.md
 !/docs/windows.md
 !/docs/windows-signing.md
-!/docs/legacy-import.md
-!/docs/accessibility-plan.md
-!/docs/accessibility-input-plan.md
-!/docs/accessibility-code-review.md
-!/docs/accessibility-validation.md
-!/docs/timeline-accessibility-plan.md
 
 # Local artwork review and interface prototypes
 /art-review/
@@ -42,20 +32,19 @@
 !/tools/export_timeline.py
 !/tools/chapter_dates.py
 !/tools/package.py
-!/tools/verify_audio_policy.py
 !/tools/release_metadata.py
 !/tools/sign_windows_release.py
 !/tools/test_sign_windows_release.py
-!/tools/test_android_accessibility.py
-!/tools/build_legacy_tables.py
-!/tools/build_legacy_bookmarks.py
 
 *.log
 *.tmp
 __pycache__/
 
-# Local-only reference copies of the original game and extracted scripts (never commit)
-/.legacy-ref/
+# Original-game audio stays on the developer's machine; public builds use the player's copy.
+/assets/audio/*
+!/assets/audio/*.json
+!/assets/audio/menu-hover.wav
+!/tools/verify_audio_policy.py
 
 # Private development snapshots and local movies must never enter source releases.
 /assets/story/japanese.json
@@ -85,3 +74,6 @@ __pycache__/
 /assets/branding/clannad-ruby.png
 /assets/branding/clannad-wordmark.png
 /assets/branding/key-presented.png
+
+!/tools/test_android_accessibility.py
+!/tools/test_current_game.py
