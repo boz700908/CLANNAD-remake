@@ -2,7 +2,7 @@ use anyhow::Context;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use std::{borrow::Cow, io::Cursor};
 mod decoder;
-mod music;
+mod music;`r`nmod score;
 pub(crate) mod original;
 use decoder::decode_audio;
 mod settings;
@@ -1650,3 +1650,4 @@ mod tests {
         }
     }
 }
+
