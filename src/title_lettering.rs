@@ -41,6 +41,16 @@ pub struct Atlas {
 }
 
 impl Word {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NewGame => "New Game",
+            Self::Timeline => "Timeline",
+            Self::Load => "Load",
+            Self::Config => "Config",
+            Self::Extras => "Extras",
+            Self::Quit => "Quit",
+        }
+    }
     pub fn layout(self) -> &'static Layout {
         &ATLAS.words[self as usize]
     }
@@ -57,7 +67,16 @@ pub static ATLAS: LazyLock<Atlas> = LazyLock::new(|| {
     let mut halos = Vec::new();
     let mut atlas_width = 0;
     let mut atlas_height = 0;
-    let mut words = ["New Game", "Timeline", "Load", "Config", "Extras", "Quit"].map(|label| {
+    let mut words = [
+        Word::NewGame,
+        Word::Timeline,
+        Word::Load,
+        Word::Config,
+        Word::Extras,
+        Word::Quit,
+    ]
+    .map(|word| {
+        let label = word.label();
         buffer.set_text(label, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut fonts, false);
         let run = buffer.layout_runs().next().expect("title word has a line");

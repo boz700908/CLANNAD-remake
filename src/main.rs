@@ -646,6 +646,12 @@ impl ApplicationHandler for App {
                     );
                     self.ui.resume_artwork();
                     self.background_import = audio::setup::install(verified);
+                    let (speech, speech_origin) = setup.take_speech();
+                    self.ui.accessibility_finish_setup(
+                        speech,
+                        speech_origin,
+                        self.focused && !self.occluded,
+                    );
                     self.audio_setup = None;
                     self.awaiting_startup_title = false;
                     for action in std::mem::take(&mut self.launch_actions) {

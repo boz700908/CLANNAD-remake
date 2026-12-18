@@ -1,6 +1,6 @@
 //! Native presentation for the settings design, sharing the real preferences and audio paths.
 use super::BindingAction;
-use super::settings::{SETTINGS_TABS, SettingChange, TAB_RAIL, settings_hit_rect};
+use super::settings::{SETTINGS_TABS, SettingChange, TAB_RAIL};
 use super::settings_input::{ResetScope, SLIDER_END_INSET, SliderHit, SliderTarget};
 use super::{Action, Button, Frame, Rect, Ui, View, contains};
 use crate::audio::{PreviewMix, VOICE_CHARACTERS};
@@ -317,6 +317,9 @@ impl Default for Motion {
     }
 }
 impl Motion {
+    pub fn ready(&self) -> bool {
+        self.elapsed >= 400
+    }
     pub fn begin(&mut self) {
         // A rapid second selection continues the current exit instead of flashing
         // the untouched old page back to full opacity. The newest tab wins.
@@ -698,10 +701,12 @@ impl Ui {
         let tint = color([36, 75, 64], 0.85);
         line(f, [125., 111.], [113., 123.], tint);
         line(f, [113., 123.], [125., 135.], tint);
-        self.buttons.push(Button {
-            rect: settings_hit_rect([100., 97., 40., 48.], 20., 8.),
-            action: Action::Back,
-        });
+        self.buttons.push(Button::named(
+            "settings/back",
+            "返回",
+            [100., 97., 40., 48.],
+            Action::Back,
+        ));
         f.rect([110., 165., 1050., 1.], color([32, 105, 81], 0.18));
     }
     pub(super) fn draw_settings_tabs(&mut self, f: &mut Frame) {
@@ -811,8 +816,10 @@ impl Ui {
                     ..Default::default()
                 },
             );
-            self.buttons.push(Button::new(
-                Self::settings_tab_hit_rect(index),
+            self.buttons.push(Button::named(
+                format!("settings/tab/{index}"),
+                title,
+                rect,
                 Action::SettingsTab(index),
             ));
         }
@@ -827,7 +834,27 @@ impl Ui {
         selected: usize,
         (position, pulse): (f32, f32),
     ) {
+        let heading = frame
+            .text
+            .iter()
+            .rev()
+            .find(|t| t.id == format!("{id}_label"))
+            .map(|t| t.value.clone())
+            .unwrap_or_else(|| id.to_owned());
         let [x, y, w, h] = rail;
+        self.accessibility
+            .choice_groups
+            .push(super::accessibility::ChoiceGroup {
+                id: id.into(),
+                heading: heading.clone(),
+                rect: rail,
+                selected,
+                activate: Action::Ignore,
+                choices: choices
+                    .iter()
+                    .map(|(caption, action)| (caption.to_string(), action.clone()))
+                    .collect(),
+            });
         let cell = (w - 6.) / N as f32;
         rounded_all_corners(frame, rail, color([46, 113, 86], 0.14), h / 2., 0.);
         rounded_all_corners(frame, rail, color([49, 106, 84], 0.22), h / 2., 1.);
@@ -871,22 +898,23 @@ impl Ui {
                     ..Default::default()
                 },
             );
-            self.buttons.push(Button {
-                rect: settings_hit_rect(
+            if matches!(action, Action::Ignore) {
+                frame.text.last_mut().unwrap().color[3] = 128;
+            } else {
+                self.buttons.push(Button::named(
+                    format!("{id}/{index}"),
+                    format!(
+                        "{heading}，{caption}，{}",
+                        if index == selected {
+                            "已选中"
+                        } else {
+                            "未选中"
+                        }
+                    ),
                     rect,
-                    if index == 0 {
-                        if id == "transition_speed" { 70. } else { 23. }
-                    } else {
-                        0.
-                    },
-                    if index + 1 == N {
-                        if id == "transition_speed" { 55. } else { 23. }
-                    } else {
-                        0.
-                    },
-                ),
-                action,
-            });
+                    action,
+                ));
+            }
         }
     }
 
@@ -958,8 +986,14 @@ impl Ui {
         let displayed = displayed.clamp(min, max);
         let ratio = (displayed - min) / (max - min);
         let center_y = y + height * 0.5;
-        let end_width = 34.;
-        let value_width = if target == SliderTarget::TextSpeed {
+        let compact = matches!(
+            target,
+            SliderTarget::GamepadDeadzone | SliderTarget::GamepadScroll
+        );
+        let end_width = if compact { 24. } else { 34. };
+        let value_width = if compact {
+            44.
+        } else if target == SliderTarget::TextSpeed {
             92.
         } else {
             60.
@@ -1005,7 +1039,13 @@ impl Ui {
                 0.,
             );
         }
-        let radius = if dragging && !self.settings.no_window_animation {
+        let radius = if compact {
+            if dragging && !self.settings.no_window_animation {
+                6.5
+            } else {
+                5.
+            }
+        } else if dragging && !self.settings.no_window_animation {
             9.
         } else {
             7.5
@@ -1030,17 +1070,7 @@ impl Ui {
         rounded_all_corners(f, thumb, color(accent, opacity), radius, 1.7);
 
         for (suffix, glyph, left, delta, in_range) in [
-            (
-                "minus",
-                if cfg!(target_os = "horizon") {
-                    "-"
-                } else {
-                    "−"
-                },
-                x,
-                -step,
-                value > min,
-            ),
+            ("minus", "−", x, -step, value > min),
             (
                 "plus",
                 "+",
@@ -1071,18 +1101,22 @@ impl Ui {
                 },
             );
             if step_enabled {
-                self.buttons.push(Button {
-                    rect: if target == SliderTarget::Opacity {
-                        let (l, r) = if delta < 0. { (52., 0.) } else { (0., 52.) };
-                        settings_hit_rect(hit, l, r)
-                    } else {
-                        hit
-                    },
-                    action: Action::Setting(Self::slider_change(target, delta)),
-                });
+                self.buttons.push(Button::new(
+                    hit,
+                    Action::Setting(Self::slider_change(target, delta)),
+                ));
             }
         }
         let label = match target {
+            SliderTarget::GamepadScroll => {
+                if displayed.round() == 10. {
+                    "标准".to_owned()
+                } else if displayed < 10. {
+                    "慢速".to_owned()
+                } else {
+                    "快速".to_owned()
+                }
+            }
             SliderTarget::TextSpeed => format!("{}字/秒", displayed.round() as u32),
             SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => {
                 (displayed.round() as u32).to_string()
@@ -1091,9 +1125,14 @@ impl Ui {
         };
         f.styled_text(
             format!("{id}_value"),
-            label,
-            [x + width - value_width, center_y - 11., value_width, 27.],
-            18.,
+            &label,
+            [
+                x + width - value_width,
+                center_y - if compact { 8. } else { 11. },
+                value_width,
+                if compact { 18. } else { 27. },
+            ],
+            if compact { 12. } else { 18. },
             if !enabled {
                 [76, 104, 91, 185]
             } else if active {
@@ -1112,14 +1151,12 @@ impl Ui {
                 rect: track,
                 target,
             });
-            self.buttons.push(Button {
-                rect: if target == SliderTarget::Opacity {
-                    settings_hit_rect(track, 0., 0.)
-                } else {
-                    track
-                },
-                action: Action::Slider(target),
-            });
+            self.buttons.push(Button::named(
+                id,
+                format!("{}，{label}", Self::accessibility_slider_name(target)),
+                track,
+                Action::Slider(target),
+            ));
         }
     }
 
@@ -1281,21 +1318,12 @@ impl Ui {
         for (id, caption, x, scope) in [
             (
                 "settings_page_reset",
-                if cfg!(target_os = "horizon") {
-                    "恢复本页默认"
-                } else {
-                    "↶  恢复本页默认"
-                },
+                "↶  恢复本页默认",
                 337.,
                 ResetScope::Page(self.settings_tab),
             ),
             ("settings_reset", "恢复全部设置…", 510., ResetScope::All),
         ] {
-            // The Switch system page is a read-only controller guide, and this reset
-            // only restored keyboard bindings, so it is not offered there.
-            if cfg!(target_os = "horizon") && matches!(scope, ResetScope::Page(4)) {
-                continue;
-            }
             if matches!(scope, ResetScope::All) {
                 if self.settings_tab != 4 {
                     continue;
@@ -1314,10 +1342,8 @@ impl Ui {
                     MUTED
                 },
             );
-            self.buttons.push(Button {
-                rect: settings_hit_rect(rect, 12., 12.),
-                action: Action::RequestReset(scope),
-            });
+            self.buttons
+                .push(Button::new(rect, Action::RequestReset(scope)));
         }
         let rect = [1006., 620., 154., 44.];
         let [x, y, width, height] = rect;
@@ -1366,7 +1392,7 @@ impl Ui {
                 ..Default::default()
             },
         );
-        let underline = if self.panel.focus == Some(settings_hit_rect(rect, 20., 20.)) {
+        let underline = if self.panel.focus == Some(rect) {
             1.
         } else {
             hover
@@ -1382,11 +1408,7 @@ impl Ui {
         rounded_all_corners(f, key, color([65, 102, 84], 0.4), 4., 1.);
         f.styled_text(
             "settings_return_key",
-            if cfg!(target_os = "horizon") {
-                "B"
-            } else {
-                "Esc"
-            },
+            self.controller_back_hint().unwrap_or("Esc"),
             [key[0], mid - 9., key[2], 18.],
             12.,
             [56, 89, 75, 255],
@@ -1395,10 +1417,8 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button {
-            rect: settings_hit_rect(rect, 20., 20.),
-            action: Action::ReturnFromSettings,
-        });
+        self.buttons
+            .push(Button::new(rect, Action::ReturnFromSettings));
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
@@ -1564,11 +1584,7 @@ impl Ui {
         let (ink, scale, lift) = self.settings_hover_style(restore_rect);
         f.styled_text(
             "voice_restore",
-            if cfg!(target_os = "horizon") {
-                "恢复该角色默认"
-            } else {
-                "↶  恢复该角色默认"
-            },
+            "↶  恢复该角色默认",
             [
                 restore_rect[0],
                 restore_rect[1] + 8. - lift,
@@ -1699,11 +1715,7 @@ impl Ui {
         label(
             f,
             "voice_scroll_hint",
-            if cfg!(target_os = "horizon") {
-                "右摇杆浏览全部 20 位角色"
-            } else {
-                "滚轮 / PgUp PgDn 浏览全部 20 位角色"
-            },
+            "滚轮 / PgUp PgDn 浏览全部 20 位角色",
             [489., 445., 660., 28.],
             14.,
             false,
@@ -1711,59 +1723,17 @@ impl Ui {
         f.rect([489., 473., 656., 1.], color([32, 105, 81], 0.22));
     }
 
-    /// Switch-only system page: controller reference artwork and default button mappings.
-    /// Read-only; rebinding lives in the controller overlay.
-    pub(super) fn draw_switch_guide(&mut self, f: &mut Frame) {
-        label(
-            f,
-            "system_heading",
-            "Switch 按键说明",
-            [120., 235., 885., 36.],
-            24.,
-            true,
-        );
-        f.text.last_mut().unwrap().append_caption(
-            "默认布局：A 确认 / B 返回。表中为默认按键，改键请打开手柄设置。",
-            13.,
-        );
-        // The supplied artwork has a 2:1 aspect ratio. Keep the whole reference visible.
-        f.image(
-            [120., 305., 512., 256.],
-            crate::render::SWITCH_GUIDE_TEXTURE,
-            1.,
-        );
-        f.quads.last_mut().unwrap().rounding = [8., 0.];
-        // --- button-to-action table (right), default Nintendo mapping ---
-        // 14 rows must stay above the footer rule at y=613.
-        let cfg = clannad_remake::gamepad::Config::default();
-        for (i, action) in clannad_remake::gamepad::Action::ALL.iter().enumerate() {
-            let y = 286. + i as f32 * 22.;
-            f.text(
-                format!("sw_act{i}"),
-                action.title(),
-                [660., y, 220., 20.],
-                14.,
-                INK,
-            );
-            f.text(
-                format!("sw_key{i}"),
-                clannad_remake::gamepad::glyphs(cfg.binding(*action)),
-                [890., y, 270., 20.],
-                14.,
-                MUTED,
-            );
-        }
-    }
     pub(super) fn draw_system_designer(&mut self, f: &mut Frame) {
-        if cfg!(target_os = "horizon") {
-            self.draw_switch_guide(f);
+        self.draw_input_selector(f);
+        if self.controller.system_pad {
+            self.draw_gamepad_settings(f);
             return;
         }
         label(
             f,
             "system_heading",
             "键盘与鼠标说明",
-            [120., 235., 885., 36.],
+            [120., 235., 615., 36.],
             24.,
             true,
         );
@@ -2043,7 +2013,13 @@ impl Ui {
                 },
             );
             if bindings::supported(name) && (mapping.owner(name).is_some() || edit.is_some()) {
-                self.buttons.push(Button::new(
+                let binding = mapping
+                    .owner(name)
+                    .map(|(group, _)| group.title())
+                    .unwrap_or("未绑定");
+                self.buttons.push(Button::named(
+                    format!("binding/diagram/{name}"),
+                    format!("{}，{binding}", bindings::label(name)),
                     rect,
                     Action::Binding(BindingAction::Input(name.clone())),
                 ));
@@ -2054,7 +2030,13 @@ impl Ui {
         }
         draw_mouse_guide(f, selected_input);
         for (rect, input) in MOUSE_AREAS {
-            self.buttons.push(Button::new(
+            let binding = mapping
+                .owner(input)
+                .map(|(group, _)| group.title())
+                .unwrap_or("未绑定");
+            self.buttons.push(Button::named(
+                format!("binding/diagram/{input}"),
+                format!("{}，{binding}", bindings::label(input)),
                 rect,
                 Action::Binding(BindingAction::Input(input.into())),
             ));
@@ -2066,8 +2048,28 @@ impl Ui {
                 rounded_all_corners(f, rect, control(true), 5., 0.);
                 f.rect([rect[0], y + 6., 2., 14.], color(INPUT_SELECTED, 0.9));
             }
-            self.buttons
-                .push(Button::new(rect, Action::SettingsShortcut(i)));
+            let row_name = if let Some(&group) = Shortcut::ALL.get(i) {
+                let keys = mapping
+                    .get(group)
+                    .iter()
+                    .map(|input| bindings::label(input))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                format!(
+                    "{}，{}",
+                    group.title(),
+                    if keys.is_empty() { "未绑定" } else { &keys }
+                )
+            } else {
+                let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
+                format!("{title}，{key}")
+            };
+            self.buttons.push(Button::named(
+                format!("binding/row/{i}"),
+                row_name,
+                rect,
+                Action::SettingsShortcut(i),
+            ));
             if let Some(&group) = Shortcut::ALL.get(i) {
                 let inputs = mapping.get(group);
                 let captions: Vec<_> = inputs
@@ -2115,7 +2117,9 @@ impl Ui {
                         [x + 2., y + 21., (w - 5.).max(3.), 0.75],
                         color(INPUT_SELECTED, 0.65),
                     );
-                    self.buttons.push(Button::new(
+                    self.buttons.push(Button::named(
+                        format!("binding/edit/{i}/{slot}"),
+                        format!("{}，{}，第{}个绑定", group.title(), caption, slot + 1),
                         hit,
                         Action::Binding(BindingAction::Edit(group, slot)),
                     ));
@@ -2150,7 +2154,9 @@ impl Ui {
                     false,
                 );
                 if !full {
-                    self.buttons.push(Button::new(
+                    self.buttons.push(Button::named(
+                        format!("binding/add/{i}"),
+                        format!("{}，添加绑定", group.title()),
                         add,
                         Action::Binding(BindingAction::Edit(group, inputs.len())),
                     ));
@@ -2240,8 +2246,12 @@ impl Ui {
                     14.,
                     true,
                 );
-                self.buttons
-                    .push(Button::new(rect, Action::Binding(action)));
+                self.buttons.push(Button::named(
+                    format!("binding/tool/{i}"),
+                    text,
+                    rect,
+                    Action::Binding(action),
+                ));
             }
         } else {
             let (key, description) = if let Some(input) = hovered.filter(|s| group_for(s).is_none())
