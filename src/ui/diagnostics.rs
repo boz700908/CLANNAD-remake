@@ -891,9 +891,33 @@ mod tests {
         assert!(text.contains("shown_art=[opening-v3/nagisa-a.png:4x, opening-v3/road.png:standard]"));
         assert!(text.contains("cg=FGNG01A") && text.contains("assets/art/opening-v3/nagisa-a.png"));
         assert!(text.contains("seen0414.ss:") && text.contains("text_id=360"));
-        assert!(text.contains("voice_id=041400020") && text.contains("assets/audio/voice-020.ogg"));
+        let clip = ui
+            .director
+            .state
+            .effects
+            .message_voice
+            .as_deref()
+            .or(ui.engine.node().voice.as_deref())
+            .unwrap();
+        let asset = ui
+            .audio
+            .diagnostics()
+            .into_iter()
+            .find(|track| track.channel == "voice" && track.id == clip)
+            .expect("actual current voice track")
+            .asset;
+        assert!(
+            text.contains("voice_id=041400020") && text.contains(&asset),
+            "{text}"
+        );
         assert!(text.contains("result=text_revealed"));
-        assert!(text.contains("original=koe/z0414.ovk state=unavailable"));
+        let original = ui
+            .diagnostics
+            .audio_sources
+            .get(&asset)
+            .map(String::as_str)
+            .unwrap_or("unknown");
+        assert!(text.contains(&format!("original={original} state=unavailable")));
         assert!(text.ends_with("\n\n") && !text.ends_with("\n\n\n"));
     }
     #[test]

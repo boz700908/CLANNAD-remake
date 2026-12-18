@@ -32,7 +32,13 @@ impl Palette {
             });
         Self {
             dark,
-            paper: mean.map(|v| if dark { (v * 0.28 + 5.) / 255. } else { (v * 0.08 + 230.) / 255. }),
+            paper: mean.map(|v| {
+                if dark {
+                    (v * 0.28 + 5.) / 255.
+                } else {
+                    (v * 0.08 + 230.) / 255.
+                }
+            }),
             ink: if dark { [255; 4] } else { [12, 22, 32, 255] },
         }
     }
@@ -348,7 +354,9 @@ impl MenuState {
 }
 
 pub(super) fn portrait_bounds(resource: &str) -> Option<Rect> {
-    let i = metrics::PORTRAITS.binary_search_by_key(&resource, |row| row.0).ok()?;
+    let i = metrics::PORTRAITS
+        .binary_search_by_key(&resource, |row| row.0)
+        .ok()?;
     metrics::PORTRAITS[i].1
 }
 
@@ -933,7 +941,11 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         ui.escape();
         assert_eq!(ui.view, View::Pause);
-        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::Open(View::Save)));
+        } else {
+            ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        }
         ui.menu_key(&Key::Named(NamedKey::Enter));
         assert_eq!(ui.view, View::Save);
         ui.perform(Action::Back);
@@ -969,13 +981,20 @@ mod tests {
     fn every_bundled_scene_and_portrait_has_menu_metrics() {
         assert!(metrics::THEMES.windows(2).all(|p| p[0].0 < p[1].0));
         assert!(metrics::PORTRAITS.windows(2).all(|p| p[0].0 < p[1].0));
-        for art in clannad_remake::assets::CHAPTER_ART.iter().filter(|a| a.bytes.is_some()) {
+        for art in clannad_remake::assets::CHAPTER_ART
+            .iter()
+            .filter(|a| a.bytes.is_some())
+        {
             let found = if art.resource.starts_with("CG") {
                 metrics::PORTRAITS.binary_search_by_key(&art.resource, |row| row.0)
             } else {
                 metrics::THEMES.binary_search_by_key(&art.resource, |row| row.0)
             };
-            assert!(found.is_ok(), "regenerate menu metrics for {}", art.resource);
+            assert!(
+                found.is_ok(),
+                "regenerate menu metrics for {}",
+                art.resource
+            );
         }
     }
 
@@ -1223,9 +1242,11 @@ mod tests {
                     assert_eq!(frost, 1.);
                     // Stage petals also encode data in overlay_tint. Track the
                     // actual panel only, after the frosted scene boundary.
-                    let drawer = frame.quads[menu_start..]
-                        .iter()
-                        .find(|q| q.texture == original.texture && q.rect[2] <= PANEL[2] && q.overlay_tint[3] > 0.);
+                    let drawer = frame.quads[menu_start..].iter().find(|q| {
+                        q.texture == original.texture
+                            && q.rect[2] <= PANEL[2]
+                            && q.overlay_tint[3] > 0.
+                    });
                     if let Some(drawer) = drawer {
                         assert!(!disappeared, "drawer reappeared in {view:?}");
                         assert!(

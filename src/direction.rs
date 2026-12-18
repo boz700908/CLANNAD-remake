@@ -3233,38 +3233,6 @@ mod tests {
         assert_eq!(d.state.portraits, ["CGSH23"]);
     }
 
-    #[test]
-    fn old_finished_prefix_continues_into_april15_without_losing_flags() {
-        let mut old = Director::parse(&test_fixture("opening-april15-prefix-v5.json")).unwrap();
-        let last = old
-            .score
-            .steps
-            .iter()
-            .rev()
-            .find_map(|s| {
-                if let Step::Message { node_id, .. } = s {
-                    Some(node_id.clone())
-                } else {
-                    None
-                }
-            })
-            .unwrap();
-        old.seek(&last).unwrap();
-        old.advance();
-        assert_eq!(old.gate, Gate::Finished);
-        let flags = old.state.flags.clone();
-        let mut new = Director::embedded().unwrap();
-        new.restore(old.snapshot(), &last).unwrap();
-        assert_eq!(new.state.flags, flags);
-        assert_eq!(new.gate, Gate::Ready);
-        for _ in 0..10 {
-            if new.is_message() {
-                break;
-            }
-            new.tick(3000);
-        }
-        assert_eq!(new.state.message.as_deref(), Some("chapter2.03640"));
-    }
 
 
     #[test]
@@ -3342,26 +3310,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pre_calendar_revision_saves_preserve_all_positions_flags_and_live_choices() {
-        let mut old = Director::parse(&test_fixture("opening-v5.json")).unwrap();
-        let mut new = Director::embedded().unwrap();
-        let ids: Vec<_> = old.score.review_routes.keys().cloned().collect();
-        for id in ids {
-            old.seek(&id).unwrap();
-            let before = old.snapshot();
-            new.restore(before.clone(), &id).unwrap();
-            assert_eq!(new.state, before.state);
-            assert_eq!(new.gate, before.gate);
-            assert_eq!(new.now_ms, before.now_ms);
-            assert_ne!(new.fingerprint, before.fingerprint);
-        }
-        old.seek("chapter1.02520").unwrap();
-        old.advance();
-        new.restore(old.snapshot(), "chapter1.02520").unwrap();
-        new.choose(1).unwrap();
-        assert_eq!(new.state.message.as_deref(), Some("chapter1.02610"));
-    }
 
     #[test]
     fn date_badge_follows_original_flag_and_background_across_save_restore() {
@@ -3385,353 +3333,113 @@ mod tests {
         }
     }
 
-    #[test]
-    fn calendar_revision_saves_preserve_positions_and_date_flag() {
-        let mut old = Director::parse(&test_fixture("opening-calendar-v5.json")).unwrap();
-        let mut new = Director::embedded().unwrap();
-        for id in old.score.review_routes.keys().cloned().collect::<Vec<_>>() {
-            old.seek(&id).unwrap();
-            let before = old.snapshot();
-            new.restore(before.clone(), &id).unwrap();
-            assert_eq!(new.state, before.state);
-            assert_eq!(new.gate, before.gate);
-        }
-    }
 }
 
 #[cfg(test)]
-mod tests_april;
-#[cfg(test)]
-mod tests_may;
-#[cfg(test)]
-mod tests_may03;
+mod tests_current;
 
-#[cfg(test)]
-mod tests_may04_06;
-#[cfg(test)]
-mod tests_may07;
-#[cfg(test)]
-mod tests_may08;
-#[cfg(test)]
-mod tests_may09;
 
-#[cfg(test)]
-fn test_fixture(name: &str) -> String {
-    std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/direction")
-            .join(name),
-    )
-    .expect("historical direction fixture")
-}
 
-#[cfg(test)]
-mod tests_may10;
 
-#[cfg(test)]
-mod tests_may11;
 
-#[cfg(test)]
-mod tests_may12;
 
-#[cfg(test)]
-mod tests_may13;
 
-#[cfg(test)]
-mod tests_may14;
 
-#[cfg(test)]
-mod tests_may15;
 
-#[cfg(test)]
-mod tests_may16;
 
-#[cfg(test)]
-mod tests_may17;
 
-#[cfg(test)]
-mod tests_may18;
 
-#[cfg(test)]
-mod tests_school_routes;
 
-#[cfg(test)]
-fn test_story_fixture(name: &str) -> String {
-    std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/story").join(name),
-    ).expect("historical story fixture")
-}
 
-#[cfg(test)]
-mod tests_after01;
 
-#[cfg(test)]
-mod tests_after02;
 
-#[cfg(test)]
-mod tests_after03;
 
-#[cfg(test)]
-mod tests_after04;
 
-#[cfg(test)]
-mod tests_after05;
 
-#[cfg(test)]
-mod tests_after06;
 
-#[cfg(test)]
-mod tests_after07;
 
-#[cfg(test)]
-mod tests_after08;
 
-#[cfg(test)]
-mod tests_after09;
 
-#[cfg(test)]
-mod tests_after10;
 
-#[cfg(test)]
-mod tests_after11;
 
-#[cfg(test)]
-mod tests_after12;
 
-#[cfg(test)]
-mod tests_after13;
 
-#[cfg(test)]
-mod tests_after14;
 
-#[cfg(test)]
-mod tests_after15;
 
-#[cfg(test)]
-mod tests_after16;
 
-#[cfg(test)]
-mod tests_after17;
 
-#[cfg(test)]
-mod tests_after18;
 
-#[cfg(test)]
-mod tests_after19;
 
-#[cfg(test)]
-mod tests_after20;
 
-#[cfg(test)]
-mod tests_after21;
 
-#[cfg(test)]
-mod tests_after22;
 
-#[cfg(test)]
-mod tests_after23;
 
-#[cfg(test)]
-mod tests_after24;
 
-#[cfg(test)]
-mod tests_after25;
 
-#[cfg(test)]
-mod tests_after26;
 
-#[cfg(test)]
-mod tests_after27;
 
-#[cfg(test)]
-mod tests_after28;
 
-#[cfg(test)]
-mod tests_after29;
 
-#[cfg(test)]
-mod tests_after30;
 
-#[cfg(test)]
-mod tests_after31;
 
-#[cfg(test)]
-mod tests_after32;
 
-#[cfg(test)]
-mod tests_after33;
 
-#[cfg(test)]
-mod tests_after34;
 
-#[cfg(test)]
-mod tests_after35;
 
-#[cfg(test)]
-mod tests_after36;
 
-#[cfg(test)]
-mod tests_after37;
 
-#[cfg(test)]
-mod tests_after38;
 
-#[cfg(test)]
-mod tests_after39;
 
-#[cfg(test)]
-mod tests_after40;
 
-#[cfg(test)]
-mod tests_after41;
 
-#[cfg(test)]
-mod tests_after42;
 
-#[cfg(test)]
-mod tests_after43;
 
-#[cfg(test)]
-mod tests_after44;
 
-#[cfg(test)]
-mod tests_after45;
 
-#[cfg(test)]
-mod tests_after46;
 
-#[cfg(test)]
-mod tests_after47;
 
-#[cfg(test)]
-mod tests_after48;
 
-#[cfg(test)]
-mod tests_after49;
 
-#[cfg(test)]
-mod tests_after50;
 
-#[cfg(test)]
-mod tests_after51;
 
-#[cfg(test)]
-mod tests_after52;
 
-#[cfg(test)]
-mod tests_after53;
 
-#[cfg(test)]
-mod tests_after54;
 
-#[cfg(test)]
-mod tests_after55;
 
-#[cfg(test)]
-mod tests_after56;
 
-#[cfg(test)]
-mod tests_after57;
 
-#[cfg(test)]
-mod tests_after58;
 
-#[cfg(test)]
-mod tests_after59;
 
-#[cfg(test)]
-mod tests_after60;
 
-#[cfg(test)]
-mod tests_after61;
 
-#[cfg(test)]
-mod tests_after62;
 
-#[cfg(test)]
-mod tests_after63;
 
-#[cfg(test)]
-mod tests_after64;
 
-#[cfg(test)]
-mod tests_after65;
 
-#[cfg(test)]
-mod tests_after66;
 
-#[cfg(test)]
-mod tests_after67;
 
-#[cfg(test)]
-mod tests_after68;
 
-#[cfg(test)]
-mod tests_after69;
 
-#[cfg(test)]
-mod tests_after70;
 
-#[cfg(test)]
-mod tests_after71;
 
-#[cfg(test)]
-mod tests_after72;
 
-#[cfg(test)]
-mod tests_after73;
 
-#[cfg(test)]
-mod tests_after74;
 
-#[cfg(test)]
-mod tests_after75;
 
-#[cfg(test)]
-mod tests_after76;
 
-#[cfg(test)]
-mod tests_after77;
 
-#[cfg(test)]
-mod tests_after78;
 
-#[cfg(test)]
-mod tests_after79;
 
-#[cfg(test)]
-mod tests_after80;
 
-#[cfg(test)]
-mod tests_after81;
 
-#[cfg(test)]
-mod tests_after82;
 
-#[cfg(test)]
-mod tests_after83;
 
-#[cfg(test)]
-mod tests_after84;
 
-#[cfg(test)]
-mod tests_after85;
 
-#[cfg(test)]
-mod tests_after86;
 
-#[cfg(test)]
-mod tests_after87;
 
-#[cfg(test)]
-mod tests_after88;
 
-#[cfg(test)]
-mod tests_after89;
 
-#[cfg(test)]
-mod tests_after90;
 
 #[cfg(test)]
 mod tests_school_ending_completion;

@@ -150,6 +150,7 @@ impl Ui {
         if held {
             self.automatic = false;
         }
+        self.accessibility_report_play_state();
     }
 
     pub(super) fn stop_skipping(&mut self) {
@@ -160,6 +161,7 @@ impl Ui {
         self.skipping = false;
         self.skip_held = false;
         self.skip_blocked = false;
+        self.accessibility_report_play_state();
     }
 
     pub(super) fn record_read(&mut self) {
@@ -169,7 +171,8 @@ impl Ui {
             && self.complete()
         {
             let id = &self.engine.node().id;
-            if !self.read_progress.nodes.contains(id) && self.read_progress.nodes.insert(id.clone()) {
+            if !self.read_progress.nodes.contains(id) && self.read_progress.nodes.insert(id.clone())
+            {
                 self.read_dirty = true;
                 self.pending_read_count = self.pending_read_count.saturating_add(1);
             }
@@ -190,14 +193,20 @@ impl Ui {
 
     pub(super) fn skipping_past_gate(&self) -> bool {
         let d = &self.director;
-        if !self.is_fast_forwarding() || d.state.effects.movie.is_some()
+        if !self.is_fast_forwarding()
+            || d.state.effects.movie.is_some()
             || d.state.effects.true_credits.is_some()
         {
             return false;
         }
         match d.gate {
-            Gate::Message => self.settings.skip_unread || d.state.message.as_ref()
-                .is_some_and(|id| self.read_progress.nodes.contains(id)),
+            Gate::Message => {
+                self.settings.skip_unread
+                    || d.state
+                        .message
+                        .as_ref()
+                        .is_some_and(|id| self.read_progress.nodes.contains(id))
+            }
             Gate::Time { interruptible, .. } => interruptible,
             _ => false,
         }
@@ -378,6 +387,16 @@ mod tests {
         assert_eq!(ui.engine.node().id, "hill.question");
         ui.last_tick = Instant::now() - std::time::Duration::from_millis(110);
         ui.update();
+        if cfg!(feature = "accessibility") {
+            assert_eq!(
+                ui.engine.node().id,
+                "hill.question",
+                "automatic reading must wait for TTS"
+            );
+            ui.frame();
+            ui.accessibility_test_complete_speech();
+            ui.update();
+        }
         assert_ne!(ui.engine.node().id, "hill.question");
         ui.perform(Action::Jump("hill.question".into()));
         let now = ui.director.now_ms;

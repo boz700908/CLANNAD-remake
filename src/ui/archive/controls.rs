@@ -18,12 +18,16 @@ pub(super) struct Prompt {
 impl Archive {
     // Warm only the selected card. Scrolling the album must remain thumbnail-only.
     pub(in crate::ui) fn hint_selected(&self, frame: &mut Frame) {
-        if frame.original_pack.is_some() { return; }
+        if frame.original_pack.is_some() {
+            return;
+        }
         let card = if let Some(prompt) = &self.prompt {
             prompt.preview.as_ref()
         } else {
             self.selection.and_then(|id| {
-                self.visible_slots().into_iter().zip(&self.slots)
+                self.visible_slots()
+                    .into_iter()
+                    .zip(&self.slots)
                     .find_map(|(slot, entry)| match entry {
                         Slot::Saved(card) if slot == id => Some(card),
                         _ => None,
@@ -31,7 +35,12 @@ impl Archive {
             })
         };
         if let Some(card) = card {
-            for q in card.picture.iter().filter(|q| q.texture != 0 && q.original.is_none()).take(4) {
+            for q in card
+                .picture
+                .iter()
+                .filter(|q| q.texture != 0 && q.original.is_none())
+                .take(4)
+            {
                 let key = crate::render::ArtKey::Bundled(q.texture);
                 if !frame.upcoming.contains(&key) {
                     frame.upcoming.push(key);
@@ -493,7 +502,13 @@ impl Ui {
             },
         );
         if let Some(action) = action {
-            self.buttons.push(Button::named(id, label, rect, action));
+            let semantic_id = if let Action::ArchiveDecide(yes) = &action {
+                format!("confirm/{yes}")
+            } else {
+                id.into()
+            };
+            self.buttons
+                .push(Button::named(semantic_id, label, rect, action));
         }
     }
 
