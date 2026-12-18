@@ -71,41 +71,25 @@ impl Ui {
             }
             return;
         }
-        for (id, name, action) in [
-            ("history", "历史", Action::Open(View::History)),
-            ("timeline", "时间线", Action::Open(View::Timeline)),
-            ("replay", "重听", Action::Replay),
-            (
-                "auto",
-                if self.automatic {
-                    "停止自动"
-                } else {
-                    "自动"
-                },
-                Action::Auto,
-            ),
-            (
-                "skip",
-                if self.skipping {
-                    "停止快进"
-                } else {
-                    "快进"
-                },
-                Action::Skip,
-            ),
-            ("save", "存档", Action::Open(View::Save)),
-            ("load", "读取", Action::Open(View::Load)),
-            ("preferences", "设置", Action::Open(View::Settings)),
-            ("menu", "菜单", Action::Open(View::Pause)),
-        ] {
+        for (id, name, action) in self.reading_controls() {
             if !targets.iter().any(|t| t.id == id) {
                 targets.push(Target {
                     id: id.into(),
-                    name: name.into(),
+                    name: self.accessibility_state_name(id, &action, name.into()),
                     rect: [0.; 4],
                     action,
                 });
             }
+        }
+        if !self.hidden
+            && let Some(date) = self.reading_date().filter(|date| !date.is_empty())
+        {
+            targets.push(Target {
+                id: "play/date".into(),
+                name: date.into(),
+                rect: [0.; 4],
+                action: Action::Ignore,
+            });
         }
     }
     pub(crate) fn accessibility_panel(&self) -> Vec<crate::dualscreen::AccessibleNode> {

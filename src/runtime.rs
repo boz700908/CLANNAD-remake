@@ -581,6 +581,14 @@ impl ApplicationHandler for App {
                 let advance = true;
                 if advance { self.ui.update(); }
                 if let Some(signal)=self.ui.take_accessibility_signal(){self.signal(signal,events);}
+                #[cfg(target_os = "android")]
+                if let Some(duration) = self.ui.take_accessibility_vibration() {
+                    let _ = crate::android_bridge::with_env(|env, activity| {
+                        env.call_method(activity.as_obj(), "a11yControllerVibrate", "(I)V",
+                            &[jni::objects::JValue::Int(duration as i32)])?;
+                        Ok(())
+                    });
+                }
                 let ignore_safe_area = self.ui.ignores_safe_area();
                 if let Some(renderer) = &self.renderer {
                     self.ui.set_display_bounds(

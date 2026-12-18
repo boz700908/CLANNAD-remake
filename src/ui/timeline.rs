@@ -1,19 +1,19 @@
-mod canvas;
-mod compact;
-mod screen;
 #[cfg(target_os = "android")]
 mod android_search;
+mod canvas;
+mod compact;
 mod entry;
 mod explore;
+mod screen;
 use explore::{Explore, Filter};
 pub(super) mod navigator;
 mod trace;
 use trace::{Origin, Trace};
 mod catalog;
 use catalog::MAP;
+mod accessibility;
 mod routes;
 mod visits;
-mod accessibility;
 use super::*;
 use std::{
     collections::{HashMap, HashSet},
@@ -65,7 +65,7 @@ struct SlotImport {
 pub(super) struct Timeline {
     accessible_tree: clannad_remake::accessibility::navigation::Tree,
     accessible_scroll: usize,
-    accessible_revision:Option<(bool,usize)>,
+    accessible_revision: Option<(bool, usize)>,
     explore: Explore,
     entry: entry::Loader,
     import: Option<SlotImport>,
@@ -127,7 +127,9 @@ impl Timeline {
 
     pub(super) fn hint_selected(&self, engine: &Engine, frame: &mut Frame) {
         let Some(i) = self.selected else { return };
-        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) { return; }
+        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) {
+            return;
+        }
         if let Some(&j) = self.bookmarks.get(&i) {
             let state = &self.journal.visits[j].stage.state;
             stage::hint_artwork(frame, &state.resource, &state.portraits);
@@ -137,8 +139,13 @@ impl Timeline {
     }
 
     pub(super) fn controller_pan(&mut self, x: f32, y: f32) {
-        if self.library { self.library_scroll = (self.library_scroll - y * 75.).clamp(0., self.library_height); }
-        else { self.x -= x * 65.; self.y += y * 65.; self.clamp_pan(); }
+        if self.library {
+            self.library_scroll = (self.library_scroll - y * 75.).clamp(0., self.library_height);
+        } else {
+            self.x -= x * 65.;
+            self.y += y * 65.;
+            self.clamp_pan();
+        }
     }
     // MAP resolves @db labels once. The window is created before the player
     // chooses an original directory, so only warm this after text binding.
@@ -154,7 +161,7 @@ impl Timeline {
         Self {
             accessible_tree: Default::default(),
             accessible_scroll: 0,
-            accessible_revision:None,
+            accessible_revision: None,
             journal: Journal::load(dir),
             explore: Explore::load(dir),
             import: None,
@@ -216,7 +223,7 @@ impl Timeline {
         was_open
     }
     fn rebuild(&mut self, engine: &Engine, archive: &archive::Archive, mut cursor: Option<u64>) {
-        self.accessible_revision=None;
+        self.accessible_revision = None;
         self.width = MAP.width;
         self.height = MAP.height;
         let locate = |v: &visits::Visit| {
@@ -258,7 +265,7 @@ impl Timeline {
         self.visible = MAP.visible(&self.folded);
         self.rebuild_progress(engine);
     }
-    fn bottom(&self) -> f32 {
+    pub(super) fn bottom(&self) -> f32 {
         self.footer() - if self.details { 108. } else { 0. }
     }
     fn left(&self) -> f32 {
@@ -289,7 +296,7 @@ impl Timeline {
         if z < 0.64 { MAP.stops[p.stop].y } else { p.y }
     }
     fn row_at(&self, p: (f32, f32)) -> Option<usize> {
-        if self.explore.listing() || !(175. ..self.bottom()-30.).contains(&p.1) {
+        if self.explore.listing() || !(175. ..self.bottom() - 30.).contains(&p.1) {
             return None;
         }
         let row = (p.1 - 175. + self.directory_offset) / self.directory_row();
@@ -354,7 +361,10 @@ impl Timeline {
         self.y = self.y.clamp(95. - half, self.bottom() - 24. + half);
     }
     fn center(&self) -> (f32, f32) {
-        ((self.left() + self.right()) / 2., (104. + self.bottom()) / 2.)
+        (
+            (self.left() + self.right()) / 2.,
+            (104. + self.bottom()) / 2.,
+        )
     }
     fn screen_x(&self, x: f32) -> f32 {
         self.x + MAP.project(x, self.zoom, false) * self.zoom
@@ -371,7 +381,8 @@ impl Timeline {
             .filter(|(i, _)| self.visible[*i])
         {
             let sx = self.screen_x(n.x);
-            let preferred = Some(MAP.route_ids[i]) == route && (self.left()..=self.right()).contains(&sx);
+            let preferred =
+                Some(MAP.route_ids[i]) == route && (self.left()..=self.right()).contains(&sx);
             let key = (
                 !preferred,
                 (n.x - wx).abs(),
@@ -487,8 +498,11 @@ impl Timeline {
         if self.library && p.0 >= self.left() {
             self.library_scroll = (self.library_scroll - y * 75.).clamp(0., self.library_height);
         } else if self.directory && p.0 < self.left() && p.1 >= 64. && p.1 < self.bottom() {
-            if self.explore.listing() { self.scroll_results(-y * 65.); }
-            else { self.scroll_directory(-y * 55.); }
+            if self.explore.listing() {
+                self.scroll_results(-y * 65.);
+            } else {
+                self.scroll_directory(-y * 55.);
+            }
         } else if p.0 >= self.left() && p.1 >= 104. && p.1 < self.bottom() {
             self.scale_to(self.zoom * 1.22f32.powf(y.clamp(-4., 4.)), p);
         }
@@ -511,7 +525,11 @@ impl Timeline {
         // A vertical gesture started in the sidebar must never drag the graph
         // or select the row under the finger when the gesture ends.
         if self.directory && p.0 < self.left() && p.1 >= 104. && p.1 < self.bottom() {
-            let offset = if self.explore.listing() { self.explore.scroll } else { self.directory_offset };
+            let offset = if self.explore.listing() {
+                self.explore.scroll
+            } else {
+                self.directory_offset
+            };
             self.drag = Some((p, (0., offset)));
             return;
         }
@@ -594,7 +612,10 @@ impl Timeline {
     pub(super) fn double_clicked_node_word(&mut self, left: bool, point: (f32, f32)) -> bool {
         let point = self.local(point);
         let previous = self.last_node_word_click.take();
-        if !std::mem::take(&mut self.node_word_pressed) || !left || !contains(canvas::node_word_rect(self.footer()), point) {
+        if !std::mem::take(&mut self.node_word_pressed)
+            || !left
+            || !contains(canvas::node_word_rect(self.footer()), point)
+        {
             return false;
         }
         let now = Instant::now();
@@ -674,14 +695,20 @@ impl Ui {
     pub fn timeline_pinch_allowed(&self, p: (f32, f32)) -> bool {
         let s = &self.timeline;
         let p = s.local(p);
-        self.view == View::Timeline && !s.library
-            && p.0 >= s.left() && p.0 < s.right() && p.1 >= 104. && p.1 < s.bottom()
+        self.view == View::Timeline
+            && !s.library
+            && p.0 >= s.left()
+            && p.0 < s.right()
+            && p.1 >= 104.
+            && p.1 < s.bottom()
             && !(s.mini_visible() && contains(s.mini_panel(), p))
     }
 
     #[cfg(any(target_os = "android", test))]
     pub fn timeline_pinch(&mut self, pinch: crate::touch::Pinch) {
-        if self.view != View::Timeline { return; }
+        if self.view != View::Timeline {
+            return;
+        }
         let s = &mut self.timeline;
         s.last_click = None;
         s.last_node_word_click = None;
@@ -723,6 +750,8 @@ impl Ui {
         s.folded.clear();
         self.rebuild_timeline_position(from_story);
         let s = &mut self.timeline;
+        s.accessible_tree.focus = None;
+        s.accessible_revision = None;
         s.browsing = None;
         s.directory_offset = 0.;
         self.focus_timeline_position();
@@ -869,7 +898,9 @@ impl Ui {
     }
 
     pub(super) fn poll_timeline_entry(&mut self) {
-        let Some((i, _)) = self.timeline.entry.confirmed() else { return };
+        let Some((i, _)) = self.timeline.entry.confirmed() else {
+            return;
+        };
         if self.view != View::Timeline || self.timeline.selected != Some(i) {
             self.timeline.entry.cancel();
             return;
@@ -880,7 +911,9 @@ impl Ui {
             self.notify(format!("无法准备剧情入口：{error}"));
             return;
         }
-        let Some(result) = self.timeline.entry.poll() else { return };
+        let Some(result) = self.timeline.entry.poll() else {
+            return;
+        };
         match result {
             Ok(prepared) => {
                 self.enter_prepared(i, prepared);
@@ -891,12 +924,22 @@ impl Ui {
     }
 
     fn enter_prepared(&mut self, i: usize, prepared: entry::Prepared) {
-        let entry::Prepared { director, visit, exact } = prepared;
+        let entry::Prepared {
+            director,
+            visit,
+            exact,
+        } = prepared;
         let cursor = visit.map(|id| (id, None));
         let id = if let Some(id) = visit {
-            self.timeline.journal.visits[self.timeline.journal.by_id[&id]].message.clone()
+            self.timeline.journal.visits[self.timeline.journal.by_id[&id]]
+                .message
+                .clone()
         } else {
-            director.state.message.clone().unwrap_or_else(|| MAP.nodes[i].entry_message.clone())
+            director
+                .state
+                .message
+                .clone()
+                .unwrap_or_else(|| MAP.nodes[i].entry_message.clone())
         };
         if !exact {
             self.notify("已定位到选择前的剧情");
@@ -904,7 +947,13 @@ impl Ui {
         self.finish_timeline_jump(i, director, &id, cursor);
     }
 
-    fn finish_timeline_jump(&mut self, i: usize, mut director: Director, id: &str, cursor: Option<visits::Cursor>) {
+    fn finish_timeline_jump(
+        &mut self,
+        i: usize,
+        mut director: Director,
+        id: &str,
+        cursor: Option<visits::Cursor>,
+    ) {
         let node = &MAP.nodes[i];
         if let Err(error) = self.engine.seek(id) {
             self.notify(format!("无法进入剧情：{error}"));
@@ -953,22 +1002,39 @@ impl Ui {
         if matches!(c, Control::Favorites) && self.view == View::History {
             self.perform_inner(Action::Open(View::Timeline));
         }
-        if !matches!(c, Control::Search | Control::SearchIcon | Control::EraseQuery) {
+        if !matches!(
+            c,
+            Control::Search | Control::SearchIcon | Control::EraseQuery
+        ) {
             self.timeline_blur();
         }
         let s = &mut self.timeline;
-        if matches!(c, Control::Pick(_) | Control::Answer(..) | Control::Focus(_) |
-            Control::Route(_) | Control::Fit | Control::Locate | Control::Fold(_)) {
+        if matches!(
+            c,
+            Control::Pick(_)
+                | Control::Answer(..)
+                | Control::Focus(_)
+                | Control::Route(_)
+                | Control::Fit
+                | Control::Locate
+                | Control::Fold(_)
+        ) {
             s.explore.line = None;
             s.explore.highlight = None;
         }
-        if matches!(c, Control::Fold(_) | Control::Focus(_) | Control::Route(_)
-            | Control::Fit | Control::Locate | Control::Answer(_, _))
-        {
+        if matches!(
+            c,
+            Control::Fold(_)
+                | Control::Focus(_)
+                | Control::Route(_)
+                | Control::Fit
+                | Control::Locate
+                | Control::Answer(_, _)
+        ) {
             s.entry.cancel();
         }
         match c {
-            Control::AccessibleTree => {},
+            Control::AccessibleTree => {}
             Control::AccessibleNode(id) => {
                 s.accessible_tree.focus = Some(id);
                 s.accessible_tree.toggle();
@@ -1004,9 +1070,17 @@ impl Ui {
             Control::EraseQuery => s.clear_query(&self.engine, !cfg!(target_os = "android")),
             Control::Unfinished | Control::Favorites => {
                 s.show_results();
-                let filter = if matches!(c, Control::Favorites) { Filter::Favorites } else { Filter::Unfinished };
+                let filter = if matches!(c, Control::Favorites) {
+                    Filter::Favorites
+                } else {
+                    Filter::Unfinished
+                };
                 let e = &mut s.explore;
-                e.filter = if e.filter == filter { Filter::All } else { filter };
+                e.filter = if e.filter == filter {
+                    Filter::All
+                } else {
+                    filter
+                };
                 s.refresh_results(&self.engine);
             }
             Control::ClearSearch => s.explore.reset_filter(),
@@ -1019,10 +1093,13 @@ impl Ui {
                 self.save_settings();
             }
             Control::Favorite => self.toggle_favorite(),
-            Control::Result(index) => s.select_result(index,&self.director),
+            Control::Result(index) => s.select_result(index, &self.director),
             Control::Read => {
-                if s.explore.line.is_some() {self.resume_line();}
-                else if let Some(i) = s.selected {self.play_from_timeline(i);}
+                if s.explore.line.is_some() {
+                    self.resume_line();
+                } else if let Some(i) = s.selected {
+                    self.play_from_timeline(i);
+                }
             }
             Control::Answer(i, row) => {
                 s.selected = Some(i);
@@ -1049,7 +1126,9 @@ impl Ui {
                 }
                 s.focus(i);
                 s.details = true;
-                if !cfg!(feature="accessibility") {s.prepare_entry(i, &self.director);}
+                if !cfg!(feature = "accessibility") {
+                    s.prepare_entry(i, &self.director);
+                }
             }
             Control::DetailPage(delta) => {
                 s.detail_page = s.detail_page.saturating_add_signed(delta as isize);
@@ -1135,13 +1214,16 @@ impl Ui {
     }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
         if (key == &Key::Character("/".into()) && !self.timeline_search_active())
-            || (self.settings_ctrl() && matches!(key, Key::Character(t) if t.eq_ignore_ascii_case("f")))
+            || (self.settings_ctrl()
+                && matches!(key, Key::Character(t) if t.eq_ignore_ascii_case("f")))
         {
             self.timeline_control(Control::Search);
             self.timeline.explore.select_all = !self.timeline.explore.query.is_empty();
             return Some(Signal::None);
         }
-        if self.search_key(key) { return Some(Signal::None); }
+        if self.search_key(key) {
+            return Some(Signal::None);
+        }
         let s = &mut self.timeline;
         if s.mini_key(key) {
             return Some(Signal::None);
@@ -1163,7 +1245,9 @@ impl Ui {
                 s.library = false;
             }
             Key::Named(NamedKey::Escape) => return Some(self.perform(Action::Back)),
-            Key::Named(NamedKey::Enter) => return Some(self.perform(Action::Timeline(Control::Read))),
+            Key::Named(NamedKey::Enter) => {
+                return Some(self.perform(Action::Timeline(Control::Read)));
+            }
             Key::Named(NamedKey::Space) => {
                 if let Some(i) = s.selected {
                     s.details = true;
@@ -1273,19 +1357,29 @@ mod tests {
         let (mut ui, dir) = super::super::tests::temporary_ui("timeline-previews");
         ui.settings.hide_spoilers = false;
         ui.perform(Action::Open(View::Timeline));
-        let (node, artwork) = MAP.nodes.iter().enumerate().find_map(|(i, scene)| {
-            let entry = ui.engine.node_by_id(&scene.entry_message)?;
-            let mut hint = Frame::default();
-            stage::hint_artwork(&mut hint, &entry.background, &entry.portraits);
-            (!hint.upcoming.is_empty()).then_some((i, hint.upcoming))
-        }).unwrap();
+        let (node, artwork) = MAP
+            .nodes
+            .iter()
+            .enumerate()
+            .find_map(|(i, scene)| {
+                let entry = ui.engine.node_by_id(&scene.entry_message)?;
+                let mut hint = Frame::default();
+                stage::hint_artwork(&mut hint, &entry.background, &entry.portraits);
+                (!hint.upcoming.is_empty()).then_some((i, hint.upcoming))
+            })
+            .unwrap();
         ui.timeline_control(Control::Target(node));
         let frame = ui.frame();
         assert!(frame.refine_thumbnails);
         assert_eq!(frame.upcoming, artwork);
         assert!(frame.quads.iter().any(|q| q.thumbnail));
-        assert!(frame.quads.iter().filter(|q| q.standard_art && q.texture != 0)
-            .all(|q| q.thumbnail));
+        assert!(
+            frame
+                .quads
+                .iter()
+                .filter(|q| q.standard_art && q.texture != 0)
+                .all(|q| q.thumbnail)
+        );
         ui.timeline_control(Control::Blank);
         ui.timeline.dragged = true;
         let frame = ui.frame();
@@ -1346,27 +1440,45 @@ mod tests {
                 ui.timeline.library = mode == 2;
                 ui.timeline.details = mode == 3;
                 ui.timeline.selected = Some(ui.timeline.current);
-                ui.timeline.zoom = if mode == 1 { ui.timeline.min_zoom() } else { 0.5 };
+                ui.timeline.zoom = if mode == 1 {
+                    ui.timeline.min_zoom()
+                } else {
+                    0.5
+                };
                 let frame = ui.frame();
                 assert!(frame.ignore_safe_area);
                 for expected in [
                     [bounds[0], bounds[1], bounds[2], 64.],
                     [bounds[0], bounds[1] + bounds[3] - 40., bounds[2], 40.],
                 ] {
-                    let quad = frame.quads.iter().find(|q| q.rect == expected).expect("full-width page bar");
+                    let quad = frame
+                        .quads
+                        .iter()
+                        .find(|q| q.rect == expected)
+                        .expect("full-width page bar");
                     assert_eq!(quad.placement, Placement::Ui);
                     let a = layout.ui.point([quad.rect[0], quad.rect[1]]);
-                    let b = layout.ui.point([quad.rect[0] + quad.rect[2], quad.rect[1] + quad.rect[3]]);
+                    let b = layout
+                        .ui
+                        .point([quad.rect[0] + quad.rect[2], quad.rect[1] + quad.rect[3]]);
                     assert!(a[0].abs() < 0.01 && (b[0] - surface[0]).abs() < 0.01);
                 }
                 let clip = frame.underlay_clip.unwrap();
                 let right = layout.ui.point([clip[0] + clip[2], clip[1]]);
                 assert!((right[0] - surface[0]).abs() < 0.01);
-                let back = ui.buttons.iter().find(|b| matches!(b.action, Action::Timeline(Control::Exit))).unwrap();
-                let back_center = (back.rect[0] + back.rect[2] / 2., back.rect[1] + back.rect[3] / 2.);
+                let back = ui
+                    .buttons
+                    .iter()
+                    .find(|b| matches!(b.action, Action::Timeline(Control::Exit)))
+                    .unwrap();
+                let back_center = (
+                    back.rect[0] + back.rect[2] / 2.,
+                    back.rect[1] + back.rect[3] / 2.,
+                );
                 assert!(ui.timeline_header_hit(back_center));
                 if mode == 3 {
-                    assert!(frame.quads.iter().any(|q| q.rect == [bounds[0], bounds[1] + ui.timeline.bottom(), bounds[2], 108.]));
+                    assert!(frame.quads.iter().any(|q| q.rect
+                        == [bounds[0], bounds[1] + ui.timeline.bottom(), bounds[2], 108.]));
                 }
             }
         }
@@ -1380,7 +1492,11 @@ mod tests {
         let (mut ui, _) = super::super::tests::temporary_ui("timeline-edge-touch");
         ui.perform(Action::Open(View::Timeline));
         let wide = Layout::new([2160., 1080.], [96., 0., 2016., 1032.], true).without_safe_area();
-        ui.set_display_bounds(wide.ui_bounds(), wide.surface_bounds(), wide.canvas_bounds());
+        ui.set_display_bounds(
+            wide.ui_bounds(),
+            wide.surface_bounds(),
+            wide.canvas_bounds(),
+        );
         ui.frame();
         let [x, y] = wide.ui.inverse([2148., 360.]);
         assert!(x > 1280., "exercise the area beyond the old 16:9 page");
@@ -1397,10 +1513,20 @@ mod tests {
         assert!(ui.buttons.iter().any(|b| contains(b.rect, left_point)
             && matches!(b.action, Action::Timeline(Control::Route(None)))));
 
-        let tablet = Layout::new([1600., 1200.], [48., 24., 1520., 1122.], true).without_safe_area();
-        ui.set_display_bounds(tablet.ui_bounds(), tablet.surface_bounds(), tablet.canvas_bounds());
+        let tablet =
+            Layout::new([1600., 1200.], [48., 24., 1520., 1122.], true).without_safe_area();
+        ui.set_display_bounds(
+            tablet.ui_bounds(),
+            tablet.surface_bounds(),
+            tablet.canvas_bounds(),
+        );
         let frame = ui.frame();
-        let word = frame.text.iter().find(|t| t.id == "tl-node-word").unwrap().rect;
+        let word = frame
+            .text
+            .iter()
+            .find(|t| t.id == "tl-node-word")
+            .unwrap()
+            .rect;
         assert!(word[1] > 720.);
         let screen_bottom = tablet.ui.point([word[0], word[1]]);
         assert!(screen_bottom[1] > 1100.);
@@ -1420,8 +1546,12 @@ mod tests {
         let bounds = [-160., -40., 1600., 800.];
         ui.set_display_bounds(bounds, bounds, bounds);
         ui.frame();
-        let icon = ui.buttons.iter()
-            .find(|b| matches!(b.action, Action::Timeline(Control::SearchIcon))).unwrap().rect;
+        let icon = ui
+            .buttons
+            .iter()
+            .find(|b| matches!(b.action, Action::Timeline(Control::SearchIcon)))
+            .unwrap()
+            .rect;
         assert_eq!(icon[0] + icon[2], bounds[0] + bounds[2] - 476.);
         ui.timeline.explore.focused = true;
         ui.timeline.tick_toolbar(240, true);
@@ -1459,14 +1589,20 @@ mod tests {
         assert!(ui.timeline_pinch_allowed(pointer));
         assert!(!ui.timeline_pinch_allowed((100., 75.)));
         assert!(!ui.timeline_pinch_allowed((1100., 580.)));
-        ui.timeline_pinch(crate::touch::Pinch { from: pointer, to: pointer, factor: 1.25 });
+        ui.timeline_pinch(crate::touch::Pinch {
+            from: pointer,
+            to: pointer,
+            factor: 1.25,
+        });
         ui.frame();
         assert!((ui.timeline.zoom - 0.5).abs() < 0.001);
         let mut previous: HashMap<_, _> = ui.timeline.cards.iter().copied().collect();
         let mut checked = 0;
         for _ in 0..100 {
             ui.timeline_pinch(crate::touch::Pinch {
-                from: pointer, to: (pointer.0 + 2., pointer.1 + 1.), factor: 1.,
+                from: pointer,
+                to: (pointer.0 + 2., pointer.1 + 1.),
+                factor: 1.,
             });
             ui.frame();
             for &(i, r) in &ui.timeline.cards {
@@ -1513,19 +1649,31 @@ mod tests {
                         (origin.0, origin.1 + delta)
                     });
                     // Skip the normal five-pixel click/drag threshold.
-                    if !ui.timeline.dragged { continue; }
+                    if !ui.timeline.dragged {
+                        continue;
+                    }
                     let frame = ui.frame();
                     for &(i, rect) in &ui.timeline.cards {
                         if let Some(old) = previous.get(&i) {
-                            assert_eq!((rect[2], rect[3]), (old[2], old[3]),
-                                "node {} changed size while panning at {zoom}", MAP.nodes[i].id);
+                            assert_eq!(
+                                (rect[2], rect[3]),
+                                (old[2], old[3]),
+                                "node {} changed size while panning at {zoom}",
+                                MAP.nodes[i].id
+                            );
                             if step > 3 {
                                 assert!((rect[axis] - old[axis] - 2.).abs() < 0.02);
                             }
                             checked += 1;
                         }
                     }
-                    assert!(frame.quads.iter().filter(|q| q.thumbnail).all(|q| q.standard_art));
+                    assert!(
+                        frame
+                            .quads
+                            .iter()
+                            .filter(|q| q.thumbnail)
+                            .all(|q| q.standard_art)
+                    );
                     previous = ui.timeline.cards.iter().copied().collect();
                 }
                 assert!(checked > 100, "insufficient panning coverage at {zoom}");
@@ -1542,31 +1690,79 @@ mod tests {
         let current = MAP.scenes["chapter3.15340"];
         ui.timeline.focus(current);
         ui.frame();
-        let rect = ui.timeline.cards.iter().find(|(i, _)| *i == current).unwrap().1;
+        let rect = ui
+            .timeline
+            .cards
+            .iter()
+            .find(|(i, _)| *i == current)
+            .unwrap()
+            .1;
         let pointer = (rect[0] + rect[2] / 2., rect[1] + rect[3] / 2.);
         ui.timeline.scale_to(0.3, pointer);
         ui.frame();
-        let before: Vec<_> = ui.timeline.compact.stops.iter().map(|s| (s.index, s.node, s.picture)).collect();
+        let before: Vec<_> = ui
+            .timeline
+            .compact
+            .stops
+            .iter()
+            .map(|s| (s.index, s.node, s.picture))
+            .collect();
         ui.timeline.press(pointer);
         ui.timeline.pointer_moved((pointer.0 + 10., pointer.1));
         ui.frame();
-        assert!(before.iter().copied().eq(ui.timeline.compact.stops.iter().map(|s| (s.index, s.node, s.picture))));
+        assert!(
+            before.iter().copied().eq(ui
+                .timeline
+                .compact
+                .stops
+                .iter()
+                .map(|s| (s.index, s.node, s.picture)))
+        );
         ui.timeline.release();
         // A fresh wheel gesture may return to a previously cached scale with
         // a different node under the pointer; that anchor still takes priority.
-        let held = ui.timeline.compact.stops.iter().find(|s| s.picture && s.node != current).unwrap().node;
+        let held = ui
+            .timeline
+            .compact
+            .stops
+            .iter()
+            .find(|s| s.picture && s.node != current)
+            .unwrap()
+            .node;
         ui.timeline.anchor = Some((held, true));
         ui.timeline.prepare_compact();
-        assert!(!ui.timeline.compact.stops.iter().find(|s| s.node == held).unwrap().picture);
+        assert!(
+            !ui.timeline
+                .compact
+                .stops
+                .iter()
+                .find(|s| s.node == held)
+                .unwrap()
+                .picture
+        );
         ui.timeline.anchor = None;
         ui.timeline.prepare_compact();
-        assert!(!ui.timeline.compact.stops.iter().find(|s| s.node == held).unwrap().picture);
+        assert!(
+            !ui.timeline
+                .compact
+                .stops
+                .iter()
+                .find(|s| s.node == held)
+                .unwrap()
+                .picture
+        );
         let fork = MAP.points.iter().position(|p| !p.rows.is_empty()).unwrap();
         ui.timeline.folded.insert(fork);
         ui.timeline.visible = MAP.visible(&ui.timeline.folded);
         ui.timeline.prepare_compact();
         assert!(ui.timeline.visible.iter().any(|visible| !visible));
-        assert!(ui.timeline.compact.stops.iter().all(|s| ui.timeline.visible[s.node]));
+        assert!(
+            ui.timeline
+                .compact
+                .stops
+                .iter()
+                .all(|s| ui.timeline.visible[s.node])
+        );
     }
 
     fn advance_until(ui: &mut Ui, reached: impl Fn(&Ui) -> bool) {
@@ -1700,7 +1896,12 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Timeline));
         let frame = ui.frame();
-        let word = frame.text.iter().find(|t| t.value == "节点" && t.id == "tl-node-word").unwrap().rect;
+        let word = frame
+            .text
+            .iter()
+            .find(|t| t.value == "节点" && t.id == "tl-node-word")
+            .unwrap()
+            .rect;
         let inside = (word[0] + 7., word[1] + 12.);
         let number = (word[0] - 18., inside.1);
         let suffix = (word[0] + word[2] + 7., inside.1);
@@ -1744,8 +1945,18 @@ mod tests {
         ui.timeline_control(Control::Pick(menu));
         assert_eq!(ui.timeline.current, MAP.start);
         let frame = ui.frame();
-        assert!(!frame.text.iter().any(|t| matches!(t.id.as_str(), "tl-route" | "tl-position")));
-        assert!(frame.text.iter().any(|t| t.id == "tl-title" && t.value == "剧情时间线"));
+        assert!(
+            !frame
+                .text
+                .iter()
+                .any(|t| matches!(t.id.as_str(), "tl-route" | "tl-position"))
+        );
+        assert!(
+            frame
+                .text
+                .iter()
+                .any(|t| t.id == "tl-title" && t.value == "剧情时间线")
+        );
         assert!(!ui.resume_path().exists());
         ui.timeline_key(&Key::Named(NamedKey::Enter));
         assert_eq!(ui.view, View::Timeline);
@@ -1810,10 +2021,9 @@ mod tests {
         ui.timeline.focus(fork);
         let frame = ui.frame();
         let prefix = format!("tl-answer-{fork}-");
-        let activities = frame
-            .text
-            .iter()
-            .filter(|t| t.id.starts_with(&prefix) && t.value == MAP.nodes[fork].options[activity].text);
+        let activities = frame.text.iter().filter(|t| {
+            t.id.starts_with(&prefix) && t.value == MAP.nodes[fork].options[activity].text
+        });
         assert_eq!(activities.count(), 1);
         let kotomi = MAP.route_ids[MAP.scenes["chapter2.kotomi.03000010"]];
         ui.timeline_control(Control::Route(Some(kotomi)));

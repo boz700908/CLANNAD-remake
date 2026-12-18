@@ -185,9 +185,7 @@ struct Layout {
 impl Dialog {
     fn layout(&self) -> Layout {
         // Match the 1280 × 720 preview. A short question needs no reserved body row.
-        let width = if self.question.chars().count() <= 8
-            && self.detail.lines().count() <= 1
-        {
+        let width = if self.question.chars().count() <= 8 && self.detail.lines().count() <= 1 {
             414.
         } else if self.portrait.is_some() {
             458.
@@ -424,13 +422,24 @@ impl Ui {
             ),
             ResetScope::All => (
                 "恢复所有设置？".into(),
-                if cfg!(target_os = "android") { "所有环境设置和文字样式将恢复默认。\n存档和已读记录会保留。" } else { "所有环境设置、文字样式和窗口模式将恢复默认。\n存档和已读记录会保留。" },
+                if cfg!(target_os = "android") {
+                    "所有环境设置和文字样式将恢复默认。\n存档和已读记录会保留。"
+                } else {
+                    "所有环境设置、文字样式和窗口模式将恢复默认。\n存档和已读记录会保留。"
+                },
                 "恢复全部设置",
                 None,
             ),
             ResetScope::Page(i) => {
                 let (name, detail) = match i {
-                    0 => ("显示", if cfg!(target_os = "android") { "画面动画、不透明度和帧率限制将恢复默认。" } else { "窗口模式、动画、不透明度和帧率限制将恢复默认。" }),
+                    0 => (
+                        "显示",
+                        if cfg!(target_os = "android") {
+                            "画面动画、不透明度和帧率限制将恢复默认。"
+                        } else {
+                            "窗口模式、动画、不透明度和帧率限制将恢复默认。"
+                        },
+                    ),
                     1 => ("阅读", "文字速度、自动阅读、快进等选项将恢复默认。"),
                     2 => (
                         "声音",
@@ -501,7 +510,11 @@ impl Ui {
         self.draw_overlay_confirmation(frame, self.reset_dialog(scope));
     }
 
-    pub(super) fn draw_hd_confirmation(&mut self, frame: &mut Frame, prompt: super::hd_row::Prompt) {
+    pub(super) fn draw_hd_confirmation(
+        &mut self,
+        frame: &mut Frame,
+        prompt: super::hd_row::Prompt,
+    ) {
         use super::hd_row::Prompt;
         let (question, detail, accept) = match prompt {
             Prompt::Install => (
@@ -525,15 +538,18 @@ impl Ui {
                 "重新导入",
             ),
         };
-        self.draw_overlay_confirmation(frame, Dialog {
-            question: question.into(),
-            detail,
-            accept,
-            yes: Action::PickHd,
-            no: Action::Back,
-            portrait: None,
-            danger: false,
-        });
+        self.draw_overlay_confirmation(
+            frame,
+            Dialog {
+                question: question.into(),
+                detail,
+                accept,
+                yes: Action::PickHd,
+                no: Action::Back,
+                portrait: None,
+                danger: false,
+            },
+        );
     }
 
     fn draw_overlay_confirmation(&mut self, frame: &mut Frame, dialog: Dialog) {
@@ -635,10 +651,7 @@ impl Ui {
             );
             let cancel = matches!(
                 &action,
-                Action::Hd(HdControl::Cancel)
-                    | Action::CancelReset
-                    | Action::Back
-                    | Action::ArchiveDecide(false)
+                Action::CancelReset | Action::Back | Action::ArchiveDecide(false)
             );
             let spoken = if cancel {
                 format!("{}，{}，{label}", dialog.question, dialog.detail)
@@ -651,96 +664,6 @@ impl Ui {
                 rect,
                 action,
             ));
-        }
-    }
-}
-
-fn draw_sections(
-    f: &mut Frame,
-    paper: &Paper,
-    layout: &Layout,
-    prompt: &Prompt,
-    focus: Rect,
-    hover: Option<(f32, f32)>,
-    buttons: &mut Vec<Button>,
-) {
-    let [x, y, width, _] = layout.card;
-    let left = x + 26.;
-    let col = (width - 52.) * 0.5;
-    let start = y + 111.;
-    let rows = prompt.sections.len().min(Prompt::PAGE_SIZE).div_ceil(2);
-    let end = start + rows as f32 * LINE_HEIGHT + 7.;
-    for line_y in [start - 8., end] {
-        paper.rule(f, [left, line_y, width - 52., 1.]);
-    }
-    for (i, section) in prompt.visible_sections().iter().enumerate() {
-        let rect = [
-            left + (i % 2) as f32 * col,
-            start + (i / 2) as f32 * LINE_HEIGHT,
-            col - 4.,
-            LINE_HEIGHT,
-        ];
-        let units: f32 = section
-            .chars()
-            .map(|c| if c.is_ascii() { 0.62 } else { 1. })
-            .sum();
-        let size = (rect[2] / units.max(1.)).min(16.);
-        label_at(
-            f,
-            format!("confirm_chapter_{i}"),
-            section,
-            rect,
-            size,
-            paper.muted,
-            false,
-        );
-    }
-    label_at(
-        f,
-        "confirm_supplement_hint",
-        "可多选 2× 或 4× ZIP，已有高清图不会降级。",
-        [left, end + 8., width - 52., 27.],
-        17.,
-        paper.muted,
-        false,
-    );
-    if prompt.page_count() <= 1 {
-        return;
-    }
-    let mid = x + width / 2.;
-    let top = end + 37.;
-    label_at(
-        f,
-        "confirm_page",
-        format!("{} / {}", prompt.page + 1, prompt.page_count()),
-        [mid - 40., top + 3., 80., 25.],
-        16.,
-        paper.accent,
-        false,
-    );
-    for (id, delta, dx, enabled) in [
-        ("hd_previous", -1, -84., prompt.page > 0),
-        ("hd_next", 1, 40., prompt.page + 1 < prompt.page_count()),
-    ] {
-        let rect = [mid + dx, top, 44., 32.];
-        let active = enabled && (rect == focus || hover.is_some_and(|p| contains(rect, p)));
-        if active {
-            rounded(f, rect, color(paper.accent, 0.18), 16., 0.);
-        }
-        let label = if delta < 0 { "〈" } else { "〉" };
-        label_at(
-            f,
-            id,
-            label,
-            [rect[0], top + 2., 44., 28.],
-            18.,
-            paper.accent,
-            true,
-        );
-        if enabled {
-            buttons.push(Button::new(rect, Action::Hd(HdControl::Page(delta))));
-        } else {
-            f.text.last_mut().unwrap().color[3] = 85;
         }
     }
 }

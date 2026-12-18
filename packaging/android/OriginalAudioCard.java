@@ -46,6 +46,7 @@ final class OriginalAudioCard extends ViewGroup {
         heading.setTextColor(0xff24463b);
         heading.setTypeface(Typeface.SERIF, Typeface.BOLD);
         heading.setIncludeFontPadding(false);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         headingRow.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         page = column();
         reading.addView(page);

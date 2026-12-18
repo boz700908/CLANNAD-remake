@@ -13,8 +13,10 @@ use unicode_segmentation::UnicodeSegmentation;
 const HISTORY_LINES: usize = 16;
 
 impl Ui {
-    #[cfg(not(target_os="android"))]
-    pub(crate) fn accessibility_panel(&self)->Vec<crate::dualscreen::AccessibleNode>{vec![]}
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn accessibility_panel(&self) -> Vec<crate::dualscreen::AccessibleNode> {
+        vec![]
+    }
     pub(crate) fn dualscreen_panel(&self) -> Panel {
         let node = self.engine.node();
         let japanese = self.settings.text_mode.primary() == FontTarget::Japanese;
@@ -30,8 +32,8 @@ impl Ui {
         // 主题与色相在**所有**模式都要带上：标题、面板、甚至读盘期，
         // 下屏都该保持同一张纸，不能因为切了个 View 就闪回默认蓝。
         let mut panel = Panel {
-            accessible:cfg!(feature="accessibility"),
-            a11y:self.accessibility_panel(),
+            accessible: cfg!(feature = "accessibility"),
+            a11y: self.accessibility_panel(),
             mode,
             theme: self.settings.subscreen_theme.key().to_owned(),
             hue: tint.map(|tint| tint.hue),
@@ -48,7 +50,11 @@ impl Ui {
         }
         let text = self.resolve_node_names(
             node,
-            if japanese { node.japanese() } else { &node.text },
+            if japanese {
+                node.japanese()
+            } else {
+                &node.text
+            },
             japanese,
         );
         let total = text.graphemes(true).count();
@@ -69,14 +75,10 @@ impl Ui {
         } else {
             self.resolve_node_names(node, node.japanese(), true)
         };
-        let date = if self.settings.show_date && self.director.state.date_visible() {
-            self.director.state.date.clone()
-        } else {
-            String::new()
-        };
+        let date = self.reading_date().unwrap_or_default();
         // 上游把日期和章节塞在同一串里（`4月24日 · 第十一章`、
         // `After Story · 六月的故事`）；副屏顶栏要左右两栏，在这里拆开。
-        let (date, chapter) = split_date(&date);
+        let (date, chapter) = split_date(date);
         panel.speaker = self.dialogue_speaker(node);
         panel.text = text;
         panel.reveal = reveal;

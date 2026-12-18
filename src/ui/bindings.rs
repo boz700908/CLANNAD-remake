@@ -180,7 +180,6 @@ impl Ui {
         })
     }
     pub fn key_pressed(&mut self, key: &Key) -> Signal {
-        if let Some(signal) = self.accessibility_key(key) { return signal; }
         if let Some(signal) = self.menu_key(key) {
             return signal;
         }

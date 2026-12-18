@@ -25,6 +25,9 @@ public final class GameActivity extends NativeActivity {
     static native void accessibilitySubscreenTouch(long id,int phase,float x,float y,long target);
     private AccessibilityBridge accessibility;
     private boolean accessibilitySetup=true;
+    private boolean gameResumed;
+    private int activeControllerId = -1, nativeWindowCount;
+    private android.os.Vibrator controllerVibrator;
     public synchronized boolean a11ySpeak(String text,long id){return accessibility!=null && accessibility.speak(text,id);}
     public synchronized int a11yStatus(long id){return accessibility==null?AccessibilityBridge.FAILED:accessibility.status(id);}
     public synchronized void a11yStop(){if(accessibility!=null)accessibility.stop();}
@@ -35,12 +38,49 @@ public final class GameActivity extends NativeActivity {
     }
     public void a11ySetClipboard(String text){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("CLANNAD",text));}
     public void a11yVibrate(int ms){runOnUiThread(()->{
+        if(!gameResumed || !hasWindowFocus() || nativeWindowCount != 0)return;
         android.os.Vibrator vibrator=(android.os.Vibrator)getSystemService(VIBRATOR_SERVICE);
-        if(vibrator==null||!vibrator.hasVibrator())return;
-        if(Build.VERSION.SDK_INT>=26)vibrator.vibrate(android.os.VibrationEffect.createOneShot(ms,android.os.VibrationEffect.DEFAULT_AMPLITUDE));
-        else vibrator.vibrate(ms);
+        pulse(vibrator, ms);
     });}
-    public void a11yNativeWindow(boolean open){if(accessibility!=null){if(open)accessibility.beginNativeWindow();else accessibility.endNativeWindow();}}
+    public void a11yControllerVibrate(int ms){runOnUiThread(()->{
+        if(!gameResumed || !hasWindowFocus() || nativeWindowCount != 0)return;
+        InputDevice pad=InputDevice.getDevice(activeControllerId);
+        if(pad==null)return;
+        controllerVibrator=Build.VERSION.SDK_INT>=31 ? pad.getVibratorManager().getDefaultVibrator() : pad.getVibrator();
+        pulse(controllerVibrator, ms);
+    });}
+    private static void pulse(android.os.Vibrator vibrator,int ms){
+        if(vibrator==null||!vibrator.hasVibrator()||ms<=0)return;
+        try{
+            if(Build.VERSION.SDK_INT>=26)vibrator.vibrate(android.os.VibrationEffect.createOneShot(Math.min(ms,1000),android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            else vibrator.vibrate(Math.min(ms,1000));
+        }catch(RuntimeException unsupported){/* Disconnected or unsupported hardware. */}
+    }
+    private void stopHaptics(){
+        android.os.Vibrator phone=(android.os.Vibrator)getSystemService(VIBRATOR_SERVICE);
+        cancelVibration(phone);
+        cancelVibration(controllerVibrator);
+        controllerVibrator=null;
+    }
+    private static void cancelVibration(android.os.Vibrator vibrator){
+        try{if(vibrator!=null)vibrator.cancel();}catch(RuntimeException unsupported){/* Device may have disconnected. */}
+    }
+    private void rememberController(InputDevice input){
+        if(input!=null && (input.supportsSource(InputDevice.SOURCE_GAMEPAD)
+                || input.supportsSource(InputDevice.SOURCE_JOYSTICK)))activeControllerId=input.getId();
+    }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        rememberController(event.getDevice());
+        return super.dispatchKeyEvent(event);
+    }
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event){
+        rememberController(event.getDevice());
+        return super.dispatchGenericMotionEvent(event);
+    }
+    public void a11yNativeWindow(boolean open){
+        runOnUiThread(()->{nativeWindowCount=Math.max(0,nativeWindowCount+(open?1:-1));if(open)stopHaptics();});
+        if(accessibility!=null){if(open)accessibility.beginNativeWindow();else accessibility.endNativeWindow();}
+    }
     @Override public void startActivityForResult(Intent intent,int request){
         a11yNativeWindow(true);
         try{super.startActivityForResult(intent,request);}catch(RuntimeException error){a11yNativeWindow(false);throw error;}
@@ -54,6 +94,7 @@ public final class GameActivity extends NativeActivity {
         }
         public void onInputDeviceChanged(int id) { onInputDeviceAdded(id); }
         public void onInputDeviceRemoved(int id) {
+            if(activeControllerId==id){stopHaptics();activeControllerId=-1;}
             if (controllers.get(id)) {
                 controllers.delete(id);
                 gamepadRemoved();
@@ -147,9 +188,15 @@ public final class GameActivity extends NativeActivity {
     }
     public int openOriginalResource(String uri) throws java.io.IOException { return originalAudio.open(uri); }
     public void originalAudioStatus(String state, String detail) {
-        originalAudio.status(state, detail);
-        if(accessibility!=null && "done".equals(state) && accessibilitySetup){accessibilitySetup=false;a11yNativeWindow(false);}
-        if (!"checking".equals(state)) runOnUiThread(() -> subscreen.gameReady("done".equals(state)));
+        runOnUiThread(() -> {
+            boolean setup=!"done".equals(state);
+            if(accessibility!=null && accessibilitySetup!=setup){
+                accessibilitySetup=setup;
+                a11yNativeWindow(setup);
+            }
+            originalAudio.status(state, detail);
+            if (!"checking".equals(state)) subscreen.gameReady(!setup);
+        });
     }
     private final HdArtwork hdArtwork = new HdArtwork(this);
 
@@ -247,6 +294,7 @@ public final class GameActivity extends NativeActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus)stopHaptics();
         if(accessibility!=null)accessibility.focused(hasFocus);
         if (hasFocus) enterFullscreen();
     }
@@ -296,6 +344,8 @@ public final class GameActivity extends NativeActivity {
 
     @Override
     protected void onPause() {
+        gameResumed=false;
+        stopHaptics();
         if(accessibility!=null){accessibility.resumed(false);accessibility.stop();}
         getWindow().getDecorView().removeCallbacks(refreshBudget);
         subscreen.suspend();
@@ -305,6 +355,7 @@ public final class GameActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        gameResumed=true;
         if(accessibility!=null)accessibility.resumed(true);
         refreshBudget.run();
         subscreen.resume();

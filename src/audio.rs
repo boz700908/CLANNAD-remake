@@ -17,6 +17,7 @@ use decoder::decode_audio;
 mod settings;
 pub(crate) mod setup;
 pub(crate) mod sources;
+#[cfg(target_os = "android")]
 pub(crate) use sources::take_failure as take_source_failure;
 use music::MusicSource;
 use clannad_remake::movies::TV_ENDING;

@@ -254,7 +254,7 @@ final class OriginalAudio {
                 return;
             }
             if (state.equals("checking") && step.equals("checking") && status != null) {
-                status.setText(detail);
+                if (!android.text.TextUtils.equals(status.getText(), detail)) status.setText(detail);
                 return;
             }
             problem = detail;
@@ -309,6 +309,7 @@ final class OriginalAudio {
             case "checking":
                 header.setText("正在核验原版资源");
                 status = text(problem, 15);
+                status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 page.addView(status);
                 break;
             case "error":

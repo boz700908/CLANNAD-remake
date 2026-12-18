@@ -26,7 +26,7 @@ pub enum SettingChange {
     HdArt,
     #[cfg(target_os = "android")]
     ImportHdArt,
-    #[cfg(target_os="android")]
+    #[cfg(target_os = "android")]
     ReaderHandoff,
     OriginalArt(bool),
     Fullscreen(bool),
@@ -56,6 +56,7 @@ pub(super) const SETTINGS_TABS: [(usize, &str); 6] = [
 
 impl Ui {
     pub(super) fn draw_settings(&mut self, f: &mut Frame) {
+        self.accessibility.choice_groups.clear();
         self.draw_settings_tabs(f);
         self.settings_footer(f);
         let start = self.settings_content_start(f);
@@ -183,9 +184,27 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            let name = if let Action::Setting(change) = &action {
-                format!("{}，{label}",Self::accessibility_setting_name(change))
-            } else {label.into()};
+            let heading = Self::settings_control_heading(f, id, rect).unwrap_or_else(|| {
+                if let Action::Setting(change) = &action {
+                    Self::accessibility_setting_name(change)
+                } else {
+                    id.into()
+                }
+            });
+            let name = format!("{heading}，{label}");
+            self.accessibility
+                .choice_groups
+                .push(super::accessibility::ChoiceGroup {
+                    id: id.into(),
+                    heading,
+                    rect,
+                    selected: usize::from(value),
+                    choices: vec![
+                        (if !value { label } else { "关闭" }.into(), action.clone()),
+                        (if value { label } else { "开启" }.into(), action.clone()),
+                    ],
+                    activate: action.clone(),
+                });
             self.buttons.push(Button::named(id, name, rect, action));
         }
     }
@@ -207,7 +226,8 @@ impl Ui {
     }
     fn draw_display_settings(&mut self, f: &mut Frame) {
         let animated = !self.settings.no_window_animation;
-        let row_y = |row: u8| 236. + 48. * (f32::from(row) - f32::from(cfg!(target_os = "android")));
+        let row_y =
+            |row: u8| 236. + 48. * (f32::from(row) - f32::from(cfg!(target_os = "android")));
         if !cfg!(target_os = "android") {
             Self::settings_label(f, "display_mode_label", "画面模式", row_y(0));
             let selected = usize::from(self.settings.fullscreen);
@@ -261,7 +281,8 @@ impl Ui {
                 MUTED,
             );
         }
-        let show_hd = !original && (cfg!(target_os = "android") || crate::render::hd_art::available());
+        let show_hd =
+            !original && (cfg!(target_os = "android") || crate::render::hd_art::available());
         if show_hd {
             Self::settings_label(f, "hd_art_label", "高清素材", row_y(2));
             #[cfg(target_os = "android")]
@@ -309,7 +330,16 @@ impl Ui {
             !self.settings.no_window_animation,
             SettingChange::NoWindowAnimation,
         );
-        Self::settings_label(f, "click_skip_label", if cfg!(target_os = "android") { "轻点跳过转场" } else { "单击跳过转场" }, row_y(4));
+        Self::settings_label(
+            f,
+            "click_skip_label",
+            if cfg!(target_os = "android") {
+                "轻点跳过转场"
+            } else {
+                "单击跳过转场"
+            },
+            row_y(4),
+        );
         self.settings_toggle(
             f,
             "click_skip",
@@ -416,7 +446,11 @@ impl Ui {
                 self.settings.mark_choices,
                 SettingChange::MarkChoices,
             ),
-        ].into_iter().filter(|(id, _, _, _)| !cfg!(target_os = "android") || *id != "wheel_advance").enumerate() {
+        ]
+        .into_iter()
+        .filter(|(id, _, _, _)| !cfg!(target_os = "android") || *id != "wheel_advance")
+        .enumerate()
+        {
             let y = row_y(row as u8 + 3);
             Self::settings_label(f, &format!("{id}_label"), label, y);
             self.settings_toggle(f, id, 375., y, value, change);
@@ -441,19 +475,20 @@ impl Ui {
             18.,
             MUTED,
         );
-        if !cfg!(target_os = "android") { f.text(
-            "wheel_help",
-            match self.settings.bindings.owner("WheelDown") {
-                Some((crate::bindings::Shortcut::Advance, _)) => {
-                    "控制向下滚动是否推进对话。".into()
-                }
-                Some((group, _)) => format!("向下滚动可{}", group.title()),
-                None => "滚轮向下未绑定".into(),
-            },
-            [510., row_y(4) + 8., 290., 30.],
-            18.,
-            MUTED,
-        );
+        if !cfg!(target_os = "android") {
+            f.text(
+                "wheel_help",
+                match self.settings.bindings.owner("WheelDown") {
+                    Some((crate::bindings::Shortcut::Advance, _)) => {
+                        "控制向下滚动是否推进对话。".into()
+                    }
+                    Some((group, _)) => format!("向下滚动可{}", group.title()),
+                    None => "滚轮向下未绑定".into(),
+                },
+                [510., row_y(4) + 8., 290., 30.],
+                18.,
+                MUTED,
+            );
         }
         self.settings_preview(f, "reading", [835., 236., 310., 250.], true);
         self.button(
@@ -524,7 +559,8 @@ impl Ui {
             self.settings.text_mode,
             [x + 16., y + 46., w - 32., h - 56.],
             22.,
-            1, &self.font_preferences,
+            1,
+            &self.font_preferences,
         );
         // Anchor the speaker badge to the actual text, including bilingual
         // layouts, instead of leaving it at a fixed height over a short line.

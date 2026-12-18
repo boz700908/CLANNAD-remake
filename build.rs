@@ -464,7 +464,9 @@ pub fn art(resource:&str)->Option<&'static Art>{
     );
     println!("cargo:rerun-if-changed=assets/cinematics/tv-ending");
     println!("cargo:rerun-if-changed=tools/import_tv_ending.py");
-    let tv_folder = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("tv-ending");
+    println!("cargo:rerun-if-env-changed=CLANNAD_TV_ENDING_CACHE");
+    let tv_folder = env::var_os("CLANNAD_TV_ENDING_CACHE").map(PathBuf::from)
+        .unwrap_or_else(|| base.join(".build-deps").join("tv-ending"));
     let python = if cfg!(windows) { "python" } else { "python3" };
     let status = Command::new(python).arg("tools/import_tv_ending.py").arg(&tv_folder)
         .current_dir(&base).status().expect("Python is required to prepare the ending movie");

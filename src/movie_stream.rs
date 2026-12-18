@@ -19,16 +19,17 @@ pub(crate) struct Files {
     pub(crate) audio: Option<std::io::Result<crate::audio::original::OriginalAudio>>,
 }
 impl Files {
-    pub fn find(root: &Path, _cancel: &AtomicBool) -> Result<Self> {
+    pub fn find(_root: &Path, _cancel: &AtomicBool) -> Result<Self> {
+        #[allow(unused_mut)] // SAF populates these fields only on Android.
         let mut files = Self::default();
         #[cfg(target_os = "android")]
-        if crate::audio::documents::is_uri(root) {
+        if crate::audio::documents::is_uri(_root) {
             use sha2::{Digest, Sha256};
             // Use the same SAF traversal for access, resolution and change detection.
             let mut tree = std::collections::BTreeMap::new();
             let mut complete = true;
             let mut audio = Vec::new();
-            crate::audio::documents::walk_with_metadata(root, _cancel, false, |name, uri, stamp| {
+            crate::audio::documents::walk_with_metadata(_root, _cancel, false, |name, uri, stamp| {
                 if let Some(stamp) = stamp {
                     tree.insert((name.to_owned(), uri.clone()), stamp);
                 } else {
@@ -48,7 +49,7 @@ impl Files {
             })?;
             anyhow::ensure!(!files.by_name.is_empty(), "所选目录缺少原版文本和影片");
             // Preserve duplicate-name errors until an original audio provider is actually needed.
-            files.audio = Some(crate::audio::original::OriginalAudio::from_documents(root, audio));
+            files.audio = Some(crate::audio::original::OriginalAudio::from_documents(_root, audio));
             if complete {
                 let entries: Vec<_> = tree.into_iter().collect();
                 files.tree_stamp = Some(format!("{:x}", Sha256::digest(serde_json::to_vec(&entries)?)));
