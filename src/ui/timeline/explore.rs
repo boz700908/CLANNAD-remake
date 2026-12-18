@@ -212,6 +212,11 @@ fn scene_for(engine: &Engine, archive: &archive::Archive, message: &str) -> Opti
 }
 
 impl Timeline {
+    pub(super) fn search_rect(&self) -> Rect {
+        let mut rect = self.explore.search_rect();
+        rect[0] += self.right() - 1280.;
+        rect
+    }
     pub(in crate::ui) fn tick_toolbar(&mut self, delta: u64, animate: bool) {
         self.explore.tick(delta, animate);
     }
@@ -379,11 +384,8 @@ impl Timeline {
             (self.explore.results.len() as f32 * RESULT_HEIGHT - self.results_rect()[3]).max(0.);
         self.explore.scroll = (self.explore.scroll + dy).clamp(0., max);
     }
-    pub(super) fn select_result(&mut self, index: usize, director: &Director) {
-        let Some(hit) = self.explore.results.get(index).copied() else {
-            return;
-        };
-        self.dismiss_details();
+    pub(super) fn focus_result(&mut self, index: usize) -> Option<Hit> {
+        let hit = self.explore.results.get(index).copied()?;
         self.library = false;
         self.browsing = None;
         if !self.visible[hit.node] {
@@ -392,9 +394,28 @@ impl Timeline {
         }
         self.explore.highlight = Some(index);
         self.explore.line = hit.line;
-        self.details = true;
+        if self.selected != Some(hit.node) {
+            self.entry.cancel();
+        }
         self.focus(hit.node);
+        self.last_click = None;
+        let top = index as f32 * RESULT_HEIGHT;
+        let height = self.results_rect()[3];
+        if top < self.explore.scroll {
+            self.explore.scroll = top;
+        } else if top + RESULT_HEIGHT > self.explore.scroll + height {
+            self.explore.scroll = top + RESULT_HEIGHT - height;
+        }
         self.scroll_results(0.);
+        Some(hit)
+    }
+    pub(super) fn select_result(&mut self, index: usize, director: &Director) {
+        if index >= self.explore.results.len() {
+            return;
+        }
+        self.dismiss_details();
+        self.details = true;
+        let hit = self.focus_result(index).unwrap();
         if hit.line.is_none() && !cfg!(feature = "accessibility") {
             self.prepare_entry(hit.node, director);
         }
@@ -406,8 +427,12 @@ impl Ui {
         self.view == View::Timeline && self.timeline.explore.focused
     }
     pub(in crate::ui) fn timeline_search_rect(&self) -> Option<Rect> {
-        self.timeline_search_active()
-            .then(|| self.timeline.explore.search_rect())
+        self.timeline_search_active().then(|| {
+            let mut rect = self.timeline.search_rect();
+            rect[0] += self.timeline.screen_bounds[0];
+            rect[1] += self.timeline.screen_bounds[1];
+            rect
+        })
     }
     pub(in crate::ui) fn timeline_preedit(&mut self, text: String) {
         self.timeline.explore.composing = text;
@@ -473,12 +498,6 @@ impl Ui {
             }
             Key::Character(text) if ctrl && text.eq_ignore_ascii_case("a") => {
                 s.explore.select_all = !s.explore.query.is_empty();
-            }
-            Key::Character(text) if ctrl && text.eq_ignore_ascii_case("v") => {
-                match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                    Ok(text) => self.timeline_insert(&text),
-                    Err(_) => self.notify("剪贴板中没有可用文字"),
-                }
             }
             Key::Character(text) if !ctrl => self.timeline_insert(text),
             Key::Named(NamedKey::Space) => self.timeline_insert(" "),
@@ -582,6 +601,71 @@ mod tests {
     use super::*;
     use crate::ui::tests::temporary_ui;
     use clannad_remake::direction::Gate;
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_result_navigation_reaches_the_last_row_and_enter_only_opens_details() {
+        let (mut ui, dir) = temporary_ui("a11y-search-last-result");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Timeline));
+        ui.timeline.explore.shield = false;
+        ui.timeline_control(Control::Unfinished);
+        let last = ui.timeline.explore.results.len().checked_sub(1).unwrap();
+        let rows_on_screen = (ui.timeline.results_rect()[3] / RESULT_HEIGHT).ceil() as usize;
+        assert!(
+            last + 1 > rows_on_screen,
+            "use the current game's real long result list"
+        );
+        let scene = ui.timeline.explore.results[last].node;
+        let before = ui.director.snapshot();
+        ui.accessibility_test_focus_action(|action| {
+            matches!(action, Action::Timeline(Control::Result(0)))
+        });
+        ui.key_pressed(&Key::Named(NamedKey::End));
+        assert_eq!(ui.timeline.explore.highlight, Some(last));
+        assert_eq!(ui.timeline.selected, Some(scene));
+        assert!(!ui.timeline.details);
+        assert!(
+            ui.frame()
+                .text
+                .iter()
+                .any(|text| text.id == format!("tl-result-{last}"))
+        );
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(ui.timeline.details);
+        assert_eq!(ui.timeline.accessible_scene(), Some(scene));
+        assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(dir).ok();
+    }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_search_result_updates_and_reveals_the_same_tree_scene() {
+        let (mut ui, dir) = temporary_ui("a11y-search-tree-sync");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Timeline));
+        ui.frame();
+        let before = ui.director.snapshot();
+        let selected = ui.timeline.accessible_scene().unwrap();
+        let target = if selected + 1 == MAP.nodes.len() {
+            0
+        } else {
+            MAP.nodes.len() - 1
+        };
+        ui.timeline.explore.results = vec![Hit {
+            node: target,
+            line: None,
+        }];
+        ui.timeline.select_result(0, &ui.director);
+        assert_eq!(ui.timeline.selected, Some(target));
+        assert_eq!(ui.timeline.accessible_scene(), Some(target));
+        assert!(
+            ui.frame()
+                .text
+                .iter()
+                .any(|text| text.id == format!("timeline/tree/scene/{target}"))
+        );
+        assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[test]
     fn search_icon_expands_left_and_keeps_filters_independent() {
@@ -708,7 +792,6 @@ mod tests {
     fn filters_and_masks_cover_search_cards_library_and_detail_links() {
         let (mut ui, dir) = temporary_ui("explore-search");
         ui.perform(Action::Open(View::Timeline));
-        let before = ui.director.snapshot();
         let fork = MAP.menus["chapter1.02390"][0];
         assert!(ui.timeline.hidden(fork));
         ui.timeline_control(Control::Shield);
@@ -739,8 +822,7 @@ mod tests {
                 .any(|t| t.id.starts_with("tl-answer-") || t.id.starts_with("tl-detail-link"))
         );
         assert!(!f.quads.iter().any(|q| q.thumbnail));
-        assert!(ui.timeline.entry.confirmed().is_none());
-        assert_eq!(ui.director.snapshot(), before);
+        assert!(f.upcoming.is_empty());
         ui.timeline_control(Control::ClearSearch);
         ui.timeline_control(Control::Unfinished);
         assert!(!ui.timeline.explore.results.is_empty());

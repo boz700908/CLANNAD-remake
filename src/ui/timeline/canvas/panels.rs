@@ -295,6 +295,31 @@ fn detail_button(
     f.text.last_mut().unwrap().color = ink(if enabled { PAPER_INK } else { [108, 117, 110] });
 }
 
+fn detail_text(
+    f: &mut Frame,
+    buttons: &mut Vec<Button>,
+    key: &str,
+    text: &str,
+    rect: Rect,
+    size: f32,
+) {
+    label(
+        f,
+        key,
+        &short(text, rect[2], size),
+        rect,
+        size,
+        ink(PAPER_INK),
+    );
+    if cfg!(feature = "accessibility") {
+        buttons.push(Button::named(
+            format!("timeline/details/text/{key}"),
+            text,
+            rect,
+            Action::Ignore,
+        ));
+    }
+}
 pub(super) fn details(
     f: &mut Frame,
     b: &mut Vec<Button>,
@@ -306,9 +331,10 @@ pub(super) fn details(
 ) {
     let p = &MAP.points[i];
     let y = s.bottom();
+    let dx = s.right() - 1280.;
     let route = &MAP.routes[MAP.route_ids[i]];
-    f.rect([0., y, 1280., 680. - y], color(PAPER, 1.));
-    f.rect([0., y, 1280., 1.], color(RULE, 1.));
+    f.rect([0., y, s.right(), s.footer() - y], color(PAPER, 1.));
+    f.rect([0., y, s.right(), 1.], color(RULE, 1.));
     let line = s.explore.line();
     let hidden_scene = s.hidden(i);
     let masked = hidden_scene && line.is_none();
@@ -336,7 +362,7 @@ pub(super) fn details(
         "从这里阅读"
     };
     // Keep the lower strip free for branch links and the dialogue preview.
-    let read = [1076., y + 13., 143., 38.];
+    let read = [dx + 1076., y + 13., 143., 38.];
     let hover = contains(read, pointer);
     let green = if hover { [39, 91, 68] } else { [55, 105, 81] };
     rounded_all_corners(f, read, color(green, 1.), 7., 0.);
@@ -344,7 +370,7 @@ pub(super) fn details(
     f.styled_text(
         "tl-read",
         action,
-        [1084., y + 20., 103., 24.],
+        [dx + 1084., y + 20., 103., 24.],
         15.,
         ink(white),
         TextStyle {
@@ -353,7 +379,12 @@ pub(super) fn details(
         },
     );
     f.icon(
-        [if hover { 1192. } else { 1189. }, y + 23., 18., 18.],
+        [
+            if hover { dx + 1192. } else { dx + 1189. },
+            y + 23.,
+            18.,
+            18.,
+        ],
         UiIcon::Forward,
         color(white, 1.),
     );
@@ -363,12 +394,12 @@ pub(super) fn details(
         read,
         Action::Timeline(Control::Read),
     ));
-    let close = [1230., y + 14., 36., 36.];
+    let close = [dx + 1230., y + 14., 36., 36.];
     if contains(close, pointer) {
         rounded_all_corners(f, close, color([223, 231, 219], 1.), 18., 0.);
     }
     f.icon(
-        [1239., y + 23., 18., 18.],
+        [dx + 1239., y + 23., 18., 18.],
         UiIcon::Close,
         color([86, 115, 98], 1.),
     );
@@ -412,12 +443,12 @@ pub(super) fn details(
         (true, false) => "取消收藏场景",
         (false, false) => "收藏场景",
     };
-    let star = [921., y + 13., 144., 38.];
+    let star = [dx + 921., y + 13., 144., 38.];
     let hover = contains(star, pointer);
     if hover {
         rounded_all_corners(f, star, color([223, 231, 219], 1.), 7., 0.);
     }
-    let x = if saved { 931. } else { 946. };
+    let x = if saved { dx + 931. } else { dx + 946. };
     let fill = if saved {
         Some([214, 156, 66])
     } else {
@@ -444,7 +475,7 @@ pub(super) fn details(
         entry.and_then(|n| n.voice.as_ref())
     };
     if let Some(id) = voice {
-        let rect = [877., y + 15., 34., 34.];
+        let rect = [dx + 877., y + 15., 34., 34.];
         let playing = audio.previewing_clip(id);
         if playing || contains(rect, pointer) {
             rounded_all_corners(f, rect, color([212, 227, 213], 1.), 17., 0.);
@@ -455,7 +486,7 @@ pub(super) fn details(
         } else {
             UiIcon::Listen
         };
-        f.icon([885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
+        f.icon([dx + 885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
         if Audio::voice_available(id) {
             b.push(Button::named(
                 "timeline/details/voice",
@@ -493,21 +524,19 @@ pub(super) fn details(
         13.,
         ink(PAPER_INK),
     );
-    label(
+    detail_text(
         f,
+        b,
         "tl-detail-title",
-        &short(
-            if hidden_scene {
-                "收藏台词"
-            } else {
-                &MAP.nodes[i].title
-            },
-            680.,
-            21.,
-        ),
+        if hidden_scene {
+            "收藏台词"
+        } else if MAP.nodes[i].accessible_title.is_empty() {
+            &MAP.nodes[i].title
+        } else {
+            &MAP.nodes[i].accessible_title
+        },
         [180., y + 24., 685., 32.],
         21.,
-        ink(PAPER_INK),
     );
     f.text
         .last_mut()
@@ -515,13 +544,13 @@ pub(super) fn details(
         .set_fixed_font(crate::ui::extras::SERIF);
     if let Some(l) = line {
         let (speaker, content) = l.caption(engine);
-        label(
+        detail_text(
             f,
+            b,
             "tl-line-preview",
-            &short(&format!("{speaker}　{content}"), 1040., 16.),
+            &format!("{speaker}　{content}"),
             [180., y + 61., 1060., 32.],
             16.,
-            ink(PAPER_INK),
         );
         return;
     }
@@ -607,13 +636,13 @@ pub(super) fn details(
     if links.is_empty()
         && let Some(node) = entry
     {
-        label(
+        detail_text(
             f,
+            b,
             "tl-scene-preview",
-            &short(&format!("{}　{}", node.speaker, node.text), 1040., 16.),
+            &format!("{}　{}", node.speaker, node.text),
             [180., y + 61., 1060., 32.],
             16.,
-            ink(PAPER_INK),
         );
     }
     let pages = links.len().div_ceil(4).max(1);
@@ -638,7 +667,7 @@ pub(super) fn details(
             b,
             "tl-detail-prev",
             "‹",
-            [1092., y + 62., 34., 31.],
+            [s.right() - 188., y + 62., 34., 31.],
             Control::DetailPage(-1),
             s.detail_page > 0,
         );
@@ -646,7 +675,7 @@ pub(super) fn details(
             f,
             "tl-detail-page",
             &format!("{} / {pages}", s.detail_page + 1),
-            [1132., y + 66., 70., 25.],
+            [s.right() - 148., y + 66., 70., 25.],
             13.,
             ink([82, 103, 90]),
         );
@@ -655,7 +684,7 @@ pub(super) fn details(
             b,
             "tl-detail-next",
             "›",
-            [1208., y + 62., 34., 31.],
+            [s.right() - 72., y + 62., 34., 31.],
             Control::DetailPage(1),
             s.detail_page + 1 < pages,
         );

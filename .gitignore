@@ -3,10 +3,6 @@
 /dist/
 /artifacts/
 /assets/art-upscaled/
-# Original-game audio stays on the developer's machine; public builds use the player's copy.
-/assets/audio/*
-!/assets/audio/*.json
-!/assets/audio/menu-hover.wav
 /reference/
 /AGENTS.md
 
@@ -36,7 +32,6 @@
 !/tools/export_timeline.py
 !/tools/chapter_dates.py
 !/tools/package.py
-!/tools/verify_audio_policy.py
 !/tools/release_metadata.py
 !/tools/sign_windows_release.py
 !/tools/test_sign_windows_release.py
@@ -44,6 +39,12 @@
 *.log
 *.tmp
 __pycache__/
+
+# Original-game audio stays on the developer's machine; public builds use the player's copy.
+/assets/audio/*
+!/assets/audio/*.json
+!/assets/audio/menu-hover.wav
+!/tools/verify_audio_policy.py
 
 # Private development snapshots and local movies must never enter source releases.
 /assets/story/japanese.json
@@ -74,9 +75,5 @@ __pycache__/
 /assets/branding/clannad-wordmark.png
 /assets/branding/key-presented.png
 
-!/docs/accessibility-plan.md
-!/docs/accessibility-input-plan.md
-!/docs/accessibility-code-review.md
-!/docs/timeline-accessibility-plan.md
-!/docs/accessibility-macos-validation.md
-!/docs/accessibility-windows-validation.md
+!/tools/test_android_accessibility.py
+!/tools/test_current_game.py
