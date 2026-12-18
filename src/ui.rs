@@ -929,7 +929,7 @@ impl Ui {
                 }
             }
             Action::Back => {
-                if self.view == View::LegacyImport && self.legacy_import.running() {
+                if self.view == View::LegacyImport && self.legacy_import_back() {
                     return Signal::None;
                 }
                 if self.view == View::LegacyImport {

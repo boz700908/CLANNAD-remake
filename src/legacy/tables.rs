@@ -304,3 +304,46 @@ pub fn node_id(scene: &str, line: u32) -> Option<&'static str> {
 pub fn node_id_on_next_line(scene: &str, line: u32) -> Option<&'static str> {
     node_id(scene, line.checked_add(1)?)
 }
+
+/// Inverse of the import index. Repeated or unmapped addresses are read-only.
+#[derive(Clone, Copy, Debug)]
+pub struct Bookmark {
+    pub scene: &'static str,
+    pub line: u32,
+    pub ip: u32,
+}
+
+static BOOKMARKS: LazyLock<std::collections::HashMap<&'static str, Bookmark>> =
+    LazyLock::new(|| {
+        let mut records = include_bytes!("../../assets/legacy/bookmarks.bin").chunks_exact(8);
+        let mut index = std::collections::HashMap::new();
+        for (scene, lines) in &NODE_INDEX.scenes {
+            for (line, id) in lines {
+                let Some(row) = records.next() else {
+                    return Default::default();
+                };
+                let scene_no = u16::from_le_bytes(row[..2].try_into().unwrap());
+                let number = u16::from_le_bytes(row[2..4].try_into().unwrap()) as u32;
+                let ip = u32::from_le_bytes(row[4..].try_into().unwrap());
+                if scene[4..].parse::<u16>() != Ok(scene_no) || line.parse::<u32>() != Ok(number) {
+                    return Default::default();
+                }
+                index
+                    .entry(id.as_str())
+                    .and_modify(|old: &mut Bookmark| old.ip = 0)
+                    .or_insert(Bookmark {
+                        scene,
+                        line: number,
+                        ip,
+                    });
+            }
+        }
+        if records.next().is_some() {
+            return Default::default();
+        }
+        index
+    });
+
+pub fn bookmark(node: &str) -> Option<Bookmark> {
+    BOOKMARKS.get(node).copied()
+}

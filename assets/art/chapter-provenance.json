@@ -12832,22 +12832,22 @@
   },
   {
     "resource": "CGTM13H",
-    "prompt": "以 CGTM16H 统一同组服装、姿态及取景，沿用 CGTM13 的发型和表情。",
+    "prompt": "沿用 CGTM16H 的手势、衣袖和构图，保留 CGTM13H 的表情。",
     "reference": "reference/original/images/cgtm13h/cgtm13h.png",
     "references": [
       "reference/original/images/cgtm13h/cgtm13h.png",
-      "assets/art/april16-18/CGTM16H.png",
-      "assets/art/chapter-two/CGTM13.png"
+      "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM13H.png",
+      "assets/art/april16-18/CGTM16H.png"
     ],
     "alpha": true,
     "output": "assets/art/april16-18/CGTM13H.png",
-    "generator": "built-in image_gen + expression compositing",
+    "generator": "local expression compositing",
     "generated_source": "assets/art/april16-18/CGTM13H.png",
     "size": [
       1448,
       1086
     ],
-    "sha256": "8d46d748a3a342c42f39cfc89d7384c8672b080434f523688a6fec7af1d06802",
+    "sha256": "c2e5f927f4b9fde1f9287586d934d7dea80696b4d2ac915c001dad28c1d31793",
     "source_opaque_bounds": [
       233,
       79,
@@ -12855,7 +12855,7 @@
       960
     ],
     "opaque_bounds": [
-      260,
+      297,
       77,
       1236,
       1086
@@ -12867,20 +12867,21 @@
         "sha256": "fe1aaa610a63fab5d55c7a9e82620491d891911e77a46c3908393739fa76f56e"
       },
       {
-        "path": "assets/art/april16-18/CGTM16H.png",
-        "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
-        "role": "同组服装、姿态及构图母本"
+        "path": "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM13H.png",
+        "sha256": "8d46d748a3a342c42f39cfc89d7384c8672b080434f523688a6fec7af1d06802",
+        "role": "调整前的立绘，保留表情和造型"
       },
       {
-        "path": "assets/art/chapter-two/CGTM13.png",
-        "sha256": "0c6e69f35a1490c0236ebf369ef381584b8447bf1d3da18e53afe6e4aaf73d4f",
-        "role": "同朝向、同编号的校服表情"
+        "path": "assets/art/april16-18/CGTM16H.png",
+        "sha256": "4d283df4ba2bfb659ce6f4d26665dbe856ddb5edceafac83a0c931f821d105c3",
+        "role": "校服手放胸前标准图"
       }
     ],
-    "previous_sha256": "1ce10a72ce4fb1a200e2ccb59da97a215705f8f96f493273878697fd7f6ace9b",
+    "previous_sha256": "8d46d748a3a342c42f39cfc89d7384c8672b080434f523688a6fec7af1d06802",
     "mode": "RGBA",
-    "revision": "tomoyo-expression-16H-v1",
-    "status": "adopted"
+    "revision": "tomoyo-expression-16H-v6",
+    "status": "adopted",
+    "previous_revision": "tomoyo-expression-16H-v1"
   },
   {
     "resource": "CGTM14",
@@ -13034,12 +13035,12 @@
   },
   {
     "resource": "CGTM16H",
-    "prompt": "以 CGTM16H 统一同组服装、姿态及取景，沿用 CGTM16 的发型和表情。",
+    "prompt": "右手轻搭左侧衣领，放缓小臂与手背的角度，保持腕部自然衔接。调整指尖弧度与间距，保留表情、发型和服饰。",
     "reference": "reference/original/images/cgtm16h/cgtm16h.png",
     "references": [
       "reference/original/images/cgtm16h/cgtm16h.png",
-      "assets/art/style-trials/tomoyo-before-expression-v1/CGTM16H.png",
-      "assets/art/april16-18/CGTM16.png"
+      "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM16H.png",
+      "assets/art/style-trials/tomoyo-expression-16H-v5/CGTM16H.png"
     ],
     "alpha": true,
     "output": "assets/art/april16-18/CGTM16H.png",
@@ -13049,7 +13050,7 @@
       1448,
       1086
     ],
-    "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
+    "sha256": "4d283df4ba2bfb659ce6f4d26665dbe856ddb5edceafac83a0c931f821d105c3",
     "source_opaque_bounds": [
       233,
       79,
@@ -13057,7 +13058,7 @@
       960
     ],
     "opaque_bounds": [
-      260,
+      297,
       77,
       1236,
       1086
@@ -13069,39 +13070,40 @@
         "sha256": "bdddc73ea55bc14eb5eba8be47ba7bc449d7cbb59d39036b85c518af9955f197"
       },
       {
-        "path": "assets/art/style-trials/tomoyo-before-expression-v1/CGTM16H.png",
-        "sha256": "9f43d7069d2ddcc8336ebe7126fe9f663281e31c007195d2f67d580116924439",
-        "role": "手臂及衣袖姿势母本"
+        "path": "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM16H.png",
+        "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
+        "role": "调整前的立绘，保留表情和造型"
       },
       {
-        "path": "assets/art/april16-18/CGTM16.png",
-        "sha256": "dc9e7a88ffd64e2502b533a60c39ed804a89a92c4cc3a715d2154740624e77c3",
-        "role": "同朝向、同编号的校服表情"
+        "path": "assets/art/style-trials/tomoyo-expression-16H-v5/CGTM16H.png",
+        "sha256": "4cd0ff57ec38dd13e6503f4ddc47521f7af38cc4ae1e788e901d2f6c39151730",
+        "role": "手臂、手腕及袖口姿势参考"
       }
     ],
-    "previous_sha256": "9f43d7069d2ddcc8336ebe7126fe9f663281e31c007195d2f67d580116924439",
+    "previous_sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
     "mode": "RGBA",
-    "revision": "tomoyo-expression-16H-v1",
-    "status": "adopted"
+    "revision": "tomoyo-expression-16H-v6",
+    "status": "adopted",
+    "previous_revision": "tomoyo-expression-16H-v1"
   },
   {
     "resource": "CGTM18H",
-    "prompt": "以 CGTM16H 统一同组服装、姿态及取景，沿用 CGTM18 的发型和表情。",
+    "prompt": "沿用 CGTM16H 的手势、衣袖和构图，保留 CGTM18H 的表情。",
     "reference": "reference/original/images/cgtm18h/cgtm18h.png",
     "references": [
       "reference/original/images/cgtm18h/cgtm18h.png",
-      "assets/art/april16-18/CGTM16H.png",
-      "assets/art/chapter-two/CGTM18.png"
+      "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM18H.png",
+      "assets/art/april16-18/CGTM16H.png"
     ],
     "alpha": true,
     "output": "assets/art/april16-18/CGTM18H.png",
-    "generator": "built-in image_gen + expression compositing",
+    "generator": "local expression compositing",
     "generated_source": "assets/art/april16-18/CGTM18H.png",
     "size": [
       1448,
       1086
     ],
-    "sha256": "c0357f94d35114fe1aa6e1f228a390bed78600fbd27083e748f47c300eb69f4c",
+    "sha256": "43891b1dfc23eb4a59e973534ca3d30aaf122a4a0e32da3983ea2036ac4e50ff",
     "source_opaque_bounds": [
       233,
       79,
@@ -13109,7 +13111,7 @@
       960
     ],
     "opaque_bounds": [
-      260,
+      297,
       77,
       1236,
       1086
@@ -13121,20 +13123,21 @@
         "sha256": "d4e538d29e847088cf284ee576b307e92d20a09ffe9cbb8b2ba7ccc99cd91ff6"
       },
       {
-        "path": "assets/art/april16-18/CGTM16H.png",
-        "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
-        "role": "同组服装、姿态及构图母本"
+        "path": "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM18H.png",
+        "sha256": "c0357f94d35114fe1aa6e1f228a390bed78600fbd27083e748f47c300eb69f4c",
+        "role": "调整前的立绘，保留表情和造型"
       },
       {
-        "path": "assets/art/chapter-two/CGTM18.png",
-        "sha256": "4af5beb6c529ef8f650530744ffbac47f3ebc13585c8b05419e26f11b7cf4939",
-        "role": "同朝向、同编号的校服表情"
+        "path": "assets/art/april16-18/CGTM16H.png",
+        "sha256": "4d283df4ba2bfb659ce6f4d26665dbe856ddb5edceafac83a0c931f821d105c3",
+        "role": "校服手放胸前标准图"
       }
     ],
-    "previous_sha256": "b5a7858f5f672ff262d0d43f3c915ef09ddcd22cd5d5f410e517adeada2ccabf",
+    "previous_sha256": "c0357f94d35114fe1aa6e1f228a390bed78600fbd27083e748f47c300eb69f4c",
     "mode": "RGBA",
-    "revision": "tomoyo-expression-16H-v1",
-    "status": "adopted"
+    "revision": "tomoyo-expression-16H-v6",
+    "status": "adopted",
+    "previous_revision": "tomoyo-expression-16H-v1"
   },
   {
     "resource": "CGTM19",
@@ -30283,34 +30286,34 @@
     "reference": "reference/original/images/FGKT03A/FGKT03A.png",
     "character": "Kotomi Ichinose",
     "references": [
-      "reference/original/images/FGKT03A/FGKT03A.png",
-      "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03A.png"
+      "output/imagegen/fgkt03a-kotomi-current-sprite-v1.png",
+      "output/imagegen/fgkt03a-kotomi-violin-posture-v3.png"
     ],
     "reference_inputs": [
       {
-        "path": "reference/original/images/FGKT03A/FGKT03A.png",
-        "role": "原版表情与场景对照",
-        "sha256": "53157a3b230e86865a487d4a2dad654c9c8bc51a95108d7b40c544f1f65944c1"
+        "path": "output/imagegen/fgkt03a-kotomi-current-sprite-v1.png",
+        "role": "调整前的画面、神态与场景配色",
+        "sha256": "8025226cf83d84bf9a0a15bb8b61fca531fdff1bb853e0b823a7177279fd3ca5"
       },
       {
-        "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03A.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "175ea3d4e380a3e57830008f7cf30651f0d6be3ad13de6686fb9a45cff417222"
+        "path": "output/imagegen/fgkt03a-kotomi-violin-posture-v3.png",
+        "role": "已确认的持琴动作与水手服衣领",
+        "sha256": "b4d0828c8f1664c599d58fa7464a67edf84bf9e39c7007c9f34966ac3e27005d"
       }
     ],
     "alpha": false,
-    "variant": "室内窗边的琴美演奏小提琴。",
-    "prompt": "制作要求摘要：室内窗边的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-    "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgkt03a-kotomi-current-sprite-v1.png",
+    "variant": "教室窗边，琴美演奏小提琴，睁眼持弓。",
+    "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留睁眼持弓的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留教室窗边的光线、配色与斜向构图。",
+    "generator": "built-in image_gen + MiniMax Image color calibration",
+    "generated_source": "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png",
     "size": [
       1672,
       941
     ],
     "mode": "RGB",
-    "sha256": "8025226cf83d84bf9a0a15bb8b61fca531fdff1bb853e0b823a7177279fd3ca5",
-    "previous_sha256": "175ea3d4e380a3e57830008f7cf30651f0d6be3ad13de6686fb9a45cff417222",
-    "revision": "fgkt03-indoor-kotomi-current-sprite-v1",
+    "sha256": "2b66919cd9061d9411f097111475de2ac5d4dcdd2a5cf5a7e4c68bc2f8c75fd0",
+    "previous_sha256": "8025226cf83d84bf9a0a15bb8b61fca531fdff1bb853e0b823a7177279fd3ca5",
+    "revision": "fgkt03a-kotomi-minimax-matched-v1",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -30320,34 +30323,34 @@
     "reference": "reference/original/images/FGKT03B/FGKT03B.png",
     "character": "Kotomi Ichinose",
     "references": [
-      "reference/original/images/FGKT03B/FGKT03B.png",
-      "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03B.png"
+      "output/imagegen/fgkt03b-kotomi-current-sprite-v1.png",
+      "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png"
     ],
     "reference_inputs": [
       {
-        "path": "reference/original/images/FGKT03B/FGKT03B.png",
-        "role": "原版表情与场景对照",
-        "sha256": "56597a8079dbf786d839339ab09d9319740b742144563e8973056e566a3899a2"
+        "path": "output/imagegen/fgkt03b-kotomi-current-sprite-v1.png",
+        "role": "调整前的画面、神态与场景配色",
+        "sha256": "9f61d98f55fb102474e331539ad397b65633e9d1192ebd603ac998b0345f4e4c"
       },
       {
-        "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03B.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "67912cd1ab9c9b4c994fa883f420f8776547d7c9b5c4be933321f9395721d6f8"
+        "path": "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png",
+        "role": "同场景的睁眼演奏基准",
+        "sha256": "2b66919cd9061d9411f097111475de2ac5d4dcdd2a5cf5a7e4c68bc2f8c75fd0"
       }
     ],
     "alpha": false,
-    "variant": "室内窗边的琴美演奏小提琴。",
-    "prompt": "制作要求摘要：室内窗边的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-    "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgkt03b-kotomi-current-sprite-v1.png",
+    "variant": "教室窗边，琴美演奏小提琴，闭眼低弓、轻微微笑。",
+    "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留闭眼低弓、轻微微笑的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留教室窗边的光线、配色与斜向构图。",
+    "generator": "built-in image_gen + MiniMax Image color calibration",
+    "generated_source": "output/imagegen/fgkt03b-kotomi-violin-matched-v1.png",
     "size": [
       1672,
       941
     ],
     "mode": "RGB",
-    "sha256": "9f61d98f55fb102474e331539ad397b65633e9d1192ebd603ac998b0345f4e4c",
-    "previous_sha256": "67912cd1ab9c9b4c994fa883f420f8776547d7c9b5c4be933321f9395721d6f8",
-    "revision": "fgkt03-indoor-kotomi-current-sprite-v1",
+    "sha256": "dd15262caa8385f89f3c190d486561c96caba39b0610a25a79bf71e72fba6771",
+    "previous_sha256": "9f61d98f55fb102474e331539ad397b65633e9d1192ebd603ac998b0345f4e4c",
+    "revision": "fgkt03-kotomi-violin-matched-v1",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -30357,34 +30360,34 @@
     "reference": "reference/original/images/FGKT03C/FGKT03C.png",
     "character": "Kotomi Ichinose",
     "references": [
-      "reference/original/images/FGKT03C/FGKT03C.png",
-      "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03C.png"
+      "output/imagegen/fgkt03c-kotomi-current-sprite-v1.png",
+      "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png"
     ],
     "reference_inputs": [
       {
-        "path": "reference/original/images/FGKT03C/FGKT03C.png",
-        "role": "原版表情与场景对照",
-        "sha256": "f27c8fc376541f72610b55c4b67693d427006aa188a7b90690204802607a4b1d"
+        "path": "output/imagegen/fgkt03c-kotomi-current-sprite-v1.png",
+        "role": "调整前的画面、神态与场景配色",
+        "sha256": "0a01563d609f58fa687cce71ffc6b60e2a3e38adf08d9e51961a1eef202b8ccb"
       },
       {
-        "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03C.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "783f00f20099a5594bd17081dd2e8760dc827d9b5d023148198cc6b48c86413b"
+        "path": "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png",
+        "role": "同场景的睁眼演奏基准",
+        "sha256": "2b66919cd9061d9411f097111475de2ac5d4dcdd2a5cf5a7e4c68bc2f8c75fd0"
       }
     ],
     "alpha": false,
-    "variant": "室内窗边的琴美演奏小提琴。",
-    "prompt": "制作要求摘要：室内窗边的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-    "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgkt03c-kotomi-current-sprite-v1.png",
+    "variant": "教室窗边，琴美演奏小提琴，半睁眼、脸颊泛红、张口。",
+    "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留半睁眼、脸颊泛红、张口的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留教室窗边的光线、配色与斜向构图。",
+    "generator": "built-in image_gen + MiniMax Image color calibration",
+    "generated_source": "output/imagegen/fgkt03c-kotomi-violin-matched-v1.png",
     "size": [
       1672,
       941
     ],
     "mode": "RGB",
-    "sha256": "0a01563d609f58fa687cce71ffc6b60e2a3e38adf08d9e51961a1eef202b8ccb",
-    "previous_sha256": "783f00f20099a5594bd17081dd2e8760dc827d9b5d023148198cc6b48c86413b",
-    "revision": "fgkt03-indoor-kotomi-current-sprite-v1",
+    "sha256": "a6045b1c5da4731b6401bd15eb22f60948a430b03d77046a47a4e0d33713b98b",
+    "previous_sha256": "0a01563d609f58fa687cce71ffc6b60e2a3e38adf08d9e51961a1eef202b8ccb",
+    "revision": "fgkt03-kotomi-violin-matched-v1",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -36024,8 +36027,8 @@
     "reference": "reference/original/images/cgtm12h/cgtm12h.png",
     "references": [
       "reference/original/images/cgtm12h/cgtm12h.png",
-      "assets/art/april16-18/CGTM16H.png",
-      "assets/art/april16-18/CGTM12.png"
+      "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM12H.png",
+      "assets/art/april16-18/CGTM16H.png"
     ],
     "reference_inputs": [
       {
@@ -36034,26 +36037,26 @@
         "sha256": "c74e403ec17ebf4662c3993560fe9bc9d2c21d1955b6f24be02a79facdeaa652"
       },
       {
-        "path": "assets/art/april16-18/CGTM16H.png",
-        "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
-        "role": "同组服装、姿态及构图母本"
+        "path": "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM12H.png",
+        "sha256": "580db8ef5f9d7ea33b70e959d31d7ff754aa0f1bb720144b58be414e3c7ff4b2",
+        "role": "调整前的立绘，保留表情和造型"
       },
       {
-        "path": "assets/art/april16-18/CGTM12.png",
-        "sha256": "05270e52ad503ff129de33710fd950c18599e3014d26e80b1fbf2391ebf0464f",
-        "role": "同朝向、同编号的校服表情"
+        "path": "assets/art/april16-18/CGTM16H.png",
+        "sha256": "4d283df4ba2bfb659ce6f4d26665dbe856ddb5edceafac83a0c931f821d105c3",
+        "role": "校服手放胸前标准图"
       }
     ],
     "alpha": true,
     "variant": "Tomoyo Sakagami, long silver gray hair with black headband, open blue eyes, head gently tilted, small closed smile, visible sweat mark. Right hand spread over upper chest. Cream sailor uniform, burgundy trim and soft navy highneck.",
-    "prompt": "以 CGTM16H 统一同组服装、姿态及取景，沿用 CGTM12 的发型和表情。",
-    "generator": "built-in image_gen + expression compositing",
+    "prompt": "沿用 CGTM16H 的手势、衣袖和构图，保留 CGTM12H 的表情。",
+    "generator": "local expression compositing",
     "generated_source": "assets/art/april30/CGTM12H.png",
     "size": [
       1448,
       1086
     ],
-    "sha256": "580db8ef5f9d7ea33b70e959d31d7ff754aa0f1bb720144b58be414e3c7ff4b2",
+    "sha256": "c9b4c4164e63aa023e7a3a8ffc0a1e8e8f7e07d822c7da58988013257836ae97",
     "source_opaque_bounds": [
       233,
       79,
@@ -36061,15 +36064,16 @@
       960
     ],
     "opaque_bounds": [
-      260,
+      297,
       77,
       1236,
       1086
     ],
-    "previous_sha256": "9d6744b723155c427e502d7979886dee02bd3c428df3e466b33cef863a63f1eb",
+    "previous_sha256": "580db8ef5f9d7ea33b70e959d31d7ff754aa0f1bb720144b58be414e3c7ff4b2",
     "mode": "RGBA",
-    "revision": "tomoyo-expression-16H-v1",
-    "status": "adopted"
+    "revision": "tomoyo-expression-16H-v6",
+    "status": "adopted",
+    "previous_revision": "tomoyo-expression-16H-v1"
   },
   {
     "resource": "CGTM33H",
@@ -37400,34 +37404,34 @@
     "output": "assets/art/may01-02/FGKT03A2.png",
     "reference": "reference/original/images/FGKT03A2/FGKT03A2.png",
     "references": [
-      "reference/original/images/FGKT03A2/FGKT03A2.png",
-      "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03A2.png"
+      "output/imagegen/fgkt03a2-kotomi-current-sprite-v1.png",
+      "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png"
     ],
     "reference_inputs": [
       {
-        "path": "reference/original/images/FGKT03A2/FGKT03A2.png",
-        "role": "原版表情与场景对照",
-        "sha256": "e9f0c3345021f13469c6405bef07b41820a1d87b67c01925e81fc0a738647053"
+        "path": "output/imagegen/fgkt03a2-kotomi-current-sprite-v1.png",
+        "role": "调整前的画面、神态与场景配色",
+        "sha256": "658bbc8e1a24d9ea0e2e356884b3cac287138c993b7907850ce7616a4440fe24"
       },
       {
-        "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03A2.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "191276c708c47fc86fc06d0fa49e651bc6ef1ef7ad0c228b6fd04fb415d74825"
+        "path": "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png",
+        "role": "室内演奏的持琴动作、人物造型和衣领",
+        "sha256": "2b66919cd9061d9411f097111475de2ac5d4dcdd2a5cf5a7e4c68bc2f8c75fd0"
       }
     ],
     "alpha": false,
-    "variant": "户外蓝天树荫下的琴美演奏小提琴。",
-    "prompt": "制作要求摘要：户外蓝天树荫下的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-    "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgkt03a2-kotomi-current-sprite-v1.png",
+    "variant": "户外蓝天与树荫，琴美演奏小提琴，睁眼持弓。",
+    "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留睁眼持弓的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留户外蓝天与树荫的光线、配色与斜向构图。",
+    "generator": "built-in image_gen + MiniMax Image color calibration",
+    "generated_source": "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png",
     "size": [
-      1671,
+      1672,
       941
     ],
     "mode": "RGB",
-    "sha256": "658bbc8e1a24d9ea0e2e356884b3cac287138c993b7907850ce7616a4440fe24",
-    "previous_sha256": "191276c708c47fc86fc06d0fa49e651bc6ef1ef7ad0c228b6fd04fb415d74825",
-    "revision": "fgkt03-outdoor-kotomi-current-sprite-v1",
+    "sha256": "473191956c5f7876d554405fe0d08a5f2f1bdf8a97c9772f61c4fdcd4f0dcbb0",
+    "previous_sha256": "658bbc8e1a24d9ea0e2e356884b3cac287138c993b7907850ce7616a4440fe24",
+    "revision": "fgkt03-kotomi-violin-matched-v1",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -37436,34 +37440,34 @@
     "output": "assets/art/may01-02/FGKT03B2.png",
     "reference": "reference/original/images/FGKT03B2/FGKT03B2.png",
     "references": [
-      "reference/original/images/FGKT03B2/FGKT03B2.png",
-      "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03B2.png"
+      "output/imagegen/fgkt03b2-kotomi-current-sprite-v1.png",
+      "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png"
     ],
     "reference_inputs": [
       {
-        "path": "reference/original/images/FGKT03B2/FGKT03B2.png",
-        "role": "原版表情与场景对照",
-        "sha256": "d54df9a9b55cdef695a6921e9bdf72a7ca4b9ee3f2cedc577eaf631f284a8c7a"
+        "path": "output/imagegen/fgkt03b2-kotomi-current-sprite-v1.png",
+        "role": "调整前的画面、神态与场景配色",
+        "sha256": "37f85e4251ed0c136921cf117e9b766afbd3de3da6d9520eec2c51619418fda4"
       },
       {
-        "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03B2.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "25600eab2e147c99bbf5cf505925bc5099f379478124f4c2d14fef3a0229f4e9"
+        "path": "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png",
+        "role": "同场景的睁眼演奏基准",
+        "sha256": "473191956c5f7876d554405fe0d08a5f2f1bdf8a97c9772f61c4fdcd4f0dcbb0"
       }
     ],
     "alpha": false,
-    "variant": "户外蓝天树荫下的琴美演奏小提琴。",
-    "prompt": "制作要求摘要：户外蓝天树荫下的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-    "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgkt03b2-kotomi-current-sprite-v1.png",
+    "variant": "户外蓝天与树荫，琴美演奏小提琴，闭眼低弓、嘴唇微张。",
+    "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留闭眼低弓、嘴唇微张的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留户外蓝天与树荫的光线、配色与斜向构图。",
+    "generator": "built-in image_gen + MiniMax Image color calibration",
+    "generated_source": "output/imagegen/fgkt03b2-kotomi-violin-matched-v1.png",
     "size": [
-      1671,
+      1672,
       941
     ],
     "mode": "RGB",
-    "sha256": "37f85e4251ed0c136921cf117e9b766afbd3de3da6d9520eec2c51619418fda4",
-    "previous_sha256": "25600eab2e147c99bbf5cf505925bc5099f379478124f4c2d14fef3a0229f4e9",
-    "revision": "fgkt03-outdoor-kotomi-current-sprite-v1",
+    "sha256": "8d7deb024150dc094ea73a0da1921642d3f63cb1238a40df17141a1c30a64be9",
+    "previous_sha256": "37f85e4251ed0c136921cf117e9b766afbd3de3da6d9520eec2c51619418fda4",
+    "revision": "fgkt03-kotomi-violin-matched-v1",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -37472,34 +37476,34 @@
     "output": "assets/art/may01-02/FGKT03C2.png",
     "reference": "reference/original/images/FGKT03C2/FGKT03C2.png",
     "references": [
-      "reference/original/images/FGKT03C2/FGKT03C2.png",
-      "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03C2.png"
+      "output/imagegen/fgkt03c2-kotomi-current-sprite-v1.png",
+      "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png"
     ],
     "reference_inputs": [
       {
-        "path": "reference/original/images/FGKT03C2/FGKT03C2.png",
-        "role": "原版表情与场景对照",
-        "sha256": "da7da6cc2556b87b080869b110b454e2118c85dd84fc40ebb6e6abd3bfe7c01b"
+        "path": "output/imagegen/fgkt03c2-kotomi-current-sprite-v1.png",
+        "role": "调整前的画面、神态与场景配色",
+        "sha256": "2a0b83b2ed444fc99f5767932e6e7277de888b5187dc2acc8bfdab19c76602ff"
       },
       {
-        "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03C2.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "d8cf79bda80fbe71d7591f6063ff4d17c294d443dcbf2ffce27f50f4f09032b0"
+        "path": "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png",
+        "role": "同场景的睁眼演奏基准",
+        "sha256": "473191956c5f7876d554405fe0d08a5f2f1bdf8a97c9772f61c4fdcd4f0dcbb0"
       }
     ],
     "alpha": false,
-    "variant": "户外蓝天树荫下的琴美演奏小提琴。",
-    "prompt": "制作要求摘要：户外蓝天树荫下的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-    "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgkt03c2-kotomi-current-sprite-v1.png",
+    "variant": "户外蓝天与树荫，琴美演奏小提琴，半睁眼、眉头微蹙、圆口。",
+    "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留半睁眼、眉头微蹙、圆口的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留户外蓝天与树荫的光线、配色与斜向构图。",
+    "generator": "built-in image_gen + MiniMax Image color calibration",
+    "generated_source": "output/imagegen/fgkt03c2-kotomi-violin-matched-v1.png",
     "size": [
-      1670,
+      1672,
       941
     ],
     "mode": "RGB",
-    "sha256": "2a0b83b2ed444fc99f5767932e6e7277de888b5187dc2acc8bfdab19c76602ff",
-    "previous_sha256": "d8cf79bda80fbe71d7591f6063ff4d17c294d443dcbf2ffce27f50f4f09032b0",
-    "revision": "fgkt03-outdoor-kotomi-current-sprite-v1",
+    "sha256": "1978a72bb326fdf7cf072dece2841bc381c529aac16c9f479fb553c2e3cfa4a1",
+    "previous_sha256": "2a0b83b2ed444fc99f5767932e6e7277de888b5187dc2acc8bfdab19c76602ff",
+    "revision": "fgkt03-kotomi-violin-matched-v1",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -45532,7 +45536,7 @@
     "output": "assets/art/may08/CGTM10GH.png",
     "reference": "reference/original/images/cgtm10gh/cgtm10gh.png",
     "alpha": true,
-    "prompt": "沿用 CGTM10G 的头部、眼镜及表情，配合 CGTM16H 的校服与抬手姿势。",
+    "prompt": "沿用 CGTM16H 的手势、衣袖和构图，保留 CGTM10GH 的眼镜及表情。",
     "reference_inputs": [
       {
         "path": "reference/original/images/cgtm10gh/cgtm10gh.png",
@@ -45540,25 +45544,25 @@
         "sha256": "634c3554f4738a2de6781cb98f3d7471fe58b8790f8b1a4363dd3fe0cd124356"
       },
       {
-        "path": "assets/art/may08/CGTM10G.png",
-        "sha256": "61b545999c0357e7916e427f5332ee6327472ec293d5bace49f6fb26c97de5f1",
-        "role": "眼镜与同编号表情"
+        "path": "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM10GH.png",
+        "sha256": "995c0765a588de0c7216d0c7c4e3ddf29941145922a6f9c187c17d67a46d9a82",
+        "role": "调整前的立绘，保留表情和眼镜"
       },
       {
         "path": "assets/art/april16-18/CGTM16H.png",
-        "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
-        "role": "校服手放胸前姿势"
+        "sha256": "4d283df4ba2bfb659ce6f4d26665dbe856ddb5edceafac83a0c931f821d105c3",
+        "role": "校服手放胸前标准图"
       }
     ],
-    "generator": "built-in image_gen + expression compositing",
+    "generator": "local expression compositing",
     "generated_source": "assets/art/may08/CGTM10GH.png",
     "size": [
       1448,
       1086
     ],
-    "sha256": "995c0765a588de0c7216d0c7c4e3ddf29941145922a6f9c187c17d67a46d9a82",
+    "sha256": "48484faffcec6fe014c7b2dfb9a6e2ae08152dfddbcb400ba55f065e03e05881",
     "opaque_bounds": [
-      260,
+      297,
       77,
       1236,
       1086
@@ -45572,13 +45576,14 @@
     "layout_reference": "CGTM10",
     "references": [
       "reference/original/images/cgtm10gh/cgtm10gh.png",
-      "assets/art/may08/CGTM10G.png",
+      "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM10GH.png",
       "assets/art/april16-18/CGTM16H.png"
     ],
-    "previous_sha256": "3d2e9fd5f68bd629afff711e8f80406a082b1f6a47e976392561faea1d390308",
+    "previous_sha256": "995c0765a588de0c7216d0c7c4e3ddf29941145922a6f9c187c17d67a46d9a82",
     "mode": "RGBA",
-    "revision": "tomoyo-expression-10GH-v1",
-    "status": "adopted"
+    "revision": "tomoyo-expression-16H-v6",
+    "status": "adopted",
+    "previous_revision": "tomoyo-expression-10GH-v1"
   },
   {
     "resource": "BG005N2",

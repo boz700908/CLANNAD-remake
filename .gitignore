@@ -48,6 +48,7 @@
 !/tools/test_sign_windows_release.py
 !/tools/test_android_accessibility.py
 !/tools/build_legacy_tables.py
+!/tools/build_legacy_bookmarks.py
 
 *.log
 *.tmp

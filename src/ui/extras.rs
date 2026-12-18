@@ -20,7 +20,7 @@ const ENTRIES: [(Action, Option<&str>, &str, &str); 6] = [
     (Action::StartAfterStory, None, "After Story", "BG315"),
     (Action::Open(View::Credits), Some("制作人员"), "Staff", "uphill"),
     (Action::Open(View::Achievements), Some("本地成就"), "Achievements", "grove"),
-    (Action::Open(View::LegacyImport), Some("导入原版存档"), "Import Saves", "uphill"),
+    (Action::Open(View::LegacyImport), Some("存档管理"), "Save Data", "uphill"),
 ];
 
 fn row(index: usize) -> Rect {

@@ -5,7 +5,7 @@
 
 use crate::manifest::{Manifest, ProgressRecord, SkipRecord, SlotRecord, SourceInfo};
 use crate::plan::ImportPlan;
-use anyhow::{Context, Result, ensure};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -71,7 +71,19 @@ pub fn apply_progress(plan: &ImportPlan, save_dir: &Path) -> Result<Applied> {
     let mut heard: BTreeSet<String> = read_json(&music_path)?.unwrap_or_default();
     let mut read: ReadProgressFile = read_json(&read_path)?.unwrap_or_default();
 
+    // A spent light is not missing progress. Keep the local balance and
+    // its paired story flags together until that route returns the light.
+    let spent = progress.flags.get("@風子のために光を使った") == Some(&1)
+        && progress.flags.get("@風子の光を取り戻した") != Some(&1);
     for (name, value) in &plan.progress.flags {
+        if spent
+            && matches!(
+                name.as_str(),
+                "@光" | "@風子のために光を使った" | "@風子の光を取り戻した"
+            )
+        {
+            continue;
+        }
         let entry = progress.flags.entry(name.clone()).or_insert(0);
         if *value > *entry {
             *entry = *value;
@@ -287,4 +299,80 @@ pub fn cg_markers(save_dir: &Path) -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// A one-step undo lives only while the completion page is open. Keep the
+/// affected files, never an entire profile or a source directory.
+pub struct Undo {
+    root: PathBuf,
+    previous: BTreeMap<PathBuf, Option<Vec<u8>>>,
+    installed: BTreeMap<PathBuf, Vec<u8>>,
+}
+
+impl Undo {
+    pub fn capture(root: &Path, plan: &ImportPlan) -> Result<Self> {
+        let mut previous = BTreeMap::new();
+        for name in [
+            "story-progress.json",
+            "achievements.json",
+            "heard-music.json",
+            "read-progress.json",
+            crate::manifest::FILE_NAME,
+        ] {
+            let path = root.join(name);
+            let bytes = if path.try_exists()? {
+                Some(crate::lzss::read_file(&path, 16 << 20)?)
+            } else {
+                None
+            };
+            previous.insert(path, bytes);
+        }
+        for id in &plan.progress.cg {
+            ensure!(
+                id.bytes().all(|n| n.is_ascii_alphanumeric() || n == b'_'),
+                "无效的 CG 编号"
+            );
+            let path = root.join("seen-cg").join(id);
+            if !path.try_exists()? {
+                previous.insert(path, None);
+            }
+        }
+        Ok(Self {
+            root: root.into(),
+            previous,
+            installed: Default::default(),
+        })
+    }
+
+    pub fn finish(&mut self, applied: &Applied) -> Result<()> {
+        for n in &applied.slots {
+            self.previous
+                .insert(self.root.join(format!("slot-{n}.json")), None);
+        }
+        for (path, before) in &self.previous {
+            if path.try_exists()? {
+                let bytes = crate::lzss::read_file(path, 16 << 20)?;
+                if before.as_ref() != Some(&bytes) {
+                    self.installed.insert(path.clone(), bytes);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn restore(&self) -> Result<()> {
+        let mut batch = crate::transaction::Batch::new(&self.root)?;
+        for (path, bytes) in &self.installed {
+            ensure!(
+                crate::lzss::read_file(path, 16 << 20)? == *bytes,
+                "存档已被其他操作更改，已取消撤销"
+            );
+            if let Some(data) = &self.previous[path] {
+                batch.stage(path.clone(), data)?;
+            } else {
+                batch.remove(path.clone());
+            }
+        }
+        batch.commit()
+    }
 }
