@@ -79,6 +79,7 @@ pub struct Audio {
     preview_mix: Option<PreviewMix>,
     title_select: Option<Player>,
     choice_hover: Option<Player>,
+    accessibility_sound: Option<Player>,
     hover_asset: &'static str,
     settings: AudioSettings,
     focused: bool,
@@ -123,6 +124,7 @@ impl Audio {
             preview_mix: None,
             title_select: None,
             choice_hover: None,
+            accessibility_sound: None,
             hover_asset: "assets/audio/choice-hover.wav",
             settings: AudioSettings::default(),
             focused: true,
@@ -321,10 +323,13 @@ impl Audio {
             return;
         };
         if let Ok(source) = decode_audio(Cow::Borrowed(bytes)) {
+            if let Some(previous) = self.accessibility_sound.take() {
+                previous.stop();
+            }
             let player = Player::connect_new(device.mixer());
             player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
             player.append(source.amplify(2.));
-            player.detach();
+            self.accessibility_sound = Some(player);
         }
     }
     fn play_hover(&mut self, bytes: impl AsRef<[u8]> + Send + Sync + 'static, asset: &'static str) {
@@ -394,7 +399,7 @@ impl Audio {
                 .with_seekable(true)
                 .build();
             match source {
-                Ok(mut source) => {
+                Ok(source) => {
                     let player = Player::connect_new(device.mixer());
                     player.set_volume(self.music_output_gain());
                     if elapsed_ms > 0
@@ -1073,6 +1078,9 @@ impl Audio {
         }
         if let Some(player) = &self.choice_hover {
             player.set_volume(self.choice_hover_gain());
+        }
+        if let Some(player) = &self.accessibility_sound {
+            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
         }
     }
 }

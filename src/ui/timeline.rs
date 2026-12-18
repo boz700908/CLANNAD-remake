@@ -255,7 +255,7 @@ impl Timeline {
         self.visible = MAP.visible(&self.folded);
         self.rebuild_progress(engine);
     }
-    fn bottom(&self) -> f32 {
+    pub(super) fn bottom(&self) -> f32 {
         if self.details { 572. } else { 680. }
     }
     fn left(&self) -> f32 {
@@ -676,6 +676,10 @@ impl Ui {
         s.folded.clear();
         self.rebuild_timeline_position(from_story);
         let s = &mut self.timeline;
+        // A restored game position owns the initial tree selection, just as it
+        // owns the graph camera. Do not retain a scene from an earlier visit.
+        s.accessible_tree.focus = None;
+        s.accessible_revision = None;
         s.browsing = None;
         s.directory_offset = 0.;
         self.focus_timeline_position();

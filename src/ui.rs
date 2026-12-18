@@ -19,8 +19,8 @@ mod gamepad;
 mod hd_import;
 mod hd_row;
 mod legacy_import;
-mod save_files;
 mod restore;
+mod save_files;
 use bindings::BindingAction;
 pub use bindings::HeldInput;
 mod accessibility;
@@ -172,11 +172,12 @@ pub struct Button {
 }
 impl Button {
     fn new(rect: Rect, action: Action) -> Self {
-        let semantic = accessibility::action_semantic(&action);
         Self {
             rect,
             action,
-            semantic,
+            // Resolve the name with the actual frame text. Explicit names are
+            // reserved for image-only controls and grouped semantics.
+            semantic: None,
         }
     }
     fn named(id: impl Into<String>, name: impl Into<String>, rect: Rect, action: Action) -> Self {
@@ -269,13 +270,25 @@ impl Ui {
         &mut self,
         db: clannad_remake::legacy::local_text::Catalogue,
     ) -> anyhow::Result<()> {
-        if clannad_remake::local_content::installed().is_none() {
-            self.director.bind_text(&db, &mut self.engine)?;
-            self.engine.bind_text(&db)?;
-            clannad_remake::local_content::install(db);
-            timeline::Timeline::warm_catalog();
+        let db = clannad_remake::local_content::install(db);
+        self.bind_original_text(db)
+    }
+    fn bind_original_text(
+        &mut self,
+        db: &clannad_remake::legacy::local_text::Catalogue,
+    ) -> anyhow::Result<()> {
+        if self
+            .engine
+            .story
+            .nodes
+            .iter()
+            .any(|node| node.text.starts_with("@db:"))
+        {
+            self.director.bind_text(db, &mut self.engine)?;
+            self.engine.bind_text(db)?;
             self.archive = archive::Archive::new(&self.engine)?;
         }
+        timeline::Timeline::warm_catalog();
         Ok(())
     }
     pub fn cursor_visible(&self) -> bool {
@@ -323,7 +336,7 @@ impl Ui {
         )?;
         let archive = archive::Archive::new(&engine)?;
         let music_room = music_room::State::load(&save_dir);
-        Ok(Self {
+        let mut ui = Self {
             accessibility: Default::default(),
             cg_gallery: cg_gallery::State::load(&save_dir),
             achievements: achievements::State::load(&save_dir, &story_progress),
@@ -401,7 +414,11 @@ impl Ui {
             loader: Default::default(),
             lookahead: Default::default(),
             pending_read_count: 0,
-        })
+        };
+        if let Some(db) = clannad_remake::local_content::installed() {
+            ui.bind_original_text(db)?;
+        }
+        Ok(ui)
     }
     pub(crate) fn notify(&mut self, text: impl Into<String>) {
         let text = text.into();
@@ -449,9 +466,28 @@ impl Ui {
         self.line_completed_ms = None;
         self.hidden = false;
     }
-    fn sync_audio(&mut self, _voice: bool) { self.sync_music(); }
+    fn sync_audio(&mut self, voice: bool) {
+        self.deferred_voice = None;
+        self.audio.stop_effects();
+        self.sync_ambience();
+        self.sync_music();
+        if voice && let Some((id, start)) = &self.director.state.effects.caption_voice {
+            self.audio
+                .play_caption_voice_at(id, self.director.now_ms.saturating_sub(*start));
+            return;
+        }
+        self.audio
+            .play_voice(if voice && self.director.is_message() {
+                if self.director.state.effects.message_voice_bound {
+                    self.director.state.effects.message_voice.as_deref()
+                } else {
+                    self.engine.node().voice.as_deref()
+                }
+            } else {
+                None
+            });
+    }
     fn sync_music(&mut self) {
-        let voice = true;
         self.deferred_music = false;
         let music = &self.director.state.music;
         let now = self.director.now_ms;
@@ -478,21 +514,6 @@ impl Ui {
         }
         self.audio
             .set_music_gain(self.director.state.music.gain(self.director.now_ms));
-        if voice && let Some((id, start)) = &self.director.state.effects.caption_voice {
-            self.audio
-                .play_caption_voice_at(id, self.director.now_ms.saturating_sub(*start));
-            return;
-        }
-        self.audio
-            .play_voice(if voice && self.director.is_message() {
-                if self.director.state.effects.message_voice_bound {
-                    self.director.state.effects.message_voice.as_deref()
-                } else {
-                    self.engine.node().voice.as_deref()
-                }
-            } else {
-                None
-            });
     }
     fn apply_cues(&mut self, cues: Vec<Cue>) {
         // The director has already reached the destination gate. Check that
@@ -663,6 +684,7 @@ impl Ui {
         }
     }
     fn resume_story_view(&mut self) {
+        self.accessibility_restore_position();
         if self.director.is_story_ending() {
             self.show_story_end();
         } else {
@@ -676,6 +698,17 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
+        if self.loader.busy() {
+            match action {
+                Action::Back => {
+                    self.loader.cancel();
+                    self.notify("已取消读取");
+                    return Signal::None;
+                }
+                Action::Quit => self.loader.cancel(),
+                _ => return Signal::None,
+            }
+        }
         self.accessibility_before_action(&action);
         if !matches!(action, Action::FontSizeInput) {
             self.finish_font_size_edit();
@@ -1202,7 +1235,6 @@ impl Ui {
             Action::FavoriteLine(index) => self.toggle_history_favorite(index),
             Action::HistoryJump(index) => self.begin_history_jump(index),
             Action::FinishHistoryJump => {}
-            Action::FavoriteLine(index) => self.toggle_history_favorite(index),
             Action::HistoryRead(index) => self.accessibility_read_history(index),
             Action::HistoryVoice(id) => {
                 if self.audio.previewing_clip(&id) {
@@ -1267,8 +1299,9 @@ impl Ui {
     }
     pub fn update(&mut self) {
         self.accessibility_tick();
-        self.poll_timeline_import();
-        self.poll_timeline_entry();
+        if self.poll_load() {
+            return;
+        }
         self.poll_artwork();
         self.poll_hd_import();
         self.poll_timeline_import();

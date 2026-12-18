@@ -23,13 +23,16 @@ enum Control {
     Check,
     Cancel,
     Candidate(usize),
+    Status,
+    Text(u64),
 }
 
-const FOCUS: [Control; 8] = [
+const FOCUS: [Control; 9] = [
     Control::Input,
     Control::Choose,
     Control::Auto,
     Control::Import,
+    Control::Status,
     Control::Help,
     Control::Details,
     Control::Quit,
@@ -42,6 +45,10 @@ pub struct State {
     spoken_focus: Option<Control>,
     accessible_focus: Option<Control>,
     spoken_status: String,
+    spoken_stage: String,
+    progress_spoken_at: Option<Instant>,
+    page_text: Vec<(u64, String, Rect)>,
+    control_names: Vec<(Control, String)>,
     accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
     caret: usize,
@@ -73,8 +80,6 @@ pub struct State {
     candidates: Vec<PathBuf>,
     candidate_scroll: usize,
     pub warning: Option<String>,
-    #[cfg(any(windows, target_os = "linux"))]
-    clipboard: Option<arboard::Clipboard>,
 }
 impl State {
     pub fn recover(config: PathBuf, force: bool, error: String) -> Self {
@@ -117,6 +122,10 @@ impl State {
             spoken_focus: None,
             accessible_focus: None,
             spoken_status: String::new(),
+            spoken_stage: String::new(),
+            progress_spoken_at: None,
+            page_text: Vec::new(),
+            control_names: Vec::new(),
             accessible_clipboard: Default::default(),
             caret: path.len(),
             path,
@@ -148,8 +157,6 @@ impl State {
             candidates: Vec::new(),
             candidate_scroll: 0,
             warning,
-            #[cfg(any(windows, target_os = "linux"))]
-            clipboard: None,
         };
         if show {
             setup::clean_interrupted_import();
@@ -262,6 +269,8 @@ impl State {
                                     ));
                                 }
                             }
+                            self.progress.message = "原版资源核验通过，正在进入游戏。".into();
+                            self.accessible_tick();
                             return Some(verified);
                         }
                         Err(progress) => {
@@ -335,11 +344,20 @@ impl State {
             self.modifiers = ModifiersState::empty();
         }
     }
+    pub fn take_speech(&mut self) -> (clannad_remake::accessibility::Output, Instant) {
+        (
+            std::mem::replace(
+                &mut self.speech,
+                clannad_remake::accessibility::Output::silent(),
+            ),
+            self.started,
+        )
+    }
     pub fn modifiers(&mut self, modifiers: ModifiersState) {
         self.modifiers = modifiers;
     }
     pub fn text_rect(&self) -> Option<Rect> {
-        (self.focus == 0 && self.window_focused).then_some([
+        (self.editing_input() && self.window_focused).then_some([
             INPUT[0],
             INPUT[1] - self.scroll,
             INPUT[2],
@@ -347,7 +365,9 @@ impl State {
         ])
     }
     pub fn preedit(&mut self, text: String) {
-        self.preedit = text;
+        if self.editing_input() {
+            self.preedit = text;
+        }
     }
     pub fn pointer(&mut self, point: (f32, f32)) {
         self.pointer = point;
@@ -422,6 +442,7 @@ impl State {
                     .unwrap();
                 self.import_audio = !self.import_audio;
             }
+            Control::Status | Control::Text(_) => {}
             Control::Help => self.help = !self.help,
             Control::Details => {
                 self.details = !self.details;
@@ -469,7 +490,7 @@ impl State {
         }
     }
     pub fn insert(&mut self, text: &str) {
-        if self.focus != 0 {
+        if !self.editing_input() {
             return;
         }
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -484,22 +505,20 @@ impl State {
         self.preedit.clear();
         self.changed();
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    fn editing_input(&self) -> bool {
+        self.focus == 0
+            && (!cfg!(feature = "accessibility")
+                || self
+                    .accessible_focus
+                    .is_none_or(|focus| focus == Control::Input))
+    }
     fn clipboard(&mut self, write: Option<String>) -> Result<String, String> {
-        if self.clipboard.is_none() {
-            self.clipboard = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
-        }
-        let clipboard = self.clipboard.as_mut().unwrap();
         if let Some(text) = write {
-            clipboard.set_text(text).map_err(|e| e.to_string())?;
+            self.accessible_clipboard.write(&text)?;
             Ok(String::new())
         } else {
-            clipboard.get_text().map_err(|e| e.to_string())
+            self.accessible_clipboard.read()
         }
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    fn clipboard(&mut self, _write: Option<String>) -> Result<String, String> {
-        Err("当前平台的剪贴板尚未接入。".into())
     }
     pub fn key(&mut self, key: &Key) -> bool {
         if let Some(result) = self.accessible_key(key) {
@@ -540,7 +559,7 @@ impl State {
         {
             return self.activate(Control::Import);
         }
-        if self.focus != 0 {
+        if !self.editing_input() {
             return false;
         }
         let shortcut = self.modifiers.control_key() || self.modifiers.super_key();
@@ -628,6 +647,28 @@ impl State {
         false
     }
     fn accessible_name(&self, control: Control) -> String {
+        if let Control::Text(id) = control {
+            return self
+                .page_text
+                .iter()
+                .find(|(key, _, _)| *key == id)
+                .map(|(_, text, _)| text.clone())
+                .unwrap_or_default();
+        }
+        if let Some((_, label)) = self.control_names.iter().find(|(item, _)| *item == control) {
+            return if control == Control::Import {
+                format!(
+                    "{label}，{}",
+                    if self.import_audio {
+                        "开启"
+                    } else {
+                        "关闭"
+                    }
+                )
+            } else {
+                label.clone()
+            };
+        }
         match control {
             Control::Input => format!(
                 "原版游戏位置，{}",
@@ -670,41 +711,78 @@ impl State {
                 .get(index)
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default(),
+            Control::Status => self.progress_description(),
+            Control::Text(_) => String::new(),
         }
+    }
+    fn progress_row(&self, index: usize) -> String {
+        let done = self.progress.done[index];
+        let total = self.progress.total[index];
+        if total > 0 && done == total {
+            "通过".into()
+        } else if self.progress.active == Some(index) && self.busy {
+            format!("正在检查 {done}/{total}")
+        } else if !self.busy && total > done {
+            format!("尚缺 {} 项", total - done)
+        } else {
+            "等待检查".into()
+        }
+    }
+    fn progress_description(&self) -> String {
+        let mut parts = vec![self.progress.message.clone()];
+        if self.directory_check_total() > 0 {
+            for (i, label) in LABELS.iter().enumerate() {
+                parts.push(format!("{label}，{}", self.progress_row(i)));
+            }
+        }
+        if !self.progress.errors.is_empty() {
+            parts.push(format!(
+                "{}项问题。{}",
+                self.progress.errors.len(),
+                self.progress.errors.join("。")
+            ));
+        }
+        if let Some(warning) = &self.warning {
+            parts.push(warning.clone());
+        }
+        parts.join("。")
     }
     fn accessible_tick(&mut self) {
         if !cfg!(feature = "accessibility") || !self.window_focused || self.picker.is_some() {
             return;
         }
         let now = self.started.elapsed().as_millis() as u64;
-        if !cfg!(test) {
-            self.speech.tick(now);
-        }
+        self.speech.tick(now);
         if self.speech.take_failure() {
             self.warning = Some("无障碍朗读不可用，请检查读屏或系统语音服务。".into());
         }
         let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
         if self.spoken_focus != Some(current) {
             let name = self.accessible_name(current);
-            if !cfg!(test) {
-                self.speech.answer(name, now);
-            }
+            self.speech.answer(name, now);
             self.spoken_focus = Some(current);
         }
-        if !self.progress.message.is_empty() && self.spoken_status != self.progress.message {
-            self.spoken_status = self.progress.message.clone();
-            let message = if self.progress.errors.is_empty() {
-                self.spoken_status.clone()
-            } else {
-                format!(
-                    "{}。{}项问题，可选择查看检测详情。",
-                    self.spoken_status,
-                    self.progress.errors.len()
-                )
-            };
-            if !cfg!(test) {
-                self.speech.automatic(message, now);
-            }
+        let description = self.progress_description();
+        let stage = format!(
+            "{:?}/{:?}/{}/{}",
+            self.progress.active,
+            std::array::from_fn::<_, 4, _>(
+                |i| self.progress.total[i] > 0 && self.progress.done[i] == self.progress.total[i]
+            ),
+            self.busy,
+            self.progress.errors.join("。")
+        );
+        if !self.progress.message.is_empty()
+            && self.spoken_status != description
+            && (self.spoken_stage != stage
+                || self
+                    .progress_spoken_at
+                    .is_none_or(|at| at.elapsed().as_millis() >= 1500))
+        {
+            self.spoken_status = description.clone();
+            self.spoken_stage = stage;
+            self.progress_spoken_at = Some(Instant::now());
+            self.speech.automatic(description, now);
         }
     }
     fn accessible_key(&mut self, key: &Key) -> Option<bool> {
@@ -724,6 +802,13 @@ impl State {
                 .into_iter()
                 .filter(|c| self.buttons.iter().any(|(b, _)| b == c))
                 .collect();
+            let mut text_controls: Vec<_> = self
+                .page_text
+                .iter()
+                .map(|(id, _, _)| Control::Text(*id))
+                .collect();
+            text_controls.append(&mut controls);
+            controls = text_controls;
             controls.extend((0..self.candidates.len()).map(Control::Candidate));
             if self.buttons.iter().any(|(c, _)| *c == Control::Cancel) {
                 controls.push(Control::Cancel);
@@ -757,19 +842,8 @@ impl State {
         if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && current != Control::Input
         {
             let result = self.activate(current);
-            let now = self.started.elapsed().as_millis() as u64;
-            if current == Control::Details && self.details {
-                if !cfg!(test) {
-                    self.speech.answer(self.progress.errors.join("。"), now);
-                }
-            } else if current == Control::Help && self.help {
-                if !cfg!(test) {
-                    self.speech.answer("在 Steam 库中右键 CLANNAD，选择管理，浏览本地文件。请选择包含 dat、g00、mov、bgm、koe 和 wav 的游戏目录。",now);
-                }
-            } else {
-                self.spoken_focus = None;
-                self.accessible_tick();
-            }
+            self.spoken_focus = None;
+            self.accessible_tick();
             return Some(result);
         }
         None
@@ -856,6 +930,7 @@ impl State {
             MUTED,
         );
         self.buttons.clear();
+        self.control_names.clear();
         frame.text(
             "audio-setup-label",
             "原版游戏位置",
@@ -966,23 +1041,7 @@ impl State {
                     14.,
                     MUTED,
                 );
-                let value = if self.progress.total[index] > 0
-                    && self.progress.done[index] == self.progress.total[index]
-                {
-                    "通过".into()
-                } else if self.progress.active == Some(index) && self.busy {
-                    format!(
-                        "正在检查 {}/{}",
-                        self.progress.done[index], self.progress.total[index]
-                    )
-                } else if !self.busy && self.progress.total[index] > self.progress.done[index] {
-                    format!(
-                        "尚缺 {} 项",
-                        self.progress.total[index] - self.progress.done[index]
-                    )
-                } else {
-                    "等待检查".into()
-                };
+                let value = self.progress_row(index);
                 text(
                     &mut frame,
                     &format!("audio-setup-result-{index}"),
@@ -994,6 +1053,12 @@ impl State {
                 );
                 frame.text.last_mut().unwrap().style.right_aligned = true;
             }
+        }
+        if cfg!(feature = "accessibility") && !self.progress.message.is_empty() {
+            self.buttons.push((
+                Control::Status,
+                [298., section_y, 714., self.feedback_height().max(45.)],
+            ));
         }
         section_y += self.feedback_height();
         if !self.progress.errors.is_empty() {
@@ -1133,6 +1198,35 @@ impl State {
                 !self.path.trim().is_empty() && self.picker.is_none(),
             );
         }
+        self.page_text = frame
+            .text
+            .iter()
+            .filter(|text| {
+                text.id.starts_with("audio-setup-")
+                    && !text.id.starts_with("audio-setup-button-")
+                    && text.id != "audio-setup-input"
+                    && text.color[3] > 0
+                    && text
+                        .clip
+                        .is_none_or(|[_, y, _, h]| h > 0. && text.rect[1] < y + h)
+            })
+            .map(|text| {
+                let id = text.id.bytes().fold(14695981039346656037u64, |h, b| {
+                    (h ^ u64::from(b)).wrapping_mul(1099511628211)
+                });
+                (id, text.value.clone(), text.rect)
+            })
+            .collect();
+        if cfg!(feature = "accessibility") {
+            for (id, _, rect) in &self.page_text {
+                self.buttons.push((Control::Text(*id), *rect));
+            }
+            if let Some(Control::Text(id)) = self.accessible_focus {
+                if let Some((_, _, rect)) = self.page_text.iter().find(|(key, _, _)| *key == id) {
+                    outline(&mut frame, *rect, ACCENT);
+                }
+            }
+        }
         frame
     }
     fn button(
@@ -1147,6 +1241,7 @@ impl State {
         if enabled {
             self.buttons.push((control, rect));
         }
+        self.control_names.push((control, label.into()));
         let hover = enabled && contains(rect, self.pointer);
         if solid {
             frame.rect(

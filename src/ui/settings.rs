@@ -52,6 +52,7 @@ pub(super) const SETTINGS_TABS: [(usize, &str); 6] = [
 
 impl Ui {
     pub(super) fn draw_settings(&mut self, f: &mut Frame) {
+        self.accessibility.choice_groups.clear();
         self.draw_settings_tabs(f);
         self.settings_footer(f);
         let start = self.settings_content_start(f);
@@ -179,11 +180,40 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            let name = if let Action::Setting(change) = &action {
-                format!("{}，{label}", Self::accessibility_setting_name(change))
-            } else {
-                label.into()
-            };
+            let heading = f
+                .text
+                .iter()
+                .rev()
+                .find(|text| text.id == format!("{id}_label"))
+                .or_else(|| {
+                    f.text.iter().rev().find(|text| {
+                        text.id.ends_with("_label")
+                            && text.rect[0] < rect[0]
+                            && (text.rect[1] - rect[1]).abs() < 25.
+                    })
+                })
+                .map(|text| text.value.clone())
+                .unwrap_or_else(|| {
+                    if let Action::Setting(change) = &action {
+                        Self::accessibility_setting_name(change)
+                    } else {
+                        id.into()
+                    }
+                });
+            let name = format!("{heading}，{label}");
+            self.accessibility
+                .choice_groups
+                .push(super::accessibility::ChoiceGroup {
+                    id: id.into(),
+                    heading,
+                    rect,
+                    selected: usize::from(value),
+                    choices: vec![
+                        (if !value { label } else { "关闭" }.into(), action.clone()),
+                        (if value { label } else { "开启" }.into(), action.clone()),
+                    ],
+                    activate: action.clone(),
+                });
             self.buttons.push(Button::named(id, name, rect, action));
         }
     }

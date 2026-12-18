@@ -840,7 +840,7 @@ impl Ui {
             }
             if interactive && self.title.ready() {
                 self.buttons
-                    .push(Button::named(format!("title/{index}"), ["开始游戏", "读取存档", "剧情时间线", "环境设置", "特别内容", "退出游戏"][index], rect, Action::TitleSelect(index)));
+                    .push(Button::named(format!("title/{index}"), word.label(), rect, Action::TitleSelect(index)));
             }
         }
     }
