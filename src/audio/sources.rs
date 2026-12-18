@@ -44,7 +44,13 @@ pub(super) fn configure(original: Option<PathBuf>, force_original: bool) -> io::
 pub(crate) fn current() -> Arc<Sources> {
     Arc::clone(
         &SOURCES
-            .get_or_init(|| RwLock::new(Arc::new(Sources::new(local_roots(), None, false))))
+            .get_or_init(|| {
+                #[cfg(test)]
+                let original = std::env::var_os("CLANNAD_ORIGINAL_GAME_DIR").map(PathBuf::from);
+                #[cfg(not(test))]
+                let original = None;
+                RwLock::new(Arc::new(Sources::new(local_roots(), original, false)))
+            })
             .read()
             .unwrap_or_else(|e| e.into_inner()),
     )
