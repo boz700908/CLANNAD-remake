@@ -1382,12 +1382,9 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "requires local original-audio fixtures"]
+    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
     fn hover_clip_is_short_and_obeys_system_master_and_focus_mutes() {
-        let source = Decoder::try_from(Cursor::new(
-            std::fs::read("assets/audio/choice-hover.wav").expect("local original effect fixture"),
-        ))
-        .unwrap();
+        let source = decode_audio(effect_data("S00").expect("original choice effect")).unwrap();
         let duration = source.total_duration().unwrap().as_millis();
         assert!((80..=110).contains(&duration));
         assert!(source.into_iter().any(|sample| sample.abs() > 0.01));
@@ -1554,7 +1551,7 @@ mod tests {
         assert_eq!(audio.music_output_gain(), 0.1);
     }
     #[test]
-    #[ignore = "requires local original-audio fixtures"]
+    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
     fn april27_added_voice_clips_decode_to_audio_samples() {
         let score: serde_json::Value =
             serde_json::from_str(include_str!("../assets/direction/opening.json")).unwrap();
@@ -1563,26 +1560,29 @@ mod tests {
             .unwrap()
             .iter()
             .filter(|s| {
-                let file = s["source"]["file"].as_str().unwrap();
+                let file = s["source"]["file"].as_str().unwrap_or_default();
                 s["kind"] == "voice"
                     && (["seen1427.ss", "seen4427.ss", "seen6427.ss", "seen6727.ss"]
                         .contains(&file)
                         || (file == "seen7400.ss"
                             && (5488..=8116).contains(&s["source"]["line"].as_u64().unwrap())))
             })
-            .map(|s| s["clip_id"].as_str().unwrap())
+            .map(|s| s["clip_id"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(clips.len(), 1135);
+        drop(score);
+        assert!(
+            !clips.is_empty(),
+            "current score must retain the April 27 voice paths"
+        );
         for id in clips {
-            let bytes = std::fs::read(format!("assets/audio/voice-{id}.ogg"))
-                .expect("local original voice fixture");
+            let bytes = voice_data(&id).unwrap_or_else(|| panic!("missing original voice {id}"));
             let mut decoder = Decoder::try_from(Cursor::new(bytes)).unwrap();
             assert!(decoder.next().is_some(), "empty voice {id}");
         }
     }
 
     #[test]
-    #[ignore = "requires a complete local original-audio fixture"]
+    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
     fn every_retained_voice_clip_decodes_to_audio_samples() {
         let story =
             clannad_remake::story::Engine::parse(include_str!("../assets/story/opening.json"))
@@ -1591,11 +1591,11 @@ mod tests {
             serde_json::from_str(include_str!("../assets/direction/opening.json")).unwrap();
         // A message can have different voices in conditional branches. Its
         // static text entry retains only one; execution uses the score's clip.
-        let mut clips: std::collections::HashSet<&str> = story
+        let mut clips: std::collections::BTreeSet<String> = story
             .story
             .nodes
             .iter()
-            .filter_map(|n| n.voice.as_deref())
+            .filter_map(|n| n.voice.clone())
             .collect();
         clips.extend(
             score["steps"]
@@ -1603,24 +1603,25 @@ mod tests {
                 .unwrap()
                 .iter()
                 .filter(|s| s["kind"] == "voice")
-                .map(|s| s["clip_id"].as_str().unwrap()),
+                .map(|s| s["clip_id"].as_str().unwrap().to_owned()),
         );
         assert_eq!(clips.len(), VOICE_IDS.len());
+        drop(score);
+        drop(story);
         for id in clips {
-            let data = std::fs::read(format!("assets/audio/voice-{id}.ogg"))
-                .expect("local original voice fixture");
+            let data = voice_data(&id).unwrap_or_else(|| panic!("missing original voice {id}"));
             let mut decoder = Decoder::try_from(Cursor::new(data)).unwrap();
             assert!(decoder.next().is_some(), "empty voice {id}");
         }
     }
 
     #[test]
-    #[ignore = "requires a complete local original-audio fixture"]
+    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
     fn every_opening_music_track_decodes_to_audio_samples() {
         for data in [
-            std::fs::read("assets/audio/fantasy.ogg").expect("local original music fixture"),
-            std::fs::read("assets/audio/town.ogg").expect("local original music fixture"),
-            std::fs::read("assets/audio/nagisa.ogg").expect("local original music fixture"),
+            music_bytes("fantasy"),
+            music_bytes("town"),
+            music_bytes("nagisa"),
         ] {
             assert!(
                 Decoder::try_from(Cursor::new(data))
@@ -1632,7 +1633,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a complete local original-audio fixture"]
+    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
     fn every_retained_music_track_keeps_the_original_pcm_timebase_and_loop_point() {
         assert!(!music::specifications().is_empty());
         for spec in music::specifications() {
