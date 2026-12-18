@@ -6,7 +6,6 @@ mod atlas;
 mod discovery;
 mod graph;
 mod panels;
-mod discovery;
 const PANEL: [u8; 3] = [39, 45, 60];
 const CARD_INK: [u8; 3] = [48, 55, 71];
 const ACTIVE: [u8; 3] = [200, 217, 235];

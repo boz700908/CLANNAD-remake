@@ -514,6 +514,7 @@ impl Ui {
         self.hidden = false;
     }
     fn sync_music(&mut self) {
+        let voice = true;
         self.deferred_music = false;
         let music = &self.director.state.music;
         let now = self.director.now_ms;

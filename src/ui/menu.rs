@@ -1,3 +1,4 @@
+use clannad_remake::asset_data::AssetData;
 //! Scene-aware menu surfaces and a reversible, presentation-only drawer clock.
 use super::*;
 use crate::render::{Quad, Text};
