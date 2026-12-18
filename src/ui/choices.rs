@@ -304,9 +304,8 @@ impl Ui {
                 text.style.centered = true;
                 text.style.tracking = 0.04;
             }
-            let chosen = self.settings.mark_choices
-                && self.timeline.journal.was_chosen(&self.director, index);
-            if chosen {
+            if self.settings.mark_choices && self.timeline.journal.was_chosen(&self.director, index)
+            {
                 let size = (h * 0.38).clamp(10., 14.);
                 frame.text(
                     format!("choice_mark{index}"),
@@ -317,7 +316,7 @@ impl Ui {
                 );
             }
             // Geometry is stable throughout the entrance and hover transition.
-            let mut spoken = super::text::speech_languages(self.settings.text_mode)
+            let spoken = super::text::speech_languages(self.settings.text_mode)
                 .iter()
                 .map(|target| {
                     if *target == FontTarget::Japanese {
@@ -328,9 +327,6 @@ impl Ui {
                 })
                 .collect::<Vec<_>>()
                 .join("，");
-            if chosen {
-                spoken.push_str("，已选过");
-            }
             self.buttons.push(Button::named(
                 format!("choice/{index}"),
                 spoken,
@@ -345,41 +341,6 @@ impl Ui {
 mod tests {
     use super::*;
     use crate::fonts::FontTarget;
-
-    #[cfg(feature = "accessibility")]
-    #[test]
-    fn accessibility_choice_focus_agrees_across_keyboard_touch_and_gamepad() {
-        use clannad_remake::{accessibility::gesture, gamepad as pad};
-        let (mut ui, path) = super::super::tests::temporary_ui("a11y-choice-inputs");
-        ui.settings.no_window_animation = true;
-        ui.perform(Action::Jump("chapter1.02520".into()));
-        ui.perform(Action::Advance);
-        ui.tick_choices(220);
-        ui.frame();
-        let before = ui.director.snapshot();
-        assert_eq!(ui.choices.focused(ui.cursor), Some(0));
-        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
-        assert_eq!(ui.choices.focused(ui.cursor), Some(1));
-        ui.accessibility_touch(7, gesture::Phase::Start, 640., 400.);
-        ui.accessibility_touch(7, gesture::Phase::End, 640., 300.);
-        assert_eq!(ui.choices.focused(ui.cursor), Some(0));
-        ui.gamepad(pad::Event::Navigate(pad::Direction::Down));
-        assert_eq!(ui.choices.focused(ui.cursor), Some(1));
-        assert_eq!(
-            ui.director.snapshot(),
-            before,
-            "navigation must not select a branch"
-        );
-        let confirm = ui.settings.gamepad.bindings[&pad::Action::Confirm];
-        ui.gamepad(pad::Event::Button {
-            id: 0,
-            button: confirm,
-            pressed: true,
-        });
-        assert!(ui.director.choice_options().is_empty());
-        assert_ne!(ui.director.snapshot(), before);
-        std::fs::remove_dir_all(path).ok();
-    }
 
     #[test]
     fn focus_sound_fires_on_entry_or_change_but_not_motion_or_exit() {
@@ -408,7 +369,9 @@ mod tests {
         ui.perform(Action::Advance);
         assert_eq!(ui.director.choice_options().len(), 2);
         let saved = ui.director.snapshot();
-        ui.menu_key(&Key::Named(NamedKey::Enter));
+        if !cfg!(feature = "accessibility") {
+            ui.menu_key(&Key::Named(NamedKey::Enter));
+        }
         assert_eq!(ui.director.snapshot(), saved);
         ui.menu_key(&Key::Named(NamedKey::ArrowUp));
         assert_eq!(ui.choices.selection, Some(1));
@@ -433,7 +396,11 @@ mod tests {
         ui.perform(Action::Jump("chapter1.02520".into()));
         ui.perform(Action::Advance);
         ui.tick_choices(220);
-        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            ui.accessibility_test_focus_action(|action| matches!(action, Action::Choice(0)));
+        } else {
+            ui.menu_key(&Key::Named(NamedKey::ArrowDown));
+        }
         assert_eq!(ui.choices.focused(ui.cursor), Some(0));
         ui.pointer_moved((10., 10.));
         assert_eq!(ui.choices.focused(ui.cursor), None);

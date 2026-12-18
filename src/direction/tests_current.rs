@@ -168,3 +168,34 @@ fn current_score_all_declared_paths_restore_every_message_and_choice() {
     assert!(coverage.choices > 0 && coverage.waits > 0);
     assert!(coverage.snapshots >= expected.len());
 }
+
+#[test]
+fn current_score_upgrades_retained_position_samples_without_historical_script_copies() {
+    let mut director = Director::embedded().unwrap();
+    let saved: crate::story::Snapshot =
+        serde_json::from_str(include_str!("fixtures/pre-calendar.json")).unwrap();
+    let position = saved.direction.unwrap();
+    let expected = director.upgrade_snapshot(position.clone()).unwrap();
+    director.restore(position, &saved.node_id).unwrap();
+    assert_eq!(director.snapshot(), expected);
+    assert_eq!(director.state.flags, expected.state.flags);
+    for (id, position) in saved.history.iter().zip(saved.direction_history) {
+        let expected = director.upgrade_snapshot(position.clone()).unwrap();
+        director.restore(position, id).unwrap();
+        assert_eq!(director.snapshot(), expected);
+    }
+    let endings: BTreeMap<String, PlaybackSnapshot> =
+        serde_json::from_str(include_str!("fixtures/ending-positions.json")).unwrap();
+    for (label, position) in endings {
+        let id = position.state.message.clone().unwrap();
+        let expected = director.upgrade_snapshot(position.clone()).unwrap();
+        director
+            .restore(position, &id)
+            .unwrap_or_else(|error| panic!("{label}: {error:#}"));
+        assert_eq!(
+            director.snapshot(),
+            expected,
+            "retained save changed at {label}"
+        );
+    }
+}
