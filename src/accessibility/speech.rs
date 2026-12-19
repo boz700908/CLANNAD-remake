@@ -62,6 +62,16 @@ impl Speech {
         self.last_content = text.clone();
         self.last_input = Some(now);
         self.input_pending = false;
+        // Movie captions and lyrics are a lossless timed lane. An explicit
+        // focus or menu announcement waits behind the active caption session;
+        // it must never stop a caption that may already be partly spoken.
+        if self.active.as_ref().is_some_and(|item| item.subtitle) {
+            self.pending.push_back(Utterance {
+                text,
+                subtitle: false,
+            });
+            return vec![];
+        }
         // Resume an interrupted timed caption from its beginning: a control
         // answer must never discard the unread tail of a timeline event.
         if let Some(item) = self.active.take().filter(|item| item.subtitle) {
@@ -305,5 +315,19 @@ mod tests {
         );
         assert_eq!(s.clear(), vec![Effect::Stop]);
         assert!(!s.busy());
+    }
+
+    #[test]
+    fn explicit_focus_waits_behind_an_active_caption_without_stopping_it() {
+        let mut s = Speech::default();
+        assert_eq!(
+            s.subtitle(1, "caption-a".into(), "第一条字幕".into(), 0),
+            vec![Effect::Speak("第一条字幕".into())]
+        );
+        assert!(s.answer("播放语音".into(), 10).is_empty());
+        assert_eq!(
+            s.tick(200, Completion::Finished),
+            vec![Effect::Speak("播放语音".into())]
+        );
     }
 }
