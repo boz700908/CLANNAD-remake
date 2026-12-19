@@ -2303,7 +2303,13 @@ impl Ui {
                     )
                 })
             });
-            if let Some((id, name)) = semantic {
+            if let Some((mut id, name)) = semantic {
+                if matches!(b.action,Action::Binding(BindingAction::Cancel | BindingAction::Remove | BindingAction::Confirm)) {
+                    // Some native layouts name these by tool position, while
+                    // others use unnamed buttons. Keep the action identity
+                    // canonical and retain the caption actually drawn there.
+                    if let Some((action_id,_))=action_semantic(&b.action) { id=action_id; }
+                }
                 if self.view == View::Settings
                     && let Some(group) =
                         self.accessibility.choice_groups.iter().find(|group| {
