@@ -910,13 +910,20 @@ fn draw_preview(
         } else {
             "跳过"
         };
+        let id = format!("import/slot/{}", slot.source_index);
+        let name = format!(
+            "{description}，目标档位{target}，{status}，{}",
+            if selected { "已选中" } else { "未选中" }
+        );
         if available {
             buttons.push(Button::named(
-                format!("import/slot/{}", slot.source_index),
-                format!("{description}，目标档位{target}，{status}"),
+                id,
+                name,
                 rect,
                 Action::LegacyImport(Control::Toggle(index)),
             ));
+        } else if cfg!(feature = "accessibility") {
+            buttons.push(Button::disabled(id, name, rect));
         }
         for (column, value, rect, right) in [
             (

@@ -842,7 +842,22 @@ impl Ui {
         if matches!(self.view, View::Save | View::Load)
             && self.archive.visible_slots().contains(&slot)
         {
-            self.archive.selection = Some(slot);
+            self.archive.selection = self
+                .archive
+                .visible_slots()
+                .into_iter()
+                .zip(&self.archive.slots)
+                .find(|(id, _)| *id == slot)
+                .and_then(|(_, entry)| {
+                    (matches!(entry, Slot::Saved(_))
+                        // Keep the native pending selection while its summary
+                        // loads. It remains disabled until the reader finishes.
+                        || (matches!(entry, Slot::Loading)
+                            && self.archive.selection == Some(slot))
+                        || (self.view == View::Save
+                            && matches!(entry, Slot::Empty | Slot::Unavailable)))
+                    .then_some(slot)
+                });
         }
     }
     pub(super) fn accessibility_archive_request(&mut self, slot: usize) {
@@ -850,6 +865,63 @@ impl Ui {
         self.request_archive(slot);
     }
     pub(super) fn accessibility_archive_key(&mut self, key: &Key) -> Option<Signal> {
+        if matches!(key, Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)) {
+            self.accessibility_move(if matches!(key, Key::Named(NamedKey::ArrowLeft)) {
+                -1
+            } else {
+                1
+            });
+            return Some(Signal::None);
+        }
+        if !self.archive.is_list() && matches!(key, Key::Named(NamedKey::Home | NamedKey::End)) {
+            let slots: Vec<_> = self
+                .accessibility
+                .targets()
+                .iter()
+                .filter(|target| target.id.starts_with("archive/slot/"))
+                .map(|target| target.id.clone())
+                .collect();
+            if let Some(id) = if matches!(key, Key::Named(NamedKey::Home)) {
+                slots.first()
+            } else {
+                slots.last()
+            } {
+                self.accessibility_select(id.clone(), true);
+            }
+            return Some(Signal::None);
+        }
+        // Up/down follows the visible reading order, including the footer.
+        // Only crossing the edge of a virtual list needs native row scrolling.
+        if matches!(key, Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown)) {
+            if !self.archive.is_list() {
+                return None;
+            }
+            let backwards = matches!(key, Key::Named(NamedKey::ArrowUp));
+            let visible = self.archive.visible_slots();
+            let focused = self
+                .accessibility
+                .navigation_focus()
+                .and_then(|id| id.strip_prefix("archive/slot/"))
+                .and_then(|slot| slot.parse::<usize>().ok());
+            let edge = if backwards {
+                visible.first()
+            } else {
+                visible.last()
+            };
+            let more = if backwards {
+                self.archive.scroll > 0
+            } else {
+                self.archive.scroll < self.archive.max_scroll()
+            };
+            if focused.as_ref() != edge || !more {
+                return None;
+            }
+            self.move_archive_list(backwards);
+            if let Some(slot) = self.archive.selection {
+                self.accessibility_focus(&format!("archive/slot/{slot}"));
+            }
+            return Some(Signal::None);
+        }
         let result = self.archive_key(key);
         if self.archive.is_list() && matches!(key, Key::Named(NamedKey::Home | NamedKey::End)) {
             self.move_archive_list(matches!(key, Key::Named(NamedKey::End)));
@@ -1031,10 +1103,16 @@ impl Ui {
                         ..Default::default()
                     },
                 );
-                if !selected || self.archive.opening {
-                    self.buttons
-                        .push(Button::new(rect, Action::ArchivePage(page)));
-                }
+                self.buttons.push(Button::named(
+                    format!("archive/page/{page}"),
+                    format!(
+                        "第{}页，{}",
+                        page + 1,
+                        if selected { "已选中" } else { "未选中" }
+                    ),
+                    rect,
+                    Action::ArchivePage(page),
+                ));
             }
             let width = PAGE_RAIL[2] / PAGES as f32;
             let center = PAGE_RAIL[0] + (self.archive.marker.value + 0.5) * width;
@@ -1055,6 +1133,7 @@ impl Ui {
             if slot == 0 {
                 continue;
             }
+            let text_start = f.text.len();
             let rect = if branch {
                 [100., 144. + index as f32 * 73., 1053., 67.]
             } else if list {
@@ -1192,26 +1271,40 @@ impl Ui {
                 let top = if list { 1. } else { 109. };
                 f.rect([x + 1., y + top, 3., h - top - 1.], accent);
             }
-            if enabled {
-                let name = match entry {
-                    Slot::Saved(card) => format!(
-                        "存档{slot}，{}，{}，{}，{}",
-                        card.saved_at, card.date, card.title, card.line
-                    ),
-                    Slot::Empty => format!("存档{slot}，空槽"),
-                    Slot::Loading => format!("存档{slot}，正在读取摘要"),
-                    Slot::Unavailable => format!("存档{slot}，不可用"),
-                };
-                self.buttons.push(Button::named(
-                    format!("archive/slot/{slot}"),
-                    name,
-                    rect,
-                    if saving {
-                        Action::Save(slot)
-                    } else {
-                        Action::PickArchive(slot)
-                    },
-                ));
+            if enabled || cfg!(feature = "accessibility") {
+                let mut labels: Vec<_> = f.text[text_start..]
+                    .iter()
+                    .filter(|text| {
+                        !text.id.ends_with("_number")
+                            && text.value.chars().any(char::is_alphanumeric)
+                    })
+                    .collect();
+                labels.sort_by(|a, b| {
+                    a.rect[1]
+                        .total_cmp(&b.rect[1])
+                        .then(a.rect[0].total_cmp(&b.rect[0]))
+                });
+                let caption = labels
+                    .iter()
+                    .map(|text| text.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join("，");
+                let name = format!("存档{slot:02}，{caption}");
+                let id = format!("archive/slot/{slot}");
+                self.buttons.push(if enabled {
+                    Button::named(
+                        id,
+                        name,
+                        rect,
+                        if saving {
+                            Action::Save(slot)
+                        } else {
+                            Action::PickArchive(slot)
+                        },
+                    )
+                } else {
+                    Button::disabled(id, name, rect)
+                });
             }
         }
         if let Some([x, y, w, h]) = self.archive.thumb() {

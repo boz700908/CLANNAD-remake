@@ -77,15 +77,22 @@ fn control(
         },
     );
     f.text.last_mut().unwrap().clip = Some(r);
-    if enabled {
+    if enabled || cfg!(feature = "accessibility") {
         let spoken = match (&c, name) {
             (Control::ClearSearch, "←") => format!("返回{DIRECTORY_TITLE}"),
             (Control::Directory, "‹") => format!("收起{DIRECTORY_TITLE}"),
             (Control::DetailPage(value), _) if *value < 0 => "上一页".into(),
             (Control::DetailPage(_), _) => "下一页".into(),
+            (Control::Zoom(value), _) if *value < 1. => "缩小场景图".into(),
+            (Control::Zoom(_), _) => "放大场景图".into(),
+            (Control::Reset, _) => format!("缩放比例，{name}，恢复默认比例"),
             _ => name.into(),
         };
-        buttons.push(Button::named(key, spoken, r, Action::Timeline(c)));
+        buttons.push(if enabled {
+            Button::named(key, spoken, r, Action::Timeline(c))
+        } else {
+            Button::disabled(key, spoken, r)
+        });
     }
 }
 fn picture(
@@ -606,7 +613,11 @@ impl Ui {
             label(
                 f,
                 "tl-hints",
-                "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回",
+                if cfg!(feature = "accessibility") {
+                    "Tab 切换区域　方向键浏览　确认查看详情"
+                } else {
+                    "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回"
+                },
                 [785., 687., 483., 26.],
                 14.,
                 ink(QUIET),
