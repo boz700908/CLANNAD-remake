@@ -211,14 +211,26 @@ fn control(f: &mut Frame, id: &str, label: &str, rect: Rect, color: [u8; 4]) {
 }
 
 impl Ui {
+    pub(super) fn accessibility_history_contains(&self, x: f32, y: f32) -> bool {
+        contains(LIST, (x, y))
+    }
+
     pub(super) fn accessibility_read_history(&mut self, index: usize) {
         if let Some(row) = self.history.rows.get(index) {
             let text = history_speech(row, self.history.mode);
             self.accessibility_notify(&text);
         }
     }
-    pub(super) fn accessibility_history_reveal(&mut self, index: usize) {
-        self.history.focus = Some(index);
+    pub(super) fn accessibility_history_reveal(&mut self, index: usize) -> bool {
+        let h = &mut self.history;
+        let before = h.scroll_y;
+        if let Some(row) = h.rows.get(index) {
+            h.focus = Some(index);
+            if row.start < h.scroll_y || row.start + row.height > h.scroll_y + LIST[3] {
+                h.scroll_y = row.start.min(h.max_scroll());
+            }
+        }
+        before != h.scroll_y
     }
     pub(super) fn accessibility_history_targets(&mut self) -> Vec<accessibility::Target> {
         let h = &self.history;
@@ -229,7 +241,12 @@ impl Ui {
         for (index, row) in h.rows.iter().enumerate() {
             let y = LIST[1] + row.start - h.scroll_y;
             let id = format!("history/{index}/{}", row.id);
-            let rect = [BODY_X, y, BODY_WIDTH, row.height.min(LIST[3])];
+            let rect = [
+                LIST[0] + 31.,
+                y + 16.,
+                BODY_X + BODY_WIDTH - LIST[0] - 31.,
+                (row.height - 16.).max(1.),
+            ];
             targets.push(accessibility::Target {
                 id: format!("{id}/text"),
                 name: history_speech(row, h.mode),
@@ -252,7 +269,7 @@ impl Ui {
                         "播放语音"
                     }
                     .into(),
-                    rect: [1109., y, 34., 34.],
+                    rect: [1109., y + 14., 34., 34.],
                     action: if available {
                         Action::HistoryVoice(voice.clone())
                     } else {
@@ -263,7 +280,7 @@ impl Ui {
             targets.push(accessibility::Target {
                 id: format!("{id}/jump"),
                 name: "跳转到这一句".into(),
-                rect: [LIST[0], y, 29., 30.],
+                rect: [LIST[0], y + 16., 29., 30.],
                 action: Action::HistoryJump(index),
             });
             targets.push(accessibility::Target {
@@ -274,7 +291,7 @@ impl Ui {
                     "收藏"
                 }
                 .into(),
-                rect: [1147., y, 34., 34.],
+                rect: [1147., y + 14., 34., 34.],
                 action: Action::FavoriteLine(index),
             });
         }
@@ -800,6 +817,85 @@ fn history_speech(row: &Row, mode: TextMode) -> String {
 
 #[cfg(all(test, feature = "accessibility"))]
 mod accessibility_tests {
+    #[test]
+    fn accessibility_history_speaker_names_belong_to_their_rows_after_scroll_and_language_changes()
+    {
+        use clannad_remake::accessibility::gesture::Action as Gesture;
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-history-name-ownership");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.perform(Action::Open(View::History));
+        ui.history.rows = (0..16)
+            .map(|index| Row {
+                id: format!("test-row-{index}"),
+                size: 1.,
+                names: [format!("人物{index}"), format!("名前{index}")],
+                lines: [
+                    format!("中文正文第{index}条。"),
+                    format!("日本語の本文{index}。"),
+                ],
+                voice: Some("a11y-missing-voice".into()),
+                start: 0.,
+                height: 0.,
+            })
+            .collect();
+        for mode in TextMode::ALL {
+            ui.history.mode = mode;
+            ui.history.layout();
+            ui.frame();
+            for index in [0, 7, 15] {
+                let target_id = format!("history/{index}/test-row-{index}/text");
+                ui.accessibility_select(target_id.clone(), true);
+                let frame = ui.frame();
+                let name = frame
+                    .text
+                    .iter()
+                    .find(|text| text.id == format!("history_name{index}"))
+                    .expect("drawn name");
+                let owners: Vec<_> = ui
+                    .accessibility
+                    .targets()
+                    .iter()
+                    .filter(|target| target.name.contains(&name.value))
+                    .collect();
+                assert_eq!(owners.len(), 1, "speaker split across targets");
+                assert_eq!(owners[0].id, target_id);
+                assert!(
+                    !ui.accessibility
+                        .targets()
+                        .iter()
+                        .any(|target| target.id == format!("screen/text/history_name{index}"))
+                );
+                let center = (
+                    name.rect[0] + name.rect[2] * 0.5,
+                    (name.rect[1] + name.rect[3] * 0.5).min(LIST[1] + LIST[3] - 1.),
+                );
+                ui.accessibility_gesture(Gesture::Explore(center.0, center.1));
+                assert_eq!(
+                    ui.accessibility.navigation_focus(),
+                    Some(target_id.as_str())
+                );
+                assert!(
+                    ui.accessibility
+                        .targets()
+                        .iter()
+                        .find(|target| target.id == target_id)
+                        .unwrap()
+                        .name
+                        .contains(&name.value)
+                );
+                let before = ui.director.snapshot();
+                ui.accessibility_gesture(Gesture::Down);
+                assert_eq!(
+                    ui.accessibility.navigation_focus(),
+                    Some(format!("history/{index}/test-row-{index}/voice").as_str())
+                );
+                assert_eq!(ui.director.snapshot(), before);
+            }
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+
     use super::*;
     #[test]
     fn accessibility_unavailable_voice_keeps_history_row_actions_and_safe_activation() {
