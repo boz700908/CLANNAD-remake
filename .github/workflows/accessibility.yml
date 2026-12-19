@@ -76,12 +76,20 @@ jobs:
         shell: msys2 {0}
         run: |
           bash packaging/windows/build-audio-helper.sh
-          git clone --quiet https://github.com/mtrojnar/osslsigncode "$RUNNER_TEMP/osslsigncode-source"
-          git -C "$RUNNER_TEMP/osslsigncode-source" checkout --quiet 4d432f6d2e0187e0f5cc602521957c64149fbe49
-          cmake -S "$RUNNER_TEMP/osslsigncode-source" -B "$RUNNER_TEMP/osslsigncode-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_CURL=TRUE
-          cmake --build "$RUNNER_TEMP/osslsigncode-build" --parallel 2
-          echo "OSSLSIGNCODE=$(cygpath -w "$RUNNER_TEMP/osslsigncode-build/osslsigncode.exe")" >> "$GITHUB_ENV"
-          cygpath -w /mingw64/bin >> "$GITHUB_PATH"
+      - name: Install the pinned publisher signing tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $toolDir = Join-Path $env:RUNNER_TEMP 'publisher-signing-tool'
+          gh release download 2.12 --repo mtrojnar/osslsigncode --pattern osslsigncode-2.12-windows-x64-mingw.zip --dir $toolDir
+          if ($LASTEXITCODE -ne 0) { throw 'Signing tool download failed' }
+          $archive = Join-Path $toolDir 'osslsigncode-2.12-windows-x64-mingw.zip'
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant() -ne '1ad189e915ff78974cd80a8734937691721ea4d87a91a26c2205f3d3cf7ef974') { throw 'Signing tool checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $toolDir
+          $tool = @(Get-ChildItem -LiteralPath $toolDir -Filter osslsigncode.exe -Recurse)
+          if ($tool.Count -ne 1) { throw 'Expected one publisher signing executable' }
+          "OSSLSIGNCODE=$($tool[0].FullName)" >> $env:GITHUB_ENV
+          $tool[0].DirectoryName >> $env:GITHUB_PATH
       - name: Prepare the fork release signature
         id: signing
         env:
