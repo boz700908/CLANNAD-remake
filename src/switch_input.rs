@@ -293,29 +293,21 @@ impl App {
             .find(|(_, (_, _, selected))| *selected)
             .map(|(index, (label, value, _))| (index, format!("{label}，{value}")));
         if let Some((index, selected)) = selected {
-            let text = if self.ui.accessibility_native_screen_active() {
-                // native_key is initially empty, so opening can announce the
-                // full actual frame once; rows retain their native identity.
-                selected
-            } else {
-                selected
-            };
-            let opening = self.switch.overlay.as_ref().is_some()
-                && self.ui.accessibility_native_screen_active();
             let heading = frame.text[text_start..]
                 .iter()
                 .find(|text| text.id == "switch_remap_title")
-                .map(|text| text.value.as_str())
-                .unwrap_or("");
+                .map(|text| text.value.clone())
+                .unwrap_or_default();
             let hint = frame.text[text_start..]
                 .iter()
                 .find(|text| text.id == "switch_remap_hint")
-                .map(|text| text.value.as_str())
-                .unwrap_or("");
-            let _ = opening;
+                .map(|text| text.value.clone())
+                .unwrap_or_default();
             self.ui.accessibility_native_frame(
                 format!("switch/remap/{index}"),
-                format!("{heading}，{text}，{hint}"),
+                heading,
+                selected,
+                hint,
             );
         }
     }

@@ -213,6 +213,7 @@ pub(super) struct State {
     live_announced: String,
     native_screen: bool,
     native_key: Option<(String, String)>,
+    native_hint: String,
     live_status: String,
     activation_feedback: bool,
     pending_controls: Vec<String>,
@@ -258,6 +259,7 @@ impl Default for State {
             live_announced: String::new(),
             native_screen: false,
             native_key: None,
+            native_hint: String::new(),
             live_status: String::new(),
             activation_feedback: false,
             pending_controls: Vec::new(),
@@ -1320,7 +1322,9 @@ mod tests {
         ui.accessibility_note_input();
         ui.accessibility_native_frame(
             "row/0".into(),
-            "按键设置，预设，默认，A 选择，B 返回".into(),
+            "按键设置".into(),
+            "预设，默认".into(),
+            "A 选择，B 返回".into(),
         );
         assert!(
             spoken(&mut ui)
@@ -1333,7 +1337,9 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         ui.accessibility_native_frame(
             "row/0".into(),
-            "按键设置，预设，默认，A 选择，B 返回".into(),
+            "按键设置".into(),
+            "预设，默认".into(),
+            "A 选择，B 返回".into(),
         );
         assert!(spoken(&mut ui).is_empty());
         ui.accessibility_note_input();
@@ -2120,6 +2126,7 @@ impl Ui {
         }
         self.accessibility.native_screen = active;
         self.accessibility.native_key = None;
+        self.accessibility.native_hint.clear();
         self.accessibility.output.clear();
         self.accessibility.content_clock = None;
         if !active {
@@ -2130,14 +2137,22 @@ impl Ui {
     pub(crate) fn accessibility_native_screen_active(&self) -> bool {
         self.accessibility.native_screen
     }
-    pub(crate) fn accessibility_native_frame(&mut self, key: String, text: String) {
+    pub(crate) fn accessibility_native_frame(
+        &mut self,
+        key: String,
+        title: String,
+        text: String,
+        hint: String,
+    ) {
         if !cfg!(feature = "accessibility") || self.accessibility.suspended {
             return;
         }
         let now = self.accessibility.now();
         self.accessibility.output.tick(now);
+        let opening = self.accessibility.native_key.is_none();
+        let changed_hint = self.accessibility.native_hint != hint;
         let next = (key, text);
-        if self.accessibility.native_key.as_ref() != Some(&next) {
+        if self.accessibility.native_key.as_ref() != Some(&next) || changed_hint {
             let kind = if self
                 .accessibility
                 .native_key
@@ -2149,8 +2164,22 @@ impl Ui {
                 2
             };
             self.accessibility_feedback(kind);
-            self.accessibility.answer(next.1.clone());
+            let content = [
+                if opening { title } else { String::new() },
+                next.1.clone(),
+                if changed_hint {
+                    hint.clone()
+                } else {
+                    String::new()
+                },
+            ]
+            .into_iter()
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>()
+            .join("，");
+            self.accessibility.answer(content);
             self.accessibility.native_key = Some(next);
+            self.accessibility.native_hint = hint;
         }
     }
     pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
