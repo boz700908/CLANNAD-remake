@@ -684,6 +684,10 @@ impl ApplicationHandler for App {
                     self.stage_started = Instant::now();
                 }
                 let showing_setup = self.audio_setup.is_some() && !self.awaiting_startup_title;
+                self.ui.accessibility_context(
+                    self.focused && !self.occluded,
+                    self.audio_setup.is_none(),
+                );
                 #[allow(unused_mut)]
                 let mut frame = if let Some(setup) = &mut self.audio_setup
                     && showing_setup
@@ -917,6 +921,7 @@ fn main() -> Result<()> {
         clannad_remake::persistence::save_directory()?
     };
     let mut ui = Ui::new(save_dir.clone())?;
+    ui.accessibility_context(false, false);
     clannad_remake::startup_mark(if ui.story_loading() {
         "界面就绪，剧本在后台解析"
     } else {
