@@ -66,10 +66,15 @@ impl Backend {
         // Configuration is intentionally external and editable. Runtime DLLs
         // still follow the existing embedded extraction path; only .conf/.ini
         // files are copied from the configured directory.
-        if let Some(config_root) = std::env::var_os("CLANNAD_TOLK_CONFIG_DIR")
+        let config_root = std::env::var_os("CLANNAD_TOLK_CONFIG_DIR")
             .or_else(|| std::env::var_os("CLANNAD_TOLK_DIR"))
             .map(PathBuf::from)
-        {
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(|parent| parent.join("tolk")))
+            });
+        if let Some(config_root) = config_root {
             for name in EXTERNAL_CONFIG_FILES {
                 let source = config_root.join(name);
                 let destination = root.join(name);
