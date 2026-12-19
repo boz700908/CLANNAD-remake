@@ -25,16 +25,29 @@ jobs:
       - run: cargo test --locked --features accessibility --lib --bin clannad-remake accessibility -- --test-threads=1
       - run: cargo build --locked --features accessibility --bin clannad-remake
       - run: python3 .github/ci/check-macos-layout.py target/debug/clannad-remake
-      - name: Package the application with its resource payload
-        shell: bash
+      - name: Prepare the fork signing identity
+        id: signing
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
         run: |
-          if [[ "$(uname -m)" == arm64 ]]; then
-            python3 tools/package.py --profile debug --accessibility
-          else
-            python3 tools/package.py --profile debug --accessibility --bundle-resource-root .
-          fi
+          brew install openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+          python3 tools/prepare_signing.py
+      - name: Build the release application
+        run: cargo build --release --locked --features accessibility --bin clannad-remake
+      - name: Package and self-sign the release application
+        run: python3 tools/package.py --profile release --accessibility --signing-config "${{ steps.signing.outputs.config }}"
       - uses: actions/upload-artifact@v7
         with:
-          name: clannad-macos-accessibility-dev
-          path: dist/*-accessibility*.zip
+          name: clannad-macos-accessibility-release
+          path: |
+            dist/*-accessibility*.zip
+            dist/*.sig
+            dist/*.sha256
+            dist/publisher-certificate.pem
           if-no-files-found: error
+      - name: Remove temporary signing files
+        if: always() && steps.signing.outputs.config != ''
+        run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"

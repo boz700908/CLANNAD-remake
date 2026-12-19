@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse,os,platform,shutil,subprocess,tarfile,zipfile
 from release_metadata import metadata, signing_identity, sign_archive
 from verify_audio_policy import check_binary, check_package
+from apple_self_sign import sign_application
 from macos_bundle import inspect_macho, native_macos_arch, package_macos
 
 base=Path(__file__).resolve().parents[1]
@@ -69,7 +70,8 @@ if system=='darwin':
         expected, system_version, check_package,
         (lambda archive: sign_archive(archive, identity)) if identity is not None else None,
         resource_root=resource_root, helper_output=helper,
-        helper_recipe=recipe if helper is not None else None)
+        helper_recipe=recipe if helper is not None else None,
+        native_signer=(lambda app: sign_application(app, identity)) if identity is not None else None)
     print('Verified Mach-O:',expected.arch,'minimum macOS',expected.minimum)
     print('Linked system dependencies:',', '.join(expected.dependencies))
     print('Native package:',output)

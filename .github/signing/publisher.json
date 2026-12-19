@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "publisher": "CLANNAD-remake boz700908",
+  "alias": "clannad-remake",
+  "certificate_sha256": "0a8f183c3a1997f62d067cd11003e6bad4a0b27c678a9d205a9df2be2bf806b3",
+  "certificate": "publisher-certificate.pem",
+  "repository": "boz700908/CLANNAD-remake"
+}
