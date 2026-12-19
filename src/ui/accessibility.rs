@@ -927,7 +927,11 @@ impl Ui {
         self.audio.accessibility_feedback(kind);
         #[cfg(target_os = "android")]
         if !self.controller.presentation.gamepad {
-            self.accessibility_mobile_vibrate(match kind { 1 => 80, 2 => 25, _ => 40 });
+            self.accessibility_mobile_vibrate(match kind {
+                1 => 80,
+                2 => 25,
+                _ => 40,
+            });
         }
         if self.controller.presentation.gamepad {
             self.accessibility.vibration = Some(if kind == 1 { 150 } else { 60 });
@@ -1659,7 +1663,8 @@ impl Ui {
             }
             targets.retain(|target| {
                 if modal {
-                    !matches!(target.action, Action::Ignore) || self.accessibility.disabled.contains(&target.id)
+                    !matches!(target.action, Action::Ignore)
+                        || self.accessibility.disabled.contains(&target.id)
                 } else {
                     !is_notice(target.id.rsplit('/').next().unwrap_or_default())
                 }
@@ -1825,7 +1830,9 @@ impl Ui {
             a.line_changed = true;
         }
         let name_changed = a.current().is_some_and(|target| {
-            target.id != "play/body" && old_name.as_ref() != Some(&target.name)
+            target.id != "play/body"
+                && !matches!(target.action, Action::Auto | Action::Skip)
+                && old_name.as_ref() != Some(&target.name)
         });
         if changed
             || previous != a.focus
@@ -2316,14 +2323,14 @@ impl Ui {
                 match action {
                     Some(Action::Music(music_room::Control::Seek(_))) => {
                         self.perform(Action::Music(music_room::Control::Seek(direction * 5000)));
-                        self.frame();
+                        self.accessibility_refresh();
                         self.accessibility_announce();
                     }
                     Some(Action::Music(music_room::Control::Volume(_))) => {
                         self.perform(Action::Music(music_room::Control::Volume(
                             direction as f32 * 0.01,
                         )));
-                        self.frame();
+                        self.accessibility_refresh();
                         self.accessibility_announce();
                     }
                     _ => self.accessibility_move(direction as i32),
@@ -2355,7 +2362,8 @@ impl Ui {
                 }
                 .clamp(min, max);
                 let result = self.change_setting(Self::slider_change(target, value - old));
-                self.frame();
+                self.accessibility_feedback(0);
+                self.accessibility_refresh();
                 self.accessibility_announce();
                 return Some(result);
             }
@@ -2387,39 +2395,23 @@ impl Ui {
                     target.action,
                     Action::Timeline(timeline::Control::Result(_))
                 );
-                let timeline_state = matches!(
-                    target.action,
-                    Action::Timeline(
-                        timeline::Control::Unfinished
-                            | timeline::Control::Favorites
-                            | timeline::Control::Shield
-                            | timeline::Control::DetailPage(_)
-                    )
-                );
                 let result = if let Action::PickArchive(slot) = target.action {
                     self.accessibility_archive_request(slot);
                     Signal::None
                 } else {
                     self.perform(target.action)
                 };
-                self.frame();
+                if achievement_details || timeline_details {
+                    self.accessibility_refresh();
+                } else {
+                    self.frame();
+                }
                 if achievement_details {
                     self.accessibility.focus = Some("achievement/details".into());
                     self.accessibility_announce();
                 }
                 if timeline_details {
                     self.accessibility_focus("timeline/details/text/tl-detail-meta");
-                }
-                if !timeline_state
-                    && let Some(current) = self
-                        .accessibility
-                        .current()
-                        .filter(|t| t.id == target.id && t.name != target.name)
-                        .cloned()
-                {
-                    if current.id != "play/body" {
-                        self.accessibility_announce();
-                    }
                 }
                 return Some(result);
             }
