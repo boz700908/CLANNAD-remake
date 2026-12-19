@@ -732,6 +732,7 @@ impl App {
     fn publish_dualscreen(&mut self) {
         if !self.active
             || !self.original_audio.ready
+            || self.ui.accessibility_input_blocked()
             || !self.ui.settings.subscreen_reader
             || !crate::dualscreen::attached()
         {
@@ -762,7 +763,11 @@ impl App {
     fn apply_subscreen_commands(&mut self, events: &ActiveEventLoop) {
         use crate::dualscreen::{Cmd, Target};
         for command in crate::dualscreen::android::take() {
-            if !self.active || !self.original_audio.ready || !self.ui.subscreen_reading() {
+            if !self.active
+                || !self.original_audio.ready
+                || self.ui.accessibility_input_blocked()
+                || !self.ui.subscreen_reading()
+            {
                 break;
             }
             if cfg!(feature = "accessibility") {

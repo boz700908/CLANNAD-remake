@@ -110,6 +110,14 @@ impl Ui {
         false
     }
     pub fn gamepad(&mut self, event: Event) -> Signal {
+        if self.accessibility_input_blocked()
+            && matches!(
+                event,
+                Event::Button { pressed: true, .. } | Event::Navigate(_) | Event::Scroll(..)
+            )
+        {
+            return Signal::None;
+        }
         self.controller_leave_page();
         match event {
             Event::Connected(device) => {
