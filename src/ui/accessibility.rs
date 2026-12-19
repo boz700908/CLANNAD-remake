@@ -368,6 +368,48 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn accessibility_controller_conflict_uses_the_dialog_scope_and_safe_default() {
+        use super::super::gamepad::Control;
+        use clannad_remake::gamepad::{Action as Shortcut, Button, Event};
+        let (mut ui, path) = temporary_ui("a11y-controller-conflict");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(4));
+        ui.controller.system_pad = true;
+        ui.controller_control(Control::Capture(Shortcut::Auto));
+        ui.gamepad(Event::Button {
+            id: 42,
+            button: Button::West,
+            pressed: true,
+        });
+        let frame = ui.frame();
+        let question = &frame
+            .text
+            .iter()
+            .find(|text| text.id == "pc_pad_hint")
+            .unwrap()
+            .value;
+        assert!(spoken(&mut ui).iter().any(|text| text.contains(question)));
+        assert_eq!(ui.accessibility.targets.len(), 2);
+        assert!(matches!(
+            ui.accessibility.current().unwrap().action,
+            Action::Controller(Control::Cancel)
+        ));
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        assert!(matches!(
+            ui.accessibility.current().unwrap().action,
+            Action::Controller(Control::Swap)
+        ));
+        assert!(!spoken(&mut ui).iter().any(|text| text.contains(question)));
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(!ui.controller_swap_pending());
+        assert_eq!(
+            ui.settings.gamepad.owner(Button::West),
+            Some(Shortcut::Auto)
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn accessibility_disabled_widget_is_named_and_does_not_share_a_static_text_role() {
         let (mut ui, path) = temporary_ui("a11y-disabled-widget");
         ui.view = View::Settings;
@@ -1581,7 +1623,11 @@ impl Ui {
                         text.id.as_str(),
                         "tl-results" | "tl-results-count" | "tl-empty-results" | "tl-shield-note"
                     );
-                if scope.ends_with("/confirm") && !text.id.starts_with("confirm") {
+                if scope.ends_with("/confirm")
+                    && !text.id.starts_with("confirm")
+                    && !(self.controller_swap_pending()
+                        && matches!(text.id.as_str(), "pc_pad_hint" | "pc_capture_tip"))
+                {
                     continue;
                 }
                 let [x, y, w, h] = text.rect;
@@ -1682,7 +1728,11 @@ impl Ui {
             let modal = scope.ends_with("/confirm");
             let is_notice = |id: &str| {
                 if modal {
-                    id == "panel_heading" || id == "reset_heading" || id.starts_with("confirm")
+                    id == "panel_heading"
+                        || id == "reset_heading"
+                        || id.starts_with("confirm")
+                        || (self.controller_swap_pending()
+                            && matches!(id, "pc_pad_hint" | "pc_capture_tip"))
                 } else {
                     id.ends_with("_heading") || id.ends_with("_subtitle")
                 }
@@ -1810,7 +1860,10 @@ impl Ui {
                 a.focus = Some(format!("title/{}", self.title.selection));
             }
             if a.scope.ends_with("/confirm") {
-                a.focus = None;
+                a.focus = targets
+                    .iter()
+                    .find(|target| target.id == "confirm/false")
+                    .map(|target| target.id.clone());
             }
             if a.retain_next_scope_notice {
                 a.retain_next_scope_notice = false;
