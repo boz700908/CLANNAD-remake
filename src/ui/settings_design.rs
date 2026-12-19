@@ -573,6 +573,25 @@ impl State {
 }
 
 impl Ui {
+    pub(super) fn settings_control_heading(f: &Frame, id: &str, rect: Rect) -> Option<String> {
+        let exact = format!("{id}_label");
+        f.text
+            .iter()
+            .rev()
+            .find(|text| text.id == exact)
+            .or_else(|| {
+                f.text
+                    .iter()
+                    .filter(|text| {
+                        text.rect[0] < rect[0]
+                            && (text.rect[1] - rect[1]).abs() < 25.
+                            && text.value.chars().any(char::is_alphabetic)
+                    })
+                    .max_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))
+            })
+            .map(|text| text.value.clone())
+    }
+
     fn settings_hover_ready(&self) -> bool {
         self.view == View::Settings && self.settings_design.page.elapsed >= 400
     }
@@ -900,6 +919,11 @@ impl Ui {
             );
             if matches!(action, Action::Ignore) {
                 frame.text.last_mut().unwrap().color[3] = 128;
+                self.buttons.push(Button::disabled(
+                    format!("{id}/{index}"),
+                    format!("{heading}，{caption}"),
+                    rect,
+                ));
             } else {
                 self.buttons.push(Button::named(
                     format!("{id}/{index}"),
@@ -969,6 +993,8 @@ impl Ui {
         );
         if enabled {
             self.buttons.push(Button::named(id, text, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, text, rect));
         }
     }
     pub(super) fn settings_slider_presented(
@@ -1008,7 +1034,7 @@ impl Ui {
         let interactive = enabled
             && self.settings_design.page.elapsed >= 400
             && self.menu.pointer_ready()
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && self.panel.dragging.is_none();
         let dragging = enabled && self.panel.dragging.is_some_and(|hit| hit.target == target);
         let active = dragging || (interactive && contains(track, pointer));
@@ -1109,19 +1135,19 @@ impl Ui {
         }
         let label = match target {
             SliderTarget::GamepadScroll => {
-                if displayed.round() == 10. {
+                if value.round() == 10. {
                     "标准".to_owned()
-                } else if displayed < 10. {
+                } else if value < 10. {
                     "慢速".to_owned()
                 } else {
                     "快速".to_owned()
                 }
             }
-            SliderTarget::TextSpeed => format!("{}字/秒", displayed.round() as u32),
+            SliderTarget::TextSpeed => format!("{}字/秒", value.round() as u32),
             SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => {
-                (displayed.round() as u32).to_string()
+                (value.round() as u32).to_string()
             }
-            _ => format!("{}%", (displayed * 100.).round() as u32),
+            _ => format!("{}%", (value * 100.).round() as u32),
         };
         f.styled_text(
             format!("{id}_value"),
@@ -1153,9 +1179,23 @@ impl Ui {
             });
             self.buttons.push(Button::named(
                 id,
-                format!("{}，{label}", Self::accessibility_slider_name(target)),
+                format!(
+                    "{}，{label}",
+                    Self::settings_control_heading(f, id, rect)
+                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
+                ),
                 track,
                 Action::Slider(target),
+            ));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(
+                id,
+                format!(
+                    "{}，{label}",
+                    Self::settings_control_heading(f, id, rect)
+                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
+                ),
+                rect,
             ));
         }
     }
@@ -1220,6 +1260,8 @@ impl Ui {
         );
         if let Some(action) = action {
             self.buttons.push(Button::named(id, name, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, name, rect));
         }
     }
 

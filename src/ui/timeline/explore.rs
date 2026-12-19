@@ -212,6 +212,33 @@ fn scene_for(engine: &Engine, archive: &archive::Archive, message: &str) -> Opti
 }
 
 impl Timeline {
+    pub(super) fn focus_result(&mut self, index: usize) -> Option<Hit> {
+        let hit = self.explore.results.get(index).copied()?;
+        self.library = false;
+        self.browsing = None;
+        if !self.visible[hit.node] {
+            self.folded.clear();
+            self.visible = MAP.visible(&self.folded);
+        }
+        self.explore.highlight = Some(index);
+        self.explore.line = hit.line;
+        if self.selected != Some(hit.node) {
+            self.entry.cancel();
+        }
+        self.focus(hit.node);
+        self.accessible_reveal_scene(hit.node);
+        self.last_click = None;
+        let top = index as f32 * RESULT_HEIGHT;
+        let height = self.results_rect()[3];
+        if top < self.explore.scroll {
+            self.explore.scroll = top;
+        } else if top + RESULT_HEIGHT > self.explore.scroll + height {
+            self.explore.scroll = top + RESULT_HEIGHT - height;
+        }
+        self.scroll_results(0.);
+        Some(hit)
+    }
+
     pub(in crate::ui) fn tick_toolbar(&mut self, delta: u64, animate: bool) {
         self.explore.tick(delta, animate);
     }
@@ -380,21 +407,12 @@ impl Timeline {
         self.explore.scroll = (self.explore.scroll + dy).clamp(0., max);
     }
     pub(super) fn select_result(&mut self, index: usize, director: &Director) {
-        let Some(hit) = self.explore.results.get(index).copied() else {
+        if index >= self.explore.results.len() {
             return;
-        };
-        self.dismiss_details();
-        self.library = false;
-        self.browsing = None;
-        if !self.visible[hit.node] {
-            self.folded.clear();
-            self.visible = MAP.visible(&self.folded);
         }
-        self.explore.highlight = Some(index);
-        self.explore.line = hit.line;
+        self.dismiss_details();
         self.details = true;
-        self.focus(hit.node);
-        self.scroll_results(0.);
+        let hit = self.focus_result(index).unwrap();
         if hit.line.is_none() && !cfg!(feature = "accessibility") {
             self.prepare_entry(hit.node, director);
         }

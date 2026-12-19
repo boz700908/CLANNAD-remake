@@ -180,26 +180,13 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            let heading = f
-                .text
-                .iter()
-                .rev()
-                .find(|text| text.id == format!("{id}_label"))
-                .or_else(|| {
-                    f.text.iter().rev().find(|text| {
-                        text.id.ends_with("_label")
-                            && text.rect[0] < rect[0]
-                            && (text.rect[1] - rect[1]).abs() < 25.
-                    })
-                })
-                .map(|text| text.value.clone())
-                .unwrap_or_else(|| {
-                    if let Action::Setting(change) = &action {
-                        Self::accessibility_setting_name(change)
-                    } else {
-                        id.into()
-                    }
-                });
+            let heading = Self::settings_control_heading(f, id, rect).unwrap_or_else(|| {
+                if let Action::Setting(change) = &action {
+                    Self::accessibility_setting_name(change)
+                } else {
+                    id.into()
+                }
+            });
             let name = format!("{heading}，{label}");
             self.accessibility
                 .choice_groups
