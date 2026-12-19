@@ -4,7 +4,6 @@ use std::{borrow::Cow, io::Cursor};
 mod decoder;
 mod music;
 pub(crate) mod original;
-pub(crate) mod original;
 mod score;
 use decoder::decode_audio;
 mod settings;
