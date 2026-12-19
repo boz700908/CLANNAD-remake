@@ -2,30 +2,6 @@ use super::*;
 use clannad_remake::accessibility::navigation::{Direction, Node};
 
 impl Timeline {
-    pub(in crate::ui) fn accessible_list_focus(&self) -> Option<String> {
-        if !self.directory {
-            return None;
-        }
-        if self.explore.listing() {
-            let last = self.explore.results.len().checked_sub(1)?;
-            Some(format!(
-                "timeline/result/{}",
-                self.explore.highlight.unwrap_or(0).min(last)
-            ))
-        } else {
-            Some("timeline/tree".into())
-        }
-    }
-    pub(in crate::ui) fn accessible_reveal_list_focus(&mut self) -> Option<String> {
-        let id = self.accessible_list_focus()?;
-        if let Some(index) = id
-            .strip_prefix("timeline/result/")
-            .and_then(|value| value.parse().ok())
-        {
-            self.focus_result(index)?;
-        }
-        Some(id)
-    }
     fn accessible_rebuild(&mut self) {
         let revision = (self.explore.shield, self.bookmarks.len());
         if self.accessible_revision == Some(revision) {
@@ -96,7 +72,8 @@ impl Timeline {
         }
         self.accessible_tree.nodes = nodes;
         if self.accessible_tree.focus.is_none() {
-            self.accessible_reveal_scene(self.current);
+            self.accessible_tree
+                .reveal(&format!("scene/{}", self.current));
             if self.accessible_tree.focus.is_none() {
                 self.accessible_tree.navigate(Direction::First);
             }
@@ -115,13 +92,6 @@ impl Timeline {
             self.focus(index);
             self.last_click = None;
         }
-        self.accessible_scroll_to_focus();
-    }
-    pub(super) fn accessible_reveal_scene(&mut self, index: usize) {
-        self.accessible_tree.reveal(&format!("scene/{index}"));
-        self.accessible_scroll_to_focus();
-    }
-    fn accessible_scroll_to_focus(&mut self) {
         let visible = self.accessible_tree.visible();
         if let Some(at) = visible.iter().position(|&i| {
             Some(&self.accessible_tree.nodes[i].id) == self.accessible_tree.focus.as_ref()
@@ -158,7 +128,7 @@ impl Timeline {
         frame.rect([0., 64., w, bottom - 64.], [0.12, 0.15, 0.20, 1.]);
         frame.text(
             "timeline/tree/title",
-            DIRECTORY_TITLE,
+            "剧情目录",
             [12., 76., w - 24., 30.],
             19.,
             [244, 239, 231, 255],
@@ -166,11 +136,7 @@ impl Timeline {
         let area = [0., 110., w, bottom - 110.];
         buttons.push(Button::named(
             "timeline/tree",
-            format!(
-                "{}，{}",
-                frame.text.last().unwrap().value,
-                self.accessible_name()
-            ),
+            self.accessible_name(),
             area,
             Action::Timeline(Control::AccessibleTree),
         ));
@@ -214,30 +180,6 @@ impl Timeline {
     }
 }
 impl Ui {
-    pub(in crate::ui) fn accessibility_timeline_result_move(
-        &mut self,
-        index: usize,
-        key: &Key,
-    ) -> Option<String> {
-        let last = self.timeline.explore.results.len().checked_sub(1)?;
-        if matches!(key, Key::Named(NamedKey::ArrowUp)) && index == 0
-            || matches!(key, Key::Named(NamedKey::ArrowDown)) && index == last
-        {
-            return None;
-        }
-        let next = match key {
-            Key::Named(NamedKey::ArrowUp) => index.saturating_sub(1),
-            Key::Named(NamedKey::ArrowDown) => index.saturating_add(1).min(last),
-            Key::Named(NamedKey::Home) => 0,
-            Key::Named(NamedKey::End) => last,
-            _ => return None,
-        };
-        self.timeline.focus_result(next)?;
-        if next != index {
-            self.accessibility_feedback(2);
-        }
-        Some(format!("timeline/result/{next}"))
-    }
     pub(in crate::ui) fn accessibility_timeline_explore(&mut self, x: f32, y: f32) -> bool {
         if !self.timeline.directory
             || x >= self.timeline.left()
@@ -318,11 +260,6 @@ mod tests {
             .collect();
         let unique: HashSet<_> = scenes.iter().map(|n| &n.id).collect();
         assert_eq!(unique.len(), scenes.len());
-        assert_eq!(
-            scenes.len(),
-            MAP.nodes.len(),
-            "every graph scene must appear in the tree"
-        );
         assert!(!scenes.is_empty());
         for node in scenes.iter().take(100) {
             assert_eq!(s.accessible_tree.level(&node.id), 4);

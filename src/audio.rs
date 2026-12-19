@@ -23,6 +23,15 @@ const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
 const MUSIC_SWITCH_MS: f32 = 100.;
 
 // Clamp to the target so interrupted fades reverse from their current level.
+fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
+    match kind {
+        0 => (include_bytes!("../assets/accessibility/enter.wav"), 4.),
+        1 => (include_bytes!("../assets/accessibility/menu.wav"), 2.),
+        _ => (include_bytes!("../assets/accessibility/select.wav"), 12.),
+    }
+}
+
+// Clamp to the target so interrupted fades reverse from their current level.
 fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
     target.clamp(current - step, current + step)
 }
@@ -314,11 +323,7 @@ impl Audio {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        let bytes: &'static [u8] = match kind {
-            0 => include_bytes!("../assets/accessibility/enter.wav"),
-            1 => include_bytes!("../assets/accessibility/menu.wav"),
-            _ => include_bytes!("../assets/accessibility/select.wav"),
-        };
+        let (bytes, gain) = accessibility_clip(kind);
         let Some(device) = &self.device else {
             return;
         };
@@ -327,8 +332,9 @@ impl Audio {
                 previous.stop();
             }
             let player = Player::connect_new(device.mixer());
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
-            player.append(source.amplify(2.));
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
+            // Equalize the three CPyMO clips, whose original peaks vary sixfold.
+            player.append(source.amplify(gain));
             self.accessibility_sound = Some(player);
         }
     }
@@ -1094,7 +1100,7 @@ impl Audio {
             player.set_volume(self.choice_hover_gain());
         }
         if let Some(player) = &self.accessibility_sound {
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
         }
     }
 }

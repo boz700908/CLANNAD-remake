@@ -21,9 +21,9 @@ const ROW: f32 = 42.;
 
 // The footer uses 14 px Noto Serif. Reserve space for three fullwidth characters,
 // two spaces and the digits in the count. Painting and hit-testing share this rect.
-pub(super) fn node_word_rect(footer: f32) -> Rect {
+pub(super) fn node_word_rect() -> Rect {
     let digits = MAP.nodes.len().max(1).ilog10() + 1;
-    [16. + 50. + 8. * digits as f32, footer + 7., 28., 25.]
+    [16. + 50. + 8. * digits as f32, 687., 28., 25.]
 }
 fn ink(c: [u8; 3]) -> [u8; 4] {
     [c[0], c[1], c[2], 255]
@@ -78,14 +78,7 @@ fn control(
     );
     f.text.last_mut().unwrap().clip = Some(r);
     if enabled {
-        let spoken = match (&c, name) {
-            (Control::ClearSearch, "←") => format!("返回{DIRECTORY_TITLE}"),
-            (Control::Directory, "‹") => format!("收起{DIRECTORY_TITLE}"),
-            (Control::DetailPage(value), _) if *value < 0 => "上一页".into(),
-            (Control::DetailPage(_), _) => "下一页".into(),
-            _ => name.into(),
-        };
-        buttons.push(Button::named(key, spoken, r, Action::Timeline(c)));
+        buttons.push(Button::named(key, name, r, Action::Timeline(c)));
     }
 }
 fn picture(
@@ -253,7 +246,7 @@ fn scenery(f: &mut Frame, r: Rect, time: f32, overview: bool, motion: bool) {
         }
     }
     f.image(
-        [x + w - 32. - 126., y + h - 43., 126., 28.875],
+        [1248. - 126., y + h - 43., 126., 28.875],
         crate::render::TITLE_WORDMARK_TEXTURE,
         0.72,
     );
@@ -287,15 +280,12 @@ fn scenery(f: &mut Frame, r: Rect, time: f32, overview: bool, motion: bool) {
 impl Ui {
     pub(in crate::ui) fn draw_timeline(&mut self, f: &mut Frame) {
         let s = &mut self.timeline;
-        let cursor = s.local(self.cursor);
-        let right = s.right();
-        let footer = s.footer();
         let z = s.zoom;
         f.refine_thumbnails = z >= 0.64 && !s.library && !s.dragged && s.mini_drag.is_none();
-        let viewport = [s.left(), 64., right - s.left(), s.bottom() - 64.];
+        let viewport = [s.left(), 64., 1280. - s.left(), s.bottom() - 64.];
         if s.screen_x(MAP.boundary) < s.left() {
             s.book(true);
-        } else if s.screen_x(MAP.boundary) > right {
+        } else if s.screen_x(MAP.boundary) > 1280. {
             s.book(false);
         }
         f.underlay_clip = Some(viewport);
@@ -311,7 +301,7 @@ impl Ui {
         if s.library {
             panels::library(f, &mut self.buttons, &self.engine, s, viewport);
         } else if z < 0.085 {
-            atlas::draw(f, &mut self.buttons, s, viewport, cursor);
+            atlas::draw(f, &mut self.buttons, s, viewport, self.cursor);
         } else {
             graph::draw(f, &mut self.buttons, &self.engine, s, viewport);
         }
@@ -443,8 +433,8 @@ impl Ui {
             s.library,
             true,
         );
-        f.rect([0., 0., right, 64.], color(PAPER, 1.));
-        f.rect([0., 63., right, 1.], color([163, 143, 100], 1.));
+        f.rect([0., 0., 1280., 64.], color(PAPER, 1.));
+        f.rect([0., 63., 1280., 1.], color([163, 143, 100], 1.));
         f.image(
             [24., 20., 110., 25.2],
             crate::render::TITLE_WORDMARK_TEXTURE,
@@ -468,7 +458,7 @@ impl Ui {
             Some(View::History) => "返回历史",
             _ => "返回标题",
         };
-        discovery::toolbar(f, &mut self.buttons, s, cursor, back);
+        discovery::toolbar(f, &mut self.buttons, s, self.cursor, back);
         let percent = if z < 0.001 {
             format!("{:.2}%", 100. * z)
         } else if z < 0.01 {
@@ -520,7 +510,7 @@ impl Ui {
                 &mut self.buttons,
                 id,
                 text,
-                [x + right - 1280., 68., w, 30.],
+                [x, 68., w, 30.],
                 c,
                 active,
                 enabled && (!s.library || id == "fit" || id == "locate"),
@@ -537,12 +527,12 @@ impl Ui {
                 s,
                 i,
                 &self.audio,
-                cursor,
+                self.cursor,
             );
         }
-        f.rect([0., footer, right, 40.], color(PANEL, 1.));
-        f.rect([0., footer, right, 1.], color(RULE, 1.));
-        let word = node_word_rect(footer);
+        f.rect([0., 680., 1280., 40.], color(PANEL, 1.));
+        f.rect([0., 680., 1280., 1.], color(RULE, 1.));
+        let word = node_word_rect();
         label(
             f,
             "tl-count",
@@ -566,7 +556,7 @@ impl Ui {
             self.buttons
                 .iter()
                 .rev()
-                .find(|b| contains(b.rect, cursor))
+                .find(|b| contains(b.rect, self.cursor))
                 .and_then(|b| match &b.action {
                     Action::Timeline(c) => Origin::from_control(c),
                     _ => None,
@@ -592,7 +582,7 @@ impl Ui {
                     f,
                     "tl-alone",
                     "此处没有无条件相连的剧情",
-                    [right - 260., footer + 7., 250., 25.],
+                    [1020., 687., 250., 25.],
                     14.,
                     ink(QUIET),
                 );
@@ -601,32 +591,19 @@ impl Ui {
                     ("before", "必经此处的前序", 970., trace::BEFORE),
                     ("after", "从此必达的后续", 1120., trace::AFTER),
                 ] {
-                    let x = x + right - 1280.;
-                    f.rect([x, footer + 19., 14., 3.], color(tone, 1.));
-                    label(
-                        f,
-                        k,
-                        text,
-                        [x + 19., footer + 7., 134., 27.],
-                        14.,
-                        ink(tone),
-                    );
+                    f.rect([x, 699., 14., 3.], color(tone, 1.));
+                    label(f, k, text, [x + 19., 687., 134., 27.], 14., ink(tone));
                 }
             }
         } else {
             label(
                 f,
                 "tl-hints",
-                if cfg!(target_os = "android") {
-                    "轻点查看　双击进入　拖动浏览　双指缩放　系统返回"
-                } else {
-                    "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回"
-                },
-                [right - 495., footer + 7., 483., 26.],
+                "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回",
+                [785., 687., 483., 26.],
                 14.,
                 ink(QUIET),
             );
         }
-        s.place_frame(f, &mut self.buttons);
     }
 }
