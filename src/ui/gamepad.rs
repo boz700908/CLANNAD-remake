@@ -218,6 +218,21 @@ impl Ui {
                     return Signal::None;
                 }
                 if self.inputs.edit.is_some() {
+                    if cfg!(feature = "accessibility") {
+                        match self.settings.gamepad.owner(button) {
+                            Some(Pad::Confirm) => {
+                                return self.accessibility_gesture(
+                                    clannad_remake::accessibility::gesture::Action::Confirm,
+                                );
+                            }
+                            Some(Pad::Cancel) => {
+                                self.edit_binding(super::bindings::BindingAction::Cancel);
+                                self.frame();
+                            }
+                            _ => {}
+                        }
+                        return Signal::None;
+                    }
                     if button == Button::East {
                         self.edit_binding(super::bindings::BindingAction::Cancel);
                     }
@@ -332,6 +347,15 @@ impl Ui {
                 }
             }
             Event::Navigate(direction) => {
+                if cfg!(feature = "accessibility") && self.inputs.edit.is_some() {
+                    return self.accessibility_gesture(
+                        if matches!(direction, Direction::Up | Direction::Left) {
+                            clannad_remake::accessibility::gesture::Action::Up
+                        } else {
+                            clannad_remake::accessibility::gesture::Action::Down
+                        },
+                    );
+                }
                 if cfg!(feature = "accessibility") && !self.accessibility_capturing() {
                     let key = match direction {
                         Direction::Up => NamedKey::ArrowUp,
