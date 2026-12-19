@@ -1,6 +1,38 @@
 //! Reading order and text ownership for the controls the game actually draws.
 use super::*;
 
+/// Only the captions actually used as page/section headings are announced on
+/// entry. A suffix such as `.subtitle` is not a semantic role for arbitrary text.
+pub(super) fn heading_level(view: View, id: &str) -> Option<u8> {
+    if id == "panel_heading" {
+        return Some(0);
+    }
+    let level = match view {
+        View::Settings | View::Fonts => match id {
+            "settings_subtitle" | "audition_heading" | "voice_heading" | "touch_heading"
+            | "system_heading" | "pc_pad_heading" | "pc_mapping_heading" => 1,
+            "color_heading" => 0,
+            _ => return None,
+        },
+        View::LegacyImport => match id {
+            "import.heading" | "import.review" | "transfer.heading" => 0,
+            _ => return None,
+        },
+        View::Extras if id == "extras.heading" => 0,
+        View::Timeline if id == "tl-title" => 0,
+        View::MusicRoom if matches!(id, "album.header" | "album.en") => 0,
+        View::CgGallery if id == "album.name" => 0,
+        View::Achievements if matches!(id, "ach.title" | "ach.title.english") => 0,
+        View::Credits => match id {
+            "staff_Staff" | "staff_制作人员" => 0,
+            "staff_原作主创" | "staff_简体中文翻译" => 1,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(level)
+}
+
 pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>) {
     // Virtual lists keep their model order while scrolling. Sorting their
     // offscreen rows among unrelated controls would move headings between rows.
@@ -31,7 +63,13 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
     }
     for (kind, _, items) in &mut blocks {
         if *kind == Some(3) {
-            items.sort_by_key(|target| if let Action::SelectVoice(index) = target.action { index } else { usize::MAX });
+            items.sort_by_key(|target| {
+                if let Action::SelectVoice(index) = target.action {
+                    index
+                } else {
+                    usize::MAX
+                }
+            });
         }
     }
     blocks.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]).then(a.1[0].total_cmp(&b.1[0])));
@@ -52,9 +90,42 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 }
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    if let Some(index) = target.id.strip_prefix("timeline/result/") {
+        return text.id == format!("tl-meta-{index}") || text.id == format!("tl-result-{index}");
+    }
+    if let Some(id) = target.id.strip_prefix("timeline/details/text/") {
+        return text.id == id;
+    }
+    if target.id.starts_with("timeline/details/link/") {
+        return text.id.starts_with("tl-detail-link-")
+            && contains(
+                target.rect,
+                (
+                    text.rect[0] + text.rect[2] * 0.5,
+                    text.rect[1] + text.rect[3] * 0.5,
+                ),
+            );
+    }
     if target.id.starts_with("timeline/graph/") {
         if target.id == "timeline/graph/status" {
             return matches!(text.id.as_str(), "tl-count" | "tl-node-word" | "tl-visited");
+        }
+        let Some(key) = target.id.strip_prefix("timeline/graph/") else {
+            return false;
+        };
+        if let Some((index, row)) = key.split_once("/answer/") {
+            return [
+                format!("tl-answer-{index}-{row}"),
+                format!("tl-dest-{index}-{row}"),
+                format!("tl-picked-{index}-{row}"),
+            ]
+            .contains(&text.id);
+        }
+        if key.ends_with("/fold") {
+            return false;
+        }
+        if key.ends_with("/focus") {
+            return false;
         }
         let option_text = ["tl-answer-", "tl-dest-", "tl-picked-"]
             .iter()
@@ -62,6 +133,15 @@ pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
         // Option rows have their own actions inside a scene card. Keep their
         // text with that row instead of also appending it to the parent card.
         return (!option_text || target.id.contains("/answer/"))
+            && [
+                "tl-card-",
+                "tl-line-",
+                "tl-question-",
+                "tl-shared-",
+                "tl-lib-",
+            ]
+            .iter()
+            .any(|prefix| text.id.starts_with(prefix))
             && contains(
                 target.rect,
                 (
@@ -150,6 +230,18 @@ pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
     target.name = clannad_remake::accessibility::speech::clean(&target.name);
     let shortened = (name.ends_with('…') || name.ends_with("..."))
         && target.name.contains(name.trim_end_matches(['…', '.', ' ']));
+    let fragments = name
+        .split(['，', '·', '、'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let already_present = target.id.starts_with("timeline/")
+        && !fragments.is_empty()
+        && fragments.iter().all(|fragment| {
+            target
+                .name
+                .contains(fragment.trim_end_matches(['…', '.', ' ']))
+        });
     let letters = |value: &str| {
         value
             .chars()
@@ -160,6 +252,7 @@ pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
         && name.chars().any(char::is_alphanumeric)
         && !target.name.contains(&name)
         && !shortened
+        && !already_present
         && letters(&target.name) != letters(&name)
     {
         if !target.name.is_empty() {
