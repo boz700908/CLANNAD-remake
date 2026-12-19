@@ -1370,6 +1370,53 @@ mod tests {
         std::fs::remove_dir_all(path).unwrap();
     }
 
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_import_progress_choices_report_their_real_selected_state() {
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-import-progress-choices");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::LegacyImport));
+        let mut plan = ImportPlan::default();
+        plan.progress.read_nodes.insert("hill.question".into());
+        ui.legacy_import.stage = Stage::Preview(Box::new(Preview {
+            plan,
+            selected: Default::default(),
+            occupied: Default::default(),
+            scroll: 0,
+            focused: None,
+            save_root: "savedata_zh".into(),
+            stats: None,
+            retry: false,
+        }));
+        ui.frame();
+        for id in ["import.global", "import.read"] {
+            assert!(ui.buttons.iter().any(|button| {
+                button
+                    .semantic
+                    .as_ref()
+                    .is_some_and(|(key, name)| key == id && name.contains("已选中"))
+            }));
+        }
+        ui.perform(Action::LegacyImport(Control::Global));
+        ui.frame();
+        assert!(!ui.legacy_import.include_global);
+        assert!(ui.buttons.iter().any(|button| {
+            button
+                .semantic
+                .as_ref()
+                .is_some_and(|(key, name)| key == "import.global" && name.contains("未选中"))
+        }));
+        ui.perform(Action::LegacyImport(Control::Read));
+        ui.frame();
+        assert!(!ui.legacy_import.include_read);
+        assert!(ui.buttons.iter().any(|button| {
+            button
+                .semantic
+                .as_ref()
+                .is_some_and(|(key, name)| key == "import.read" && name.contains("未选中"))
+        }));
+        std::fs::remove_dir_all(path).ok();
+    }
     #[test]
     fn checked_rows_keep_original_numbers_and_leave_unselected_gaps() {
         let (mut ui, path) = super::super::tests::temporary_ui("legacy-capacity");

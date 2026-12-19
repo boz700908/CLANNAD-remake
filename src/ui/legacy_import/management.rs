@@ -356,6 +356,18 @@ impl Ui {
     }
 }
 
+fn selected_state(buttons: &mut [Button], selected: bool) {
+    if let Some(button) = buttons.last_mut()
+        && let Some((_, name)) = &mut button.semantic
+    {
+        name.push_str(if selected {
+            "，已选中"
+        } else {
+            "，未选中"
+        });
+    }
+}
+
 pub(super) fn selectors(
     f: &mut Frame,
     buttons: &mut Vec<Button>,
@@ -395,6 +407,7 @@ pub(super) fn selectors(
         Action::LegacyImport(Control::Global),
         global,
     );
+    selected_state(buttons, global);
     if !p.plan.progress.read_nodes.is_empty() {
         import_button(
             f,
@@ -410,6 +423,7 @@ pub(super) fn selectors(
             Action::LegacyImport(Control::Read),
             read,
         );
+        selected_state(buttons, read);
     }
 }
 
@@ -610,6 +624,7 @@ fn draw_export(
             Action::LegacyImport(Control::Read),
             data.read,
         );
+        selected_state(buttons, data.read);
     }
     label(
         f,
