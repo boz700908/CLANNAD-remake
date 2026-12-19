@@ -666,6 +666,9 @@ impl Ui {
         }
     }
     pub fn menu_key(&mut self, key: &Key) -> Option<Signal> {
+        if let Some(signal) = self.accessibility_key(key) {
+            return Some(signal);
+        }
         if self.view == View::Timeline {
             return self.timeline_key(key);
         }

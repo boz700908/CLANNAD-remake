@@ -160,6 +160,7 @@ impl Ui {
         if held {
             self.automatic = false;
         }
+        self.accessibility_report_play_state();
     }
 
     pub(super) fn stop_skipping(&mut self) {
@@ -170,6 +171,7 @@ impl Ui {
         self.skipping = false;
         self.skip_held = false;
         self.skip_blocked = false;
+        self.accessibility_report_play_state();
     }
 
     pub(super) fn record_read(&mut self) {

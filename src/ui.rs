@@ -1103,11 +1103,15 @@ impl Ui {
             Action::Load(slot) => self.load_progress(self.slot(slot)),
             Action::Auto => {
                 self.automatic = !self.automatic;
-                self.notify(if self.automatic {
+                let message = if self.automatic {
                     "自动阅读已开启"
                 } else {
                     "自动阅读已关闭"
-                });
+                };
+                if !cfg!(feature = "accessibility") {
+                    self.notify(message);
+                }
+                self.accessibility_report_play_state();
             }
             Action::Replay if self.director.state.effects.caption_voice.is_some() => {
                 let (id, _) = self.director.state.effects.caption_voice.as_ref().unwrap();
@@ -1290,6 +1294,7 @@ impl Ui {
                 } else {
                     self.flush_read_progress();
                 }
+                self.accessibility_report_play_state();
             }
 
             Action::HistoryJump(index) => self.begin_history_jump(index),
