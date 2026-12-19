@@ -235,6 +235,8 @@ pub(super) struct State {
     pending_controls: Vec<String>,
     activation_feedback: bool,
     focus_notice: bool,
+    live_status: String,
+    live_announced: String,
     touch_target: Option<String>,
     pub(super) disabled: std::collections::HashSet<String>,
     line_changed: bool,
@@ -276,6 +278,8 @@ impl Default for State {
             pending_controls: Vec::new(),
             activation_feedback: false,
             focus_notice: false,
+            live_status: String::new(),
+            live_announced: String::new(),
             touch_target: None,
             disabled: Default::default(),
             line_changed: true,
@@ -548,6 +552,75 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
 
+    #[test]
+    fn accessibility_drawn_progress_reads_latest_status_without_stealing_focus() {
+        let (mut ui, path) = temporary_ui("a11y-live-drawn-progress");
+        ui.view = View::LegacyImport;
+        ui.buttons = vec![Button::named(
+            "back",
+            "返回",
+            [100., 100., 120., 40.],
+            Action::Back,
+        )];
+        let draw = |message: &str| {
+            let mut frame = Frame::default();
+            frame.text("progress", message, [100., 200., 600., 40.], 20., [255; 4]);
+            frame.announce_last_text();
+            frame
+        };
+        let before = ui.director.snapshot();
+        ui.accessibility_frame(&mut draw("正在核验素材 1/4"));
+        ui.accessibility_select("back".into(), true);
+        ui.accessibility_test_complete_speech();
+        spoken(&mut ui);
+        ui.accessibility_frame(&mut draw("正在核验素材 1/4"));
+        assert!(spoken(&mut ui).iter().any(|text| text.contains("1/4")));
+        ui.accessibility_frame(&mut draw("正在核验素材 2/4"));
+        ui.accessibility_frame(&mut draw("正在核验素材 3/4"));
+        assert!(
+            spoken(&mut ui).is_empty(),
+            "progress must not interrupt the active response"
+        );
+        ui.accessibility_test_complete_speech();
+        spoken(&mut ui);
+        ui.accessibility_frame(&mut draw("正在核验素材 3/4"));
+        let latest = spoken(&mut ui);
+        assert!(latest.iter().any(|text| text.contains("3/4")));
+        assert!(!latest.iter().any(|text| text.contains("2/4")));
+        ui.accessibility_test_complete_speech();
+        spoken(&mut ui);
+        ui.accessibility_frame(&mut draw("核验完成，全部素材通过"));
+        assert!(
+            spoken(&mut ui)
+                .iter()
+                .any(|text| text.contains("全部素材通过"))
+        );
+        ui.accessibility_frame(&mut draw("核验完成，全部素材通过"));
+        assert!(spoken(&mut ui).is_empty());
+        assert_eq!(ui.accessibility.focus.as_deref(), Some("back"));
+        assert!(
+            !ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "screen/text/progress")
+        );
+        ui.accessibility_frame(&mut draw("正在核验下一组 1/4"));
+        ui.accessibility_frame(&mut draw("正在核验下一组 2/4"));
+        assert!(
+            spoken(&mut ui).is_empty(),
+            "focused progress must also avoid old-counter queues"
+        );
+        ui.accessibility_test_complete_speech();
+        spoken(&mut ui);
+        ui.accessibility_frame(&mut draw("正在核验下一组 2/4"));
+        assert!(
+            spoken(&mut ui)
+                .iter()
+                .any(|text| text.contains("下一组 2/4"))
+        );
+        assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(path).ok();
+    }
     #[test]
     fn accessibility_collection_headings_are_automatic_after_returning_to_saved_focus() {
         let (mut ui, path) = temporary_ui("a11y-collection-heading-return");
@@ -2544,6 +2617,28 @@ impl Ui {
             targets.retain(|t| t.id.starts_with("confirm/"));
             targets.sort_by_key(|t| t.id != "confirm/false");
         }
+        if !scope.ends_with("/confirm") {
+            let mut status = Target {
+                id: "screen/status".into(),
+                name: String::new(),
+                rect: [0.; 4],
+                action: Action::Ignore,
+            };
+            for text in frame
+                .text
+                .iter()
+                .skip(foreground_start)
+                .filter(|text| text.color[3] > 0 && frame.accessible_status.contains(&text.id))
+            {
+                if status.name.is_empty() {
+                    status.rect = text.rect;
+                }
+                layout::merge_text(&mut status, text);
+            }
+            if !status.name.is_empty() {
+                targets.push(status);
+            }
+        }
         // Reuse each widget's visible label and value as one hit area. A label
         // that has already supplied the widget name must not become another stop.
         for text in frame
@@ -2630,6 +2725,9 @@ impl Ui {
                 };
                 let center = (x + w * 0.5, y + h * 0.5);
                 let covered = targets.iter().zip(&spoken_names).any(|(target, spoken)| {
+                    if target.id == "screen/status" {
+                        return frame.accessible_status.contains(&text.id);
+                    }
                     if layout::owns_text(target, text) {
                         return true;
                     }
@@ -2818,6 +2916,8 @@ impl Ui {
             a.scope = scope;
             a.notice_pending = true;
             a.regions.clear();
+            a.live_status.clear();
+            a.live_announced.clear();
             a.region_notice = self.view == View::Timeline;
             a.focus = a.saved.get(&a.scope).cloned();
             if self.view == View::Title {
@@ -2917,6 +3017,7 @@ impl Ui {
         }
         let name_changed = a.current().is_some_and(|target| {
             target.id != "play/body"
+                && target.id != "screen/status"
                 && !matches!(target.action, Action::Auto | Action::Skip)
                 && old_name.as_ref() != Some(&target.name)
         });
@@ -2951,6 +3052,27 @@ impl Ui {
                 {
                     self.accessibility.answer(name);
                 }
+            }
+            let a = &mut self.accessibility;
+            a.live_status = a
+                .targets
+                .iter()
+                .find(|target| target.id == "screen/status")
+                .map(|target| target.name.clone())
+                .unwrap_or_default();
+            if a.live_status.is_empty() {
+                a.live_announced.clear();
+            } else if focus_announced
+                && a.current()
+                    .is_some_and(|target| target.name.contains(&a.live_status))
+            {
+                a.live_announced = a.live_status.clone();
+            } else if a.live_status != a.live_announced && !a.output.speech.busy() {
+                // Read the newest draw-owned status after the current response.
+                // Intermediate counters do not build a queue behind navigation.
+                a.live_announced = a.live_status.clone();
+                let now = a.now();
+                a.output.automatic(a.live_status.clone(), now);
             }
         }
         if let Some(target) = self.accessibility.current() {
@@ -3020,6 +3142,12 @@ impl Ui {
         let Some(mut target) = self.accessibility.current().cloned() else {
             return;
         };
+        if target.id == "screen/status" {
+            self.accessibility.live_announced = target.name.clone();
+        }
+        if self.view == View::LegacyImport {
+            self.accessibility_legacy_reveal(&target.id);
+        }
         if self.accessibility.scope.ends_with("/confirm") {
             self.panel.focus = Some(self.menu.local_rect(false, target.rect));
         }
@@ -3489,6 +3617,23 @@ impl Ui {
         {
             if let Some(signal) = self.accessibility_archive_key(key) {
                 return Some(signal);
+            }
+        }
+        if self.view == View::LegacyImport
+            && let Some(id) = self.accessibility.focus.clone()
+        {
+            let navigation = if matches!(key, Key::Named(NamedKey::Tab)) {
+                Key::Named(if self.accessibility.shift {
+                    NamedKey::ArrowUp
+                } else {
+                    NamedKey::ArrowDown
+                })
+            } else {
+                key.clone()
+            };
+            if let Some(next) = self.accessibility_legacy_row_key(&id, &navigation) {
+                self.accessibility_focus(&next);
+                return Some(Signal::None);
             }
         }
         if self.view == View::Timeline

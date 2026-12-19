@@ -1,6 +1,6 @@
 mod frost;
-pub(crate) mod layout;
 pub(crate) mod hd_art;
+pub(crate) mod layout;
 pub(crate) mod original_art;
 pub(crate) mod textures;
 use crate::fonts::{self, FontPreferences, FontTarget, TextMode};
@@ -55,8 +55,23 @@ pub const CONFIRM_TEXTURE: usize = GAMEPAD_TEXTURE + 1;
 pub const HILL_ENVIRONMENT_TEXTURE: usize = CONFIRM_TEXTURE + 1;
 pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
 #[derive(Clone, Copy)]
-pub enum UiIcon { Reset, Selected, ChevronDown, Folder, Spinner, ImportSaves,
-    Search, Fork, Star, StarFill, Book, Ribbon, Forward, Close, Listen, Stop,
+pub enum UiIcon {
+    Reset,
+    Selected,
+    ChevronDown,
+    Folder,
+    Spinner,
+    ImportSaves,
+    Search,
+    Fork,
+    Star,
+    StarFill,
+    Book,
+    Ribbon,
+    Forward,
+    Close,
+    Listen,
+    Stop,
 }
 pub type Rect = [f32; 4];
 
@@ -138,10 +153,17 @@ impl Text {
         // Keep menu labels inside their authored cells. The window transform still
         // applies afterwards, so resizing and pointer coordinates share one scale.
         let width = self.rect[2].max(1.);
-        let lines: f32 = self.value.split('\n').map(|line| {
-            let units: f32 = line.chars().map(|c| if c.is_ascii() { 0.6 } else { 1. }).sum();
-            (units * preferred / width).ceil().max(1.)
-        }).sum();
+        let lines: f32 = self
+            .value
+            .split('\n')
+            .map(|line| {
+                let units: f32 = line
+                    .chars()
+                    .map(|c| if c.is_ascii() { 0.6 } else { 1. })
+                    .sum();
+                (units * preferred / width).ceil().max(1.)
+            })
+            .sum();
         preferred.min((self.rect[3] / (lines * 1.5)).max(self.size))
     }
     fn effective_color(&self, fonts: &FontPreferences) -> [u8; 4] {
@@ -250,6 +272,8 @@ pub struct Frame {
     pub ignore_safe_area: bool,
     pub hd_art: bool,
     pub text: Vec<Text>,
+    /// Draw-owned status text, announced when it changes without moving focus.
+    pub(crate) accessible_status: Vec<String>,
     pub fonts: FontPreferences,
     pub text_mode: TextMode,
     /// Quads and text from this point are composited above the main UI text.
@@ -261,6 +285,13 @@ pub struct Frame {
     pub underlay_clip: Option<Rect>,
 }
 impl Frame {
+    pub(crate) fn announce_last_text(&mut self) {
+        if cfg!(feature = "accessibility")
+            && let Some(text) = self.text.last()
+        {
+            self.accessible_status.push(text.id.clone());
+        }
+    }
     pub fn with_fonts(fonts: FontPreferences) -> Self {
         Self {
             fonts,
@@ -350,7 +381,12 @@ impl Frame {
         self.image(rect, UI_ICONS_TEXTURE, tint[3]);
         let quad = self.quads.last_mut().unwrap();
         let index = icon as u8;
-        quad.uv = [(index % 8) as f32 / 8., (index / 8) as f32 / 2., 1. / 8., 0.5];
+        quad.uv = [
+            (index % 8) as f32 / 8.,
+            (index / 8) as f32 / 2.,
+            1. / 8.,
+            0.5,
+        ];
         quad.tint = tint;
         quad.bottom_tint = tint;
     }
@@ -474,7 +510,11 @@ impl Frame {
 // A complete canvas image or matte represents a screen background. Smaller UI
 // surfaces and previews keep their authored geometry; portraits opt in explicitly.
 fn screen_placement(rect: Rect) -> Placement {
-    if rect == [0., 0., W, H] { Placement::Background } else { Placement::Ui }
+    if rect == [0., 0., W, H] {
+        Placement::Background
+    } else {
+        Placement::Ui
+    }
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -901,31 +941,51 @@ impl Renderer {
             }
         };
         let [left, top, right, bottom] = bounds;
-        let layout = Layout::new([width, height], [left, top, right - left, bottom - top], cfg!(target_os = "android"));
-        if ignore_safe_area { layout.without_safe_area() } else { layout }
+        let layout = Layout::new(
+            [width, height],
+            [left, top, right - left, bottom - top],
+            cfg!(target_os = "android"),
+        );
+        if ignore_safe_area {
+            layout.without_safe_area()
+        } else {
+            layout
+        }
     }
     pub fn draw(&mut self, frame: &Frame) -> Result<bool> {
         let layout = self.screen_layout(frame.ignore_safe_area);
         let scale = layout.ui.scale;
         let (scene_quad, scene_text, frost_amount) = frame.frost.unwrap_or((0, 0, 0.));
-        let (underlay_quad, underlay_text) = frame.menu_underlay_end.unwrap_or((scene_quad, scene_text));
+        let (underlay_quad, underlay_text) =
+            frame.menu_underlay_end.unwrap_or((scene_quad, scene_text));
         if !self.textures.prepare(
-            &self.device, &self.queue, &frame.quads, frame.dialog_portrait, &frame.upcoming, frame.fast_forward, frame.refine_thumbnails, &frame.original_pack,
-            frame.hd_art, layout.background.scale.max(scale),
+            &self.device,
+            &self.queue,
+            &frame.quads,
+            frame.dialog_portrait,
+            &frame.upcoming,
+            frame.fast_forward,
+            frame.refine_thumbnails,
+            &frame.original_pack,
+            frame.hd_art,
+            layout.background.scale.max(scale),
         )? {
             return Ok(false);
         }
         let mut vertices = Vec::with_capacity(frame.quads.len() * 6);
         for (index, quad) in frame.quads.iter().enumerate() {
-            let inset = frame.underlay_clip.is_some() && index >= scene_quad && index < underlay_quad;
+            let inset =
+                frame.underlay_clip.is_some() && index >= scene_quad && index < underlay_quad;
             let transform = layout.transform(quad.placement, inset);
             let [x, y, w, h] = quad.rect;
             for (u, v) in [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)] {
                 let dx = x + u * w - quad.pivot[0];
                 let dy = y + v * h - quad.pivot[1];
                 let (sin, cos) = quad.rotation.sin_cos();
-                let [px, py] = transform.point([quad.pivot[0] + dx * cos - dy * sin,
-                                               quad.pivot[1] + dx * sin + dy * cos]);
+                let [px, py] = transform.point([
+                    quad.pivot[0] + dx * cos - dy * sin,
+                    quad.pivot[1] + dx * sin + dy * cos,
+                ]);
                 let blend = if quad.horizontal_gradient { u } else { v };
                 vertices.push(Vertex {
                     position: [
@@ -959,7 +1019,8 @@ impl Renderer {
             self.queue.write_buffer(&self.vertices, 0, bytes);
         }
         for (index, text) in frame.text.iter().enumerate() {
-            let inset = frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
+            let inset =
+                frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
             let scale = layout.transform(text.placement, inset).scale;
             let family = text.effective_family(&frame.fonts);
             let caption = text.caption.map(|(start, size)| {
@@ -1086,7 +1147,8 @@ impl Renderer {
         let mut areas = Vec::with_capacity(frame.text.len());
         let mut area_offsets = Vec::with_capacity(frame.text.len() + 1);
         for (index, text) in frame.text.iter().enumerate() {
-            let inset = frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
+            let inset =
+                frame.underlay_clip.is_some() && index >= scene_text && index < underlay_text;
             let transform = layout.transform(text.placement, inset);
             let (scale, [ox, oy]) = (transform.scale, transform.origin);
             let layer_clip = if inset { frame.underlay_clip } else { None };
@@ -1331,7 +1393,11 @@ impl Renderer {
                 if layer == 2 && frame.overlay_start.is_none() {
                     break;
                 }
-                let clip = if layer == 0 { frame.underlay_clip } else { None };
+                let clip = if layer == 0 {
+                    frame.underlay_clip
+                } else {
+                    None
+                };
                 // Glyphon also binds vertex slot 0. Restore our compositor
                 // vertices before drawing the quads of the next layer.
                 pass.set_vertex_buffer(0, self.vertices.slice(..));
