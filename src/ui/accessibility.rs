@@ -213,7 +213,7 @@ pub(super) struct State {
     activation_feedback: bool,
     pending_controls: Vec<String>,
     touch_target: Option<String>,
-    disabled: std::collections::HashSet<String>,
+    pub(super) disabled: std::collections::HashSet<String>,
     line_changed: bool,
     suspended: bool,
     pub gestures: gesture::Gestures,
