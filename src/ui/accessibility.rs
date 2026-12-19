@@ -1175,6 +1175,48 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
 
+    #[test]
+    fn accessibility_collection_headings_are_automatic_after_returning_to_saved_focus() {
+        let (mut ui, path) = temporary_ui("a11y-collection-heading-return");
+        ui.settings.no_window_animation = true;
+        for (view, id) in [
+            (View::MusicRoom, "album.header"),
+            (View::CgGallery, "album.name"),
+            (View::Achievements, "ach.title"),
+            (View::Credits, "staff_制作人员"),
+        ] {
+            ui.perform(Action::Open(view));
+            let frame = ui.frame();
+            let heading = frame
+                .text
+                .iter()
+                .find(|text| text.id == id)
+                .unwrap()
+                .value
+                .clone();
+            assert!(ui.accessibility.page_notice.contains(&heading));
+            assert!(
+                !ui.accessibility
+                    .targets
+                    .iter()
+                    .any(|target| target.id == format!("screen/text/{id}"))
+            );
+            let last = ui.accessibility.targets.last().unwrap().id.clone();
+            ui.accessibility_select(last, true);
+            ui.perform(Action::Open(View::Settings));
+            ui.frame();
+            ui.accessibility_test_complete_speech();
+            spoken(&mut ui);
+            ui.perform(Action::Open(view));
+            ui.frame();
+            ui.accessibility_test_complete_speech();
+            assert!(
+                spoken(&mut ui).iter().any(|text| text.contains(&heading)),
+                "page title missing on return: {view:?}"
+            );
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2690,6 +2732,19 @@ impl Ui {
                 targets = content;
             }
             let modal = scope.ends_with("/confirm");
+            let is_page_title = |id: &str| {
+                matches!(
+                    id,
+                    "album.header"
+                        | "album.en"
+                        | "album.name"
+                        | "ach.title"
+                        | "ach.title.english"
+                        | "staff_Staff"
+                        | "staff_制作人员"
+                        | "tl-title"
+                )
+            };
             let is_notice = |id: &str| {
                 if self.inputs.edit.is_some()
                     && matches!(id, "keyboard_detail" | "keyboard_detail_key")
@@ -2707,6 +2762,8 @@ impl Ui {
                         || id.ends_with("_subtitle")
                         || id.ends_with(".heading")
                         || id.ends_with(".subtitle")
+                        || is_page_title(id)
+                        || matches!(id, "staff_原作主创" | "staff_简体中文翻译")
                 }
             };
             let mut notice_text: Vec<_> = frame
@@ -2730,9 +2787,11 @@ impl Ui {
                 })
                 .collect();
             notice_text.sort_by(|a, b| {
-                a.rect[1]
-                    .total_cmp(&b.rect[1])
-                    .then(a.rect[0].total_cmp(&b.rect[0]))
+                is_page_title(&b.id).cmp(&is_page_title(&a.id)).then(
+                    a.rect[1]
+                        .total_cmp(&b.rect[1])
+                        .then(a.rect[0].total_cmp(&b.rect[0])),
+                )
             });
             let mut notices = Vec::new();
             for text in notice_text {
