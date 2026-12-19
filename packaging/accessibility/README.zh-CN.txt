@@ -2,7 +2,8 @@ CLANNAD Remake 无障碍版
 
 此发行版使用 --features accessibility 构建，与普通版分别分发。
 
-键盘：上/下或 Tab/Shift+Tab 移动焦点；Enter/空格确认；Esc 返回。
+键盘：上/下或 Tab/Shift+Tab 移动焦点；Enter 确认；Esc 返回。菜单也可用空格确认。
+剧情中的空格保留原有的隐藏/显示对话框功能。
 手柄：十字键上/下移动，绑定的确认/返回键执行动作；左右摇杆按下分别复制/追加复制。
 触屏：上下滑移动，双击确认，长按或双指下滑返回；按住后移动探索；双指左/右滑复制/追加复制。
 时间线树：上/下浏览可见项；右展开或进入子项；左折叠或返回父项；Home/End 到首尾。
@@ -25,7 +26,7 @@ Android 使用系统 TextToSpeech。Switch 当前语音无声为已知例外。
 Windows 以及不能可靠报告完成的公告通道使用保守估时。这是估时，可能与实际语速存在偏差。
 
 Linux 请安装 speech-dispatcher、speech-dispatcher-espeak-ng，并确保所选语音支持需要的语言。
-Windows 请完整解压程序与同版本 standard.pak。Tolk 运行库由程序释放到自己的用户缓存目录。
+Windows 请完整解压程序与同版本 standard.pak。Tolk 运行库仍由程序释放到临时运行目录；可修改的 `.conf`、`.ini` 配置文件请放在程序目录的 `tolk` 子目录，或设置 `CLANNAD_TOLK_CONFIG_DIR`（兼容 `CLANNAD_TOLK_DIR`）指向该目录。程序每次使用时把外部配置复制到临时运行目录，修改配置不需要重新编译游戏。
 Android 自管界面请求临时交接读屏；系统输入、文件选择及离开游戏时请求恢复。
 发送请求不保证读屏已响应，需在具体读屏版本上验证。不要据此认定 Google TalkBack 支持这些第三方接口。
 
