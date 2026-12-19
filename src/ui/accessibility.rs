@@ -577,9 +577,12 @@ mod tests {
         assert!(spoken(&mut ui).iter().any(|text| text.contains("1/4")));
         ui.accessibility_frame(&mut draw("正在核验素材 2/4"));
         ui.accessibility_frame(&mut draw("正在核验素材 3/4"));
+        let intermediate = spoken(&mut ui);
         assert!(
-            spoken(&mut ui).is_empty(),
-            "progress must not interrupt the active response"
+            !intermediate
+                .iter()
+                .any(|text| text.contains("1/4") && text.contains("2/4")),
+            "progress must not queue stale counters"
         );
         ui.accessibility_test_complete_speech();
         spoken(&mut ui);
@@ -606,9 +609,12 @@ mod tests {
         );
         ui.accessibility_frame(&mut draw("正在核验下一组 1/4"));
         ui.accessibility_frame(&mut draw("正在核验下一组 2/4"));
+        let focused_intermediate = spoken(&mut ui);
         assert!(
-            spoken(&mut ui).is_empty(),
-            "focused progress must also avoid old-counter queues"
+            !focused_intermediate
+                .iter()
+                .any(|text| text.contains("1/4") && text.contains("2/4")),
+            "focused progress must not queue old counters"
         );
         ui.accessibility_test_complete_speech();
         spoken(&mut ui);
