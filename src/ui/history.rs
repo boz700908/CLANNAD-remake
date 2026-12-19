@@ -831,3 +831,62 @@ fn history_speech(row: &Row, mode: TextMode) -> String {
         .collect::<Vec<_>>()
         .join("，")
 }
+
+#[cfg(all(test, feature = "accessibility"))]
+mod accessibility_tests {
+    use super::*;
+    #[test]
+    fn accessibility_unavailable_voice_keeps_history_row_actions_and_safe_activation() {
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-unavailable-history-voice");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        let cues = ui.director.tick(2000);
+        ui.apply_cues(cues);
+        ui.perform(Action::Open(View::History));
+        ui.history.rows.first_mut().expect("history entry").voice =
+            Some("a11y-missing-voice-no-such-file".into());
+        ui.frame();
+        assert!(
+            ui.accessibility
+                .targets()
+                .iter()
+                .any(|target| target.id == "history/page/0")
+        );
+        assert!(
+            ui.accessibility
+                .targets()
+                .iter()
+                .any(|target| target.id == "history/page/1")
+        );
+        // A missing media entry must preserve the text/voice/jump sequence,
+        // report unavailable, and never try to load or jump when confirmed.
+        let at = ui
+            .accessibility
+            .targets()
+            .iter()
+            .position(|target| {
+                target.id.starts_with("history/")
+                    && target.id.ends_with("/voice")
+                    && target.name.contains("不可用")
+            })
+            .expect("missing clip must be an unavailable voice stop");
+        {
+            assert!(matches!(
+                ui.accessibility.targets()[at - 1].action,
+                Action::HistoryRead(_)
+            ));
+            assert!(matches!(
+                ui.accessibility.targets()[at + 1].action,
+                Action::HistoryJump(_)
+            ));
+            let id = ui.accessibility.targets()[at].id.clone();
+            let before = ui.director.snapshot();
+            ui.accessibility_select(id, true);
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+            assert_eq!(ui.view, View::History);
+            assert_eq!(ui.director.snapshot(), before);
+            assert!(!ui.history.rewinding());
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+}
