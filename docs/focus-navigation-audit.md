@@ -15,6 +15,8 @@
 
 当前 Windows 普通发行版结构的 release 便携 ZIP 已下载并独立验签：生产提交 `473708469`，2,401,608,425 字节，SHA-256 `adf2ae7eb6dcb7cee27baf0218aa4c125d73bd370eb0dbf4e385ca31397bce0c`。14 个条目、README、音频 helper、固定发布者 EXE Authenticode 及 ZIP CMS 均通过核验，没有打入私钥。文件位于 `dist/windows-current-feedback/clannad-remake-windows-x64-accessibility/`，验证记录 `cpymo-profile-windows-package.json`。该包与上述新版 Android APK 包含本节两项修复。
 
+追加清理：本轮结束后再次通过 Cargo 清理 Linux 项目测试产物约 9.6 GiB，保留依赖和当前包。精确删除上一轮 `dist/windows-final/` 中已被替代的 Windows ZIP，被自动审批以 `blocked by policy` 拒绝，保留原位；旧 debug APK 及过期打包目录的既有清理限制也继续有效，没有换工具绕过。
+
 ## 资源交接、区域提示与操作反馈补查
 
 本轮覆盖六个平台的共有入口，并保留各平台原生窗口、输入、音频与震动实现：
