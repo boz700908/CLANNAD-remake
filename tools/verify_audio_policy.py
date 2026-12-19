@@ -121,7 +121,7 @@ def check_binary_marker(binary):
 def check_binary(binary, missing_source=False):
     binary = Path(binary).resolve()
     check_binary_marker(binary)
-    result = subprocess.run([str(binary), "--audio-policy"], check=True, capture_output=True, text=True, timeout=10)
+    result = subprocess.run([str(binary), "--audio-policy"], check=True, capture_output=True, text=True, encoding="utf-8", timeout=10)
     policy = json.loads(result.stdout)
     if policy.get("original_audio_embedded") is not False or policy.get("policy", "").encode() != MARKER:
         raise ValueError("Executable is not an external-original-audio build")
@@ -132,7 +132,7 @@ def check_binary(binary, missing_source=False):
             isolated = Path(directory) / binary.name
             os.link(binary, isolated)
             result = subprocess.run([str(isolated), "--check-audio-setup"], cwd=directory,
-                                    capture_output=True, text=True, timeout=30)
+                                    capture_output=True, text=True, encoding="utf-8", timeout=30)
         if result.returncode == 0 or "请选择原版游戏安装目录" not in result.stdout + result.stderr:
             raise ValueError("Executable bypassed original-audio setup without local audio")
 

@@ -253,6 +253,11 @@ impl Ui {
         if self.view == View::Load && !matches!(action, Some(Action::PickArchive(_))) {
             self.archive.cancel_double_click();
         }
+        if button == MouseButton::Left
+            && let Some(action) = &action
+        {
+            self.accessibility_pointer_action(action);
+        }
         let signal = action.clone().map_or(Signal::None, |a| self.perform(a));
         let Some(logger) = &mut self.diagnostics else {
             return signal;

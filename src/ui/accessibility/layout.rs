@@ -8,6 +8,7 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
         Action::Gallery(cg_gallery::Control::Group(_)) => Some(0u8),
         Action::Music(music_room::Control::Track(_)) => Some(1),
         Action::Achievement(achievements::Control::Pick(_)) => Some(2),
+        Action::SelectVoice(_) => Some(3),
         _ => None,
     };
     let mut blocks: Vec<(Option<u8>, Rect, Vec<Target>)> = Vec::new();
@@ -26,6 +27,11 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
             && let Some(top) = visible_list_top
         {
             rect[1] = top;
+        }
+    }
+    for (kind, _, items) in &mut blocks {
+        if *kind == Some(3) {
+            items.sort_by_key(|target| if let Action::SelectVoice(index) = target.action { index } else { usize::MAX });
         }
     }
     blocks.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]).then(a.1[0].total_cmp(&b.1[0])));
@@ -141,6 +147,9 @@ pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
 
 pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
     let name = clannad_remake::accessibility::speech::clean(&text.value);
+    target.name = clannad_remake::accessibility::speech::clean(&target.name);
+    let shortened = (name.ends_with('…') || name.ends_with("..."))
+        && target.name.contains(name.trim_end_matches(['…', '.', ' ']));
     let letters = |value: &str| {
         value
             .chars()
@@ -150,6 +159,7 @@ pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
     if !name.is_empty()
         && name.chars().any(char::is_alphanumeric)
         && !target.name.contains(&name)
+        && !shortened
         && letters(&target.name) != letters(&name)
     {
         if !target.name.is_empty() {

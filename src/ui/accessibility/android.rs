@@ -125,7 +125,7 @@ impl Ui {
         };
         let now = self.accessibility.now();
         if matches!(phase, gesture::Phase::Start) {
-            self.accessibility.output.speech.note_input(now);
+            self.accessibility_note_input();
         }
         let actions = self
             .accessibility

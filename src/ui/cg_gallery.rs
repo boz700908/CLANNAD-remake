@@ -536,6 +536,8 @@ impl Ui {
         name: String,
     ) -> String {
         let selected = match control {
+            Control::Group(index) => Some(self.cg_gallery.group == *index),
+            Control::Frame(index) => Some(self.cg_gallery.frame == *index),
             Control::Choose(Picker::Scope, value) => Some(self.cg_gallery.show_locked == *value),
             Control::Choose(Picker::Version, value) => Some(self.cg_gallery.original == *value),
             Control::Person(person) => Some(self.cg_gallery.person == *person),
@@ -649,7 +651,10 @@ impl Ui {
             .enumerate()
             .map(|(position, &index)| accessibility::Target {
                 id: format!("gallery/{:?}", Control::Group(index)),
-                name: ALBUM.groups[index].title.into(),
+                name: self.accessibility_gallery_state_name(
+                    &Control::Group(index),
+                    ALBUM.groups[index].title.into(),
+                ),
                 rect: [
                     0.,
                     109. + (position as f32 - s.offset as f32) * 72.,
@@ -684,6 +689,17 @@ impl Ui {
         }
     }
     pub(super) fn gallery_control(&mut self, c: Control) {
+        let was_playing = self.cg_gallery.playing;
+        if matches!(
+            c,
+            Control::Rotate
+                | Control::Favorite
+                | Control::OnlyFavorites
+                | Control::Group(_)
+                | Control::Frame(_)
+        ) {
+            self.accessibility_control_changed(format!("gallery/{c:?}"));
+        }
         if self.view != View::CgGallery {
             return;
         }
@@ -763,6 +779,9 @@ impl Ui {
                 s.calibrate();
             }
             Control::Dismiss => {}
+        }
+        if was_playing != self.cg_gallery.playing {
+            self.accessibility_control_changed("gallery/Rotate".into());
         }
     }
     pub(super) fn gallery_wheel(&mut self, y: f32) {

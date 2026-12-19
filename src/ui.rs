@@ -730,11 +730,13 @@ impl Ui {
     }
     pub fn save(&mut self, slot: usize) {
         if self.director.gate == clannad_remake::direction::Gate::Ready {
+            self.accessibility_feedback(1);
             self.notify("开始阅读后再保存");
             return;
         }
         match self.write_slot(slot) {
             Ok(()) => {
+                self.accessibility_feedback(0);
                 if slot == 0 {
                     self.notify("快速存档已保存");
                 } else {
@@ -744,7 +746,10 @@ impl Ui {
                     self.notify(format!("已保存到存档 {slot:02}"));
                 }
             }
-            Err(error) => self.notify(format!("保存失败：{error}")),
+            Err(error) => {
+                self.accessibility_feedback(1);
+                self.notify(format!("保存失败：{error}"));
+            }
         }
     }
     pub(super) fn reading_date(&self) -> Option<&str> {

@@ -232,6 +232,9 @@ pub(super) struct State {
     play_tools_requested: bool,
     regions: HashMap<u8, String>,
     region_notice: bool,
+    pending_controls: Vec<String>,
+    activation_feedback: bool,
+    focus_notice: bool,
     touch_target: Option<String>,
     disabled: std::collections::HashSet<String>,
     line_changed: bool,
@@ -270,6 +273,9 @@ impl Default for State {
             play_tools_requested: false,
             regions: HashMap::new(),
             region_notice: false,
+            pending_controls: Vec::new(),
+            activation_feedback: false,
+            focus_notice: false,
             touch_target: None,
             disabled: Default::default(),
             line_changed: true,
@@ -539,6 +545,83 @@ mod tests {
                 )
             ));
         }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_collection_states_and_pointer_focus_follow_live_controls_once() {
+        use winit::event::MouseButton;
+        let (mut ui, path) = temporary_ui("a11y-collection-live-states");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::CgGallery));
+        ui.perform(Action::Gallery(cg_gallery::Control::Choose(
+            cg_gallery::Picker::Scope,
+            true,
+        )));
+        ui.frame();
+        let id = "gallery/OnlyFavorites";
+        let target = ui
+            .accessibility
+            .targets
+            .iter()
+            .find(|target| target.id == id)
+            .unwrap()
+            .clone();
+        assert!(target.name.contains("已关闭"));
+        assert_eq!(
+            ui.accessibility_hit(
+                target.rect[0] + target.rect[2] * 0.5,
+                target.rect[1] + target.rect[3] * 0.5
+            )
+            .as_deref(),
+            Some(id)
+        );
+        ui.accessibility_test_complete_speech();
+        spoken(&mut ui);
+        ui.pointer_moved((
+            target.rect[0] + target.rect[2] * 0.5,
+            target.rect[1] + target.rect[3] * 0.5,
+        ));
+        ui.mouse_pressed(MouseButton::Left);
+        ui.mouse_released(MouseButton::Left, &[]);
+        ui.frame();
+        assert_eq!(ui.accessibility.focus.as_deref(), Some(id));
+        ui.accessibility_test_complete_speech();
+        let speech = spoken(&mut ui);
+        assert_eq!(
+            speech
+                .iter()
+                .filter(|text| text.contains("只看收藏") && text.contains("已开启"))
+                .count(),
+            1
+        );
+        ui.perform(Action::Gallery(cg_gallery::Control::OnlyFavorites));
+        ui.frame();
+        ui.accessibility_test_complete_speech();
+        assert!(
+            spoken(&mut ui)
+                .iter()
+                .any(|text| text.contains("只看收藏") && text.contains("已关闭"))
+        );
+        ui.perform(Action::Open(View::MusicRoom));
+        ui.frame();
+        ui.perform(Action::Music(music_room::Control::Mute));
+        ui.frame();
+        assert!(ui.accessibility.targets.iter().any(|target| target.id=="music/transport/Mute"&&target.name.contains("已开启")));
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "music/volume" && target.name.contains("0%"))
+        );
+        ui.accessibility_select("music/volume".into(), true);
+        ui.key_pressed(&Key::Named(NamedKey::ArrowRight));
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "music/volume" && target.name.contains("1%"))
+        );
+        assert!(ui.accessibility.targets.iter().any(|target| target.id=="music/transport/Mute"&&target.name.contains("已关闭")));
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
@@ -1782,6 +1865,7 @@ impl Ui {
     }
     pub(super) fn accessibility_note_input(&mut self) {
         if cfg!(feature = "accessibility") {
+            self.accessibility.activation_feedback = false;
             let now = self.accessibility.now();
             self.accessibility.output.speech.note_input(now);
         }
@@ -1790,6 +1874,11 @@ impl Ui {
         self.accessibility.vibration.take()
     }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
+        if !cfg!(feature = "accessibility")
+            || (kind == 0 && std::mem::replace(&mut self.accessibility.activation_feedback, true))
+        {
+            return;
+        }
         self.audio.accessibility_feedback(kind);
         #[cfg(target_os = "android")]
         if !self.controller.presentation.gamepad {
@@ -1814,7 +1903,7 @@ impl Ui {
         if matches!(phase, gesture::Phase::Start) {
             self.controller.presentation.keyboard_mouse();
             self.accessibility.touch_target = None;
-            self.accessibility.output.speech.note_input(now);
+            self.accessibility_note_input();
         }
         let actions = self.accessibility.gestures.update(id, phase, x, y, now);
         let mut signal = Signal::None;
@@ -2369,12 +2458,16 @@ impl Ui {
                 {
                     targets.push(Target {
                         id: format!("voice/select/{i}"),
-                        name: character.name.into(),
+                        name: self.accessibility_state_name(
+                            &format!("voice/select/{i}"),
+                            &Action::SelectVoice(i),
+                            character.name.into(),
+                        ),
                         rect: [
-                            490. + (i % 4) as f32 * 166.,
+                            489. + (i % 4) as f32 * 167.,
                             281. + (i / 4) as f32 * 38.,
-                            162.,
-                            36.,
+                            155.,
+                            32.,
                         ],
                         action: Action::SelectVoice(i),
                     });
@@ -2594,6 +2687,7 @@ impl Ui {
                             Action::Gallery(cg_gallery::Control::Group(_))
                                 | Action::Music(music_room::Control::Track(_))
                                 | Action::Achievement(achievements::Control::Pick(_))
+                                | Action::SelectVoice(_)
                         )
                     })
                     .map(|button| button.rect[1])
@@ -2751,12 +2845,38 @@ impl Ui {
                 && !matches!(target.action, Action::Auto | Action::Skip)
                 && old_name.as_ref() != Some(&target.name)
         });
-        if changed
+        let focus_notice = std::mem::take(&mut a.focus_notice);
+        let focus_announced = changed
+            || focus_notice
             || previous != a.focus
             || (a.notice_pending && !a.page_notice.is_empty())
-            || name_changed
-        {
+            || name_changed;
+        if focus_announced {
             self.accessibility_announce();
+        }
+        if !self.accessibility.refreshing && !self.accessibility.suspended {
+            let playback_announced = focus_announced && self.accessibility.current().is_some_and(|target| {
+                matches!(target.action,Action::Music(music_room::Control::Track(index)) if index == self.accessibility_music_current())
+            });
+            for id in std::mem::take(&mut self.accessibility.pending_controls) {
+                // Focus changes already announce this same rendered value.
+                // Other input routes report it without moving the focus.
+                if focus_announced && self.accessibility.focus.as_ref() == Some(&id) {
+                    continue;
+                }
+                if playback_announced && id == "music/transport/Toggle" {
+                    continue;
+                }
+                if let Some(name) = self
+                    .accessibility
+                    .targets
+                    .iter()
+                    .find(|target| target.id == id)
+                    .map(|target| target.name.clone())
+                {
+                    self.accessibility.answer(name);
+                }
+            }
         }
         if let Some(target) = self.accessibility.current() {
             let [x, y, w, h] = target.rect;
@@ -2898,6 +3018,9 @@ impl Ui {
         }
     }
     pub(super) fn accessibility_select(&mut self, id: String, repeat: bool) {
+        self.accessibility_set_focus(id, repeat, true);
+    }
+    fn accessibility_set_focus(&mut self, id: String, repeat: bool, announce: bool) {
         if self.view == View::Timeline
             && (repeat
                 || self.accessibility.focus.as_ref().is_none_or(|old| {
@@ -2935,10 +3058,45 @@ impl Ui {
             self.inputs.edit.as_mut().unwrap().focused_tool = tool;
         }
         self.accessibility.focus = Some(id);
-        if changed {
+        if changed && announce {
             self.accessibility_feedback(2);
         }
-        self.accessibility_announce();
+        if announce {
+            self.accessibility_announce();
+        } else {
+            self.accessibility.focus_notice = true;
+        }
+    }
+    fn accessibility_hit(&self, x: f32, y: f32) -> Option<String> {
+        self.accessibility
+            .targets
+            .iter()
+            .filter(|target| {
+                target.rect[2] > 0. && target.rect[3] > 0. && contains(target.rect, (x, y))
+            })
+            .min_by(|a, b| (a.rect[2] * a.rect[3]).total_cmp(&(b.rect[2] * b.rect[3])))
+            .map(|target| target.id.clone())
+    }
+    pub(super) fn accessibility_pointer_action(&mut self, action: &Action) {
+        let id = if matches!(action, Action::Advance) {
+            self.accessibility
+                .targets
+                .iter()
+                .find(|target| target.id == "play/body")
+                .map(|target| target.id.clone())
+        } else {
+            self.accessibility_hit(self.cursor.0, self.cursor.1)
+        };
+        if cfg!(feature = "accessibility")
+            && let Some(id) = id
+        {
+            self.accessibility_set_focus(id.clone(), true, false);
+            self.accessibility_feedback(if self.accessibility.disabled.contains(&id) {
+                1
+            } else {
+                0
+            });
+        }
     }
     pub(super) fn accessibility_move(&mut self, delta: i32) {
         let a = &mut self.accessibility;
@@ -3003,6 +3161,18 @@ impl Ui {
         self.accessibility.refreshing = true;
         self.frame();
         self.accessibility.refreshing = refreshing;
+    }
+    pub(super) fn accessibility_control_changed(&mut self, id: String) {
+        if cfg!(feature = "accessibility") && !self.accessibility.pending_controls.contains(&id) {
+            self.accessibility.pending_controls.push(id);
+            self.accessibility_feedback(0);
+        }
+    }
+    pub(super) fn accessibility_control_replaced(&mut self, old: &str, id: String) {
+        self.accessibility
+            .pending_controls
+            .retain(|pending| pending != old);
+        self.accessibility_control_changed(id);
     }
     pub fn accessibility_navigation_repeat(&self, key: &Key) -> bool {
         if !cfg!(feature = "accessibility")
@@ -3211,8 +3381,7 @@ impl Ui {
             self.accessibility_announce();
             return Some(Signal::None);
         }
-        let now = self.accessibility.now();
-        self.accessibility.output.speech.note_input(now);
+        self.accessibility_note_input();
         if self.accessibility.scope.ends_with("/confirm")
             && matches!(key, Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight))
         {
@@ -3574,13 +3743,7 @@ impl Ui {
                 if self.view == View::Timeline && self.accessibility_timeline_explore(x, y) {
                     return Signal::None;
                 }
-                let target = self
-                    .accessibility
-                    .targets
-                    .iter()
-                    .rev()
-                    .find(|target| contains(target.rect, (x, y)))
-                    .map(|target| target.id.clone());
+                let target = self.accessibility_hit(x, y);
                 if let Some(id) = target {
                     self.accessibility_select(id, true);
                 } else {
@@ -3623,6 +3786,7 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::SelectVoice(index) => format!("{name}，{}",if self.settings_design.character == *index {"已选中"} else {"未选中"}),
             Action::Binding(BindingAction::Edit(group, slot)) => {
                 if *slot == self.settings.bindings.get(*group).len() {
                     format!("{}，添加绑定", group.title())
