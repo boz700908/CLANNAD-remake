@@ -12,7 +12,7 @@ impl Timeline {
     }
 
     /// Runtime input uses authored UI coordinates; the page lays out from its own top left.
-    pub(super) fn local(&self, point: (f32, f32)) -> (f32, f32) {
+    pub(in crate::ui) fn local(&self, point: (f32, f32)) -> (f32, f32) {
         if point == (-1., -1.) {
             return point;
         }

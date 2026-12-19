@@ -78,7 +78,14 @@ fn control(
     );
     f.text.last_mut().unwrap().clip = Some(r);
     if enabled {
-        buttons.push(Button::named(key, name, r, Action::Timeline(c)));
+        let spoken = match (&c, name) {
+            (Control::ClearSearch, "←") => format!("返回{DIRECTORY_TITLE}"),
+            (Control::Directory, "‹") => format!("收起{DIRECTORY_TITLE}"),
+            (Control::DetailPage(value), _) if *value < 0 => "上一页".into(),
+            (Control::DetailPage(_), _) => "下一页".into(),
+            _ => name.into(),
+        };
+        buttons.push(Button::named(key, spoken, r, Action::Timeline(c)));
     }
 }
 fn picture(
@@ -623,4 +630,3 @@ impl Ui {
         s.place_frame(f, &mut self.buttons);
     }
 }
-
