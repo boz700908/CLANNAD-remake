@@ -23,6 +23,14 @@ const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
 const MUSIC_SWITCH_MS: f32 = 100.;
 
 // Clamp to the target so interrupted fades reverse from their current level.
+fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
+    match kind {
+        0 => (include_bytes!("../assets/accessibility/enter.wav"), 4.),
+        1 => (include_bytes!("../assets/accessibility/menu.wav"), 2.),
+        _ => (include_bytes!("../assets/accessibility/select.wav"), 12.),
+    }
+}
+
 fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
     target.clamp(current - step, current + step)
 }
@@ -1099,7 +1107,7 @@ impl Audio {
             player.set_volume(self.choice_hover_gain());
         }
         if let Some(player) = &self.accessibility_sound {
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
         }
     }
 }
