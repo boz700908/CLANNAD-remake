@@ -211,6 +211,8 @@ pub(super) struct State {
     region_notice: bool,
     focus_notice: bool,
     live_announced: String,
+    native_screen: bool,
+    native_key: Option<(String, String)>,
     live_status: String,
     activation_feedback: bool,
     pending_controls: Vec<String>,
@@ -254,6 +256,8 @@ impl Default for State {
             region_notice: false,
             focus_notice: false,
             live_announced: String::new(),
+            native_screen: false,
+            native_key: None,
             live_status: String::new(),
             activation_feedback: false,
             pending_controls: Vec::new(),
@@ -1306,6 +1310,45 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_native_remap_owns_focus_without_activating_the_game_beneath() {
+        let (mut ui, path) = temporary_ui("a11y-native-remap-owner");
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.frame();
+        let before = ui.director.snapshot();
+        ui.accessibility_native_screen(true);
+        ui.accessibility_note_input();
+        ui.accessibility_native_frame(
+            "row/0".into(),
+            "按键设置，预设，默认，A 选择，B 返回".into(),
+        );
+        assert!(
+            spoken(&mut ui)
+                .iter()
+                .any(|text| text.contains("按键设置，预设，默认"))
+        );
+        ui.accessibility_key(&Key::Named(NamedKey::Enter));
+        ui.accessibility_gesture(gesture::Action::Confirm);
+        ui.frame();
+        assert_eq!(ui.director.snapshot(), before);
+        ui.accessibility_native_frame(
+            "row/0".into(),
+            "按键设置，预设，默认，A 选择，B 返回".into(),
+        );
+        assert!(spoken(&mut ui).is_empty());
+        ui.accessibility_note_input();
+        ui.accessibility_native_frame("row/1".into(), "确认键位置，任天堂，A 确认".into());
+        assert!(
+            spoken(&mut ui)
+                .iter()
+                .any(|text| text.contains("确认键位置，任天堂"))
+        );
+        ui.accessibility_native_screen(false);
+        ui.frame();
+        assert!(!ui.accessibility_native_screen_active());
+        assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2064,11 +2107,50 @@ impl Ui {
     pub(crate) fn take_accessibility_signal(&mut self) -> Option<Signal> {
         self.accessibility.pending_signal.take()
     }
-    pub(super) fn accessibility_note_input(&mut self) {
+    pub(crate) fn accessibility_note_input(&mut self) {
         if cfg!(feature = "accessibility") {
             self.accessibility.activation_feedback = false;
             let now = self.accessibility.now();
             self.accessibility.output.speech.note_input(now);
+        }
+    }
+    pub(crate) fn accessibility_native_screen(&mut self, active: bool) {
+        if self.accessibility.native_screen == active {
+            return;
+        }
+        self.accessibility.native_screen = active;
+        self.accessibility.native_key = None;
+        self.accessibility.output.clear();
+        self.accessibility.content_clock = None;
+        if !active {
+            self.accessibility.body_read = false;
+            self.accessibility.notice_pending = true;
+        }
+    }
+    pub(crate) fn accessibility_native_screen_active(&self) -> bool {
+        self.accessibility.native_screen
+    }
+    pub(crate) fn accessibility_native_frame(&mut self, key: String, text: String) {
+        if !cfg!(feature = "accessibility") || self.accessibility.suspended {
+            return;
+        }
+        let now = self.accessibility.now();
+        self.accessibility.output.tick(now);
+        let next = (key, text);
+        if self.accessibility.native_key.as_ref() != Some(&next) {
+            let kind = if self
+                .accessibility
+                .native_key
+                .as_ref()
+                .is_some_and(|old| old.0 == next.0)
+            {
+                0
+            } else {
+                2
+            };
+            self.accessibility_feedback(kind);
+            self.accessibility.answer(next.1.clone());
+            self.accessibility.native_key = Some(next);
         }
     }
     pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
@@ -2247,6 +2329,9 @@ impl Ui {
         )
     }
     pub(super) fn accessibility_tick(&mut self) {
+        if self.accessibility.native_screen {
+            return;
+        }
         if !cfg!(feature = "accessibility")
             || self.accessibility.suspended
             || self.accessibility.refreshing
@@ -2305,7 +2390,8 @@ impl Ui {
     }
     pub(super) fn accessibility_auto_ready(&self) -> bool {
         !cfg!(feature = "accessibility")
-            || (self.accessibility.focus.as_deref() == Some("play/body")
+            || (!self.accessibility.native_screen
+                && self.accessibility.focus.as_deref() == Some("play/body")
                 && self.accessibility.body_read
                 && !self.accessibility.output.speech.busy())
     }
@@ -2420,6 +2506,9 @@ impl Ui {
         }
     }
     pub(super) fn accessibility_frame(&mut self, frame: &mut Frame) {
+        if self.accessibility.native_screen {
+            return;
+        }
         if !cfg!(feature = "accessibility") {
             return;
         }
@@ -3499,6 +3588,9 @@ impl Ui {
         Some(result)
     }
     pub(super) fn accessibility_key(&mut self, key: &Key) -> Option<Signal> {
+        if cfg!(feature = "accessibility") && self.accessibility.native_screen {
+            return Some(Signal::None);
+        }
         if self.view == View::Play
             && matches!(key, Key::Named(NamedKey::Space))
             && matches!(self.mapped_action("Space"), Some(Action::ToggleDialogue))
@@ -3891,6 +3983,9 @@ impl Ui {
         true
     }
     pub(super) fn accessibility_gesture(&mut self, action: gesture::Action) -> Signal {
+        if self.accessibility.native_screen {
+            return Signal::None;
+        }
         use gesture::Action as G;
         // Every resolved gesture is one real user action, including controller
         // navigation of a binding capture. Its response must be immediate.

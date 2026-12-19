@@ -110,6 +110,9 @@ impl App {
             return;
         }
 
+        if mapper.pressed != 0 || !pad_events.is_empty() {
+            self.ui.accessibility_note_input();
+        }
         if pad_events.contains(&Event::Emergency) {
             self.switch.save_config(&mapper.cfg);
             self.ui
@@ -121,11 +124,13 @@ impl App {
                 OverlayResult::Stay => {
                     mapper.cfg = cfg;
                     self.switch.overlay = Some(overlay);
+                    self.ui.accessibility_native_screen(true);
                 }
                 OverlayResult::Close => {
                     mapper.cfg = cfg;
                     self.switch.save_config(&mapper.cfg);
                     mapper.reset(raw.buttons);
+                    self.ui.accessibility_native_screen(false);
                     self.ui.show_notice("按键设置已保存");
                 }
             }
@@ -138,6 +143,8 @@ impl App {
                         self.ui.gamepad(Event::Up(PadAction::FastForward));
                         mapper.reset(raw.buttons);
                         self.switch.overlay = Some(Overlay::new());
+                        pad.stop_pulse();
+                        self.ui.accessibility_native_screen(true);
                         break;
                     }
                     event => {
@@ -226,12 +233,13 @@ impl App {
     }
 
     /// The remap overlay, above everything else.
-    pub(crate) fn draw_switch_overlay(&self, frame: &mut Frame) {
+    pub(crate) fn draw_switch_overlay(&mut self, frame: &mut Frame) {
         let (Some(overlay), Some(mapper)) = (&self.switch.overlay, &self.switch.mapper) else {
             return;
         };
         use crate::render::{H, W};
         frame.begin_overlay();
+        let text_start = frame.text.len();
         frame.rect([0., 0., W, H], [0.03, 0.05, 0.08, 0.82]);
         let (x, width) = (W * 0.5 - 380., 760.);
         frame.text(
@@ -279,5 +287,36 @@ impl App {
             18.,
             [230, 236, 242, 255],
         );
+        let selected = lines
+            .iter()
+            .enumerate()
+            .find(|(_, (_, _, selected))| *selected)
+            .map(|(index, (label, value, _))| (index, format!("{label}，{value}")));
+        if let Some((index, selected)) = selected {
+            let text = if self.ui.accessibility_native_screen_active() {
+                // native_key is initially empty, so opening can announce the
+                // full actual frame once; rows retain their native identity.
+                selected
+            } else {
+                selected
+            };
+            let opening = self.switch.overlay.as_ref().is_some()
+                && self.ui.accessibility_native_screen_active();
+            let heading = frame.text[text_start..]
+                .iter()
+                .find(|text| text.id == "switch_remap_title")
+                .map(|text| text.value.as_str())
+                .unwrap_or("");
+            let hint = frame.text[text_start..]
+                .iter()
+                .find(|text| text.id == "switch_remap_hint")
+                .map(|text| text.value.as_str())
+                .unwrap_or("");
+            let _ = opening;
+            self.ui.accessibility_native_frame(
+                format!("switch/remap/{index}"),
+                format!("{heading}，{text}，{hint}"),
+            );
+        }
     }
 }
