@@ -14,7 +14,7 @@ pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, engine
     label(
         f,
         "tl-dir-title",
-        "故事线",
+        super::super::DIRECTORY_TITLE,
         [12., 75., 95., 32.],
         19.,
         ink(TEXT),

@@ -1,3 +1,4 @@
+const DIRECTORY_TITLE: &str = "故事线";
 mod canvas;
 mod compact;
 mod entry;
@@ -28,7 +29,7 @@ use std::{
 use visits::Journal;
 use winit::keyboard::{Key, NamedKey};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     AccessibleTree,
     AccessibleDetails(usize),
@@ -110,6 +111,10 @@ pub(super) struct Timeline {
     last_node_word_click: Option<Instant>,
 }
 impl Timeline {
+    pub(super) fn accessibility_detail_text(&self, rect: Rect) -> bool {
+        self.details && rect[1] >= self.bottom() && rect[1] < 680.
+    }
+
     pub(super) fn hint_selected(&self, _engine: &Engine, _frame: &mut Frame) {}
     pub(super) fn close_entries(&mut self) {
         self.entry = entry::Loader::default();
