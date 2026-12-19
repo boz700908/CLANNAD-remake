@@ -445,12 +445,20 @@ pub(super) fn details(
             UiIcon::Listen
         };
         f.icon([885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
-        b.push(Button {
-            enabled: true,
-            semantic: None,
-            rect,
-            action: Action::HistoryVoice(id.clone()),
-        });
+        if Audio::voice_available(id) {
+            b.push(Button::named(
+                "timeline/details/voice",
+                if playing {
+                    "停止语音"
+                } else {
+                    "播放语音"
+                },
+                rect,
+                Action::HistoryVoice(id.clone()),
+            ));
+        } else if cfg!(feature = "accessibility") {
+            b.push(Button::disabled("timeline/details/voice", "播放语音", rect));
+        }
     }
     let status = if i == s.current {
         "当前位置"

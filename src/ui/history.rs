@@ -220,18 +220,65 @@ impl Ui {
     pub(super) fn accessibility_history_reveal(&mut self, index: usize) {
         self.history.focus = Some(index);
     }
-    pub(super) fn accessibility_history_targets(&self) -> Vec<accessibility::Target> {
-        self.history
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, row)| accessibility::Target {
-                id: format!("history/{i}/text"),
-                name: history_speech(row, self.history.mode),
-                rect: [100., row.start, 1000., row.height.max(30.)],
-                action: Action::HistoryRead(i),
-            })
-            .collect()
+    pub(super) fn accessibility_history_targets(&mut self) -> Vec<accessibility::Target> {
+        let h = &self.history;
+        if h.languages_open || h.rewinding() {
+            return vec![];
+        }
+        let mut targets = vec![];
+        for (index, row) in h.rows.iter().enumerate() {
+            let y = LIST[1] + row.start - h.scroll_y;
+            let id = format!("history/{index}/{}", row.id);
+            let rect = [BODY_X, y, BODY_WIDTH, row.height.min(LIST[3])];
+            targets.push(accessibility::Target {
+                id: format!("{id}/text"),
+                name: history_speech(row, h.mode),
+                rect,
+                action: Action::HistoryRead(index),
+            });
+            if let Some(voice) = &row.voice {
+                let available = Audio::voice_available(voice);
+                let voice_id = format!("{id}/voice");
+                if !available {
+                    self.accessibility.disabled.insert(voice_id.clone());
+                }
+                targets.push(accessibility::Target {
+                    id: voice_id,
+                    name: if !available {
+                        "播放语音，不可用"
+                    } else if self.audio.previewing_clip(voice) {
+                        "停止语音"
+                    } else {
+                        "播放语音"
+                    }
+                    .into(),
+                    rect: [1109., y, 34., 34.],
+                    action: if available {
+                        Action::HistoryVoice(voice.clone())
+                    } else {
+                        Action::Ignore
+                    },
+                });
+            }
+            targets.push(accessibility::Target {
+                id: format!("{id}/jump"),
+                name: "跳转到这一句".into(),
+                rect: [LIST[0], y, 29., 30.],
+                action: Action::HistoryJump(index),
+            });
+            targets.push(accessibility::Target {
+                id: format!("{id}/favorite"),
+                name: if self.timeline.favorite_line(&row.id) {
+                    "取消收藏"
+                } else {
+                    "收藏"
+                }
+                .into(),
+                rect: [1147., y, 34., 34.],
+                action: Action::FavoriteLine(index),
+            });
+        }
+        targets
     }
     pub(super) fn toggle_history_favorite(&mut self, _index: usize) {}
     pub(super) fn open_history(&mut self) {
@@ -589,8 +636,25 @@ impl Ui {
                         [0.27, 0.43, 0.35, 1.],
                     );
                 }
-                self.buttons
-                    .push(Button::new(button, Action::HistoryVoice(id.clone())));
+                let name = if playing {
+                    "停止语音"
+                } else {
+                    "播放语音"
+                };
+                if Audio::voice_available(id) {
+                    self.buttons.push(Button::named(
+                        format!("history/{index}/{}/voice", row.id),
+                        name,
+                        button,
+                        Action::HistoryVoice(id.clone()),
+                    ));
+                } else if cfg!(feature = "accessibility") {
+                    self.buttons.push(Button::disabled(
+                        format!("history/{index}/{}/voice", row.id),
+                        name,
+                        button,
+                    ));
+                }
             }
             let bottom = top + row.height;
             if bottom < LIST[1] + LIST[3] && index + 1 < h.rows.len() {
@@ -661,6 +725,12 @@ impl Ui {
                     if i == 0 { "较早" } else { "较近" },
                     rect,
                     Action::Scroll(if i == 0 { -430 } else { 430 }),
+                ));
+            } else if cfg!(feature = "accessibility") {
+                self.buttons.push(Button::disabled(
+                    format!("history/page/{i}"),
+                    if i == 0 { "较早" } else { "较近" },
+                    rect,
                 ));
             }
         }
