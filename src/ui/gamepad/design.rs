@@ -137,10 +137,8 @@ impl Ui {
                 },
             );
             if unlocked {
-                self.buttons.push(Hit { semantic: None,
-                    rect,
-                    action: Action::Controller(Control::Surface(pad)),
-                });
+                self.buttons
+                    .push(Hit::new(rect, Action::Controller(Control::Surface(pad))));
             }
         }
         let auto = !self.controller.manual;
@@ -160,10 +158,10 @@ impl Ui {
             false,
         );
         if unlocked {
-            self.buttons.push(Hit { semantic: None,
-                rect: [910., 235., 98., 30.],
-                action: Action::Controller(Control::Follow),
-            });
+            self.buttons.push(Hit::new(
+                [910., 235., 98., 30.],
+                Action::Controller(Control::Follow),
+            ));
         }
     }
     pub(in crate::ui) fn draw_gamepad_settings(&mut self, f: &mut Frame) {
@@ -291,10 +289,10 @@ impl Ui {
             true,
         );
         if !editing {
-            self.buttons.push(Hit { semantic: None,
-                rect: [120., 284., 190., 24.],
-                action: Action::Controller(Control::Icons),
-            });
+            self.buttons.push(Hit::new(
+                [120., 284., 190., 24.],
+                Action::Controller(Control::Icons),
+            ));
         }
         line(f, [690., 286.], [690., 566.], color([61, 129, 81], 0.2));
         placement.image(f, diagram.base, 1.);
@@ -342,11 +340,12 @@ impl Ui {
             }
         }
         if self.controller.pending.is_none() {
-            self.buttons
-                .extend(diagram.keys.iter().rev().map(|key| Hit { semantic: None,
-                    rect: placement.rect(key_bounds(key, family)),
-                    action: Action::Controller(Control::Pick(key.button)),
-                }));
+            self.buttons.extend(diagram.keys.iter().rev().map(|key| {
+                Hit::new(
+                    placement.rect(key_bounds(key, family)),
+                    Action::Controller(Control::Pick(key.button)),
+                )
+            }));
         }
         let action = self.controller.capture.or(self.controller.selected);
         label(
@@ -452,10 +451,8 @@ impl Ui {
                 },
             );
             if self.controller.pending.is_none() {
-                self.buttons.push(Hit { semantic: None,
-                    rect,
-                    action: Action::Controller(Control::Capture(action)),
-                });
+                self.buttons
+                    .push(Hit::new(rect, Action::Controller(Control::Capture(action))));
             }
         }
         let hint = if let Some((action, button)) = self.controller.pending {
@@ -505,10 +502,8 @@ impl Ui {
                     14.,
                     true,
                 );
-                self.buttons.push(Hit { semantic: None,
-                    rect,
-                    action: Action::Controller(control),
-                });
+                self.buttons
+                    .push(Hit::new(rect, Action::Controller(control)));
             }
         } else {
             if cfg!(target_os = "android") {

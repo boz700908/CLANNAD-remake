@@ -165,6 +165,7 @@ pub enum Signal {
 }
 #[derive(Clone)]
 pub struct Button {
+    pub enabled: bool,
     pub rect: Rect,
     pub action: Action,
     semantic: Option<(String, String)>,
@@ -172,6 +173,7 @@ pub struct Button {
 impl Button {
     fn new(rect: Rect, action: Action) -> Self {
         Self {
+            enabled: true,
             rect,
             action,
             semantic: None,
@@ -179,8 +181,17 @@ impl Button {
     }
     fn named(id: impl Into<String>, name: impl Into<String>, rect: Rect, action: Action) -> Self {
         Self {
+            enabled: true,
             rect,
             action,
+            semantic: Some((id.into(), name.into())),
+        }
+    }
+    fn disabled(id: impl Into<String>, name: impl Into<String>, rect: Rect) -> Self {
+        Self {
+            enabled: false,
+            rect,
+            action: Action::Ignore,
             semantic: Some((id.into(), name.into())),
         }
     }

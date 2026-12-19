@@ -131,23 +131,17 @@ impl Ui {
             .accessibility
             .gestures
             .update(touch.id, phase, touch.x, touch.y, now);
+        self.accessibility.touch_target = self
+            .accessibility
+            .targets
+            .iter()
+            .find(|target| accessible_id(&target.id) == touch.target)
+            .map(|target| target.id.clone());
+        self.controller.presentation.keyboard_mouse();
         for action in actions {
-            if matches!(action, gesture::Action::Explore(..)) {
-                let next = self
-                    .accessibility
-                    .targets
-                    .iter()
-                    .find(|t| accessible_id(&t.id) == touch.target)
-                    .map(|t| t.id.clone());
-                if next.is_some() && next != self.accessibility.focus {
-                    self.accessibility.focus = next;
-                    self.accessibility_announce();
-                }
-            } else {
-                let signal = self.accessibility_gesture(action);
-                if !matches!(signal, Signal::None) {
-                    self.accessibility.pending_signal = Some(signal);
-                }
+            let signal = self.accessibility_gesture(action);
+            if !matches!(signal, Signal::None) {
+                self.accessibility.pending_signal = Some(signal);
             }
         }
     }

@@ -509,6 +509,8 @@ impl Ui {
             };
             self.buttons
                 .push(Button::named(semantic_id, label, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, label, rect));
         }
     }
 
@@ -646,6 +648,11 @@ impl Ui {
                     Kind::Outline
                 },
             );
+            if yes && self.archive.prompt_loading()
+                && let Some(button) = self.buttons.last_mut()
+            {
+                button.semantic = Some((format!("confirm/{yes}"), label.into()));
+            }
         }
     }
 }

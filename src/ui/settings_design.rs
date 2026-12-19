@@ -939,6 +939,11 @@ impl Ui {
             );
             if matches!(action, Action::Ignore) {
                 frame.text.last_mut().unwrap().color[3] = 128;
+                self.buttons.push(Button::disabled(
+                    format!("{id}/{index}"),
+                    format!("{heading}，{caption}"),
+                    rect,
+                ));
             } else {
                 self.buttons.push(Button::named(
                     format!("{id}/{index}"),
@@ -1008,6 +1013,8 @@ impl Ui {
         );
         if enabled {
             self.buttons.push(Button::named(id, text, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, text, rect));
         }
     }
     pub(super) fn settings_control_heading(f: &Frame, id: &str, rect: Rect) -> Option<String> {
@@ -1219,15 +1226,14 @@ impl Ui {
                 Action::Slider(target),
             ));
         } else if cfg!(feature = "accessibility") {
-            self.buttons.push(Button::named(
+            self.buttons.push(Button::disabled(
                 id,
                 format!(
-                    "{}，{label}，不可用",
+                    "{}，{label}",
                     Self::settings_control_heading(f, id, rect)
                         .unwrap_or_else(|| Self::accessibility_slider_name(target))
                 ),
                 rect,
-                Action::Ignore,
             ));
         }
     }
@@ -1292,6 +1298,8 @@ impl Ui {
         );
         if let Some(action) = action {
             self.buttons.push(Button::named(id, name, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, name, rect));
         }
     }
 

@@ -262,7 +262,7 @@ impl Ui {
                 ("重绘", Action::Setting(SettingChange::OriginalArt(false))),
                 (
                     "原版",
-                    if super::hd_row::busy() {
+                    if super::hd_row::busy() || self.artwork.busy() {
                         Action::Ignore
                     } else {
                         Action::Setting(SettingChange::OriginalArt(true))

@@ -2,6 +2,17 @@ use super::*;
 use clannad_remake::accessibility::navigation::{Direction, Node};
 
 impl Timeline {
+    pub(in crate::ui) fn accessible_region_at(&self, x: f32, y: f32) -> u8 {
+        let (_, y) = self.local((x, y));
+        if self.details && y >= self.bottom() && y < self.footer() {
+            2
+        } else if y >= 64. && y < self.bottom() {
+            1
+        } else {
+            0
+        }
+    }
+
     pub(in crate::ui) fn accessible_list_focus(&self) -> Option<String> {
         if !self.directory {
             return None;
@@ -241,28 +252,6 @@ impl Ui {
         }
         Some(format!("timeline/result/{next}"))
     }
-    pub(in crate::ui) fn accessibility_timeline_explore(&mut self, x: f32, y: f32) -> bool {
-        let (x, y) = self.timeline.local((x, y));
-        if !self.timeline.directory
-            || x >= self.timeline.left()
-            || y < 110.
-            || y >= self.timeline.bottom()
-        {
-            return false;
-        }
-        let s = &mut self.timeline;
-        let at = s.accessible_scroll + ((y - 112.).max(0.) / 34.) as usize;
-        if let Some(&index) = s.accessible_tree.visible().get(at) {
-            let id = s.accessible_tree.nodes[index].id.clone();
-            if s.accessible_tree.focus.as_ref() != Some(&id) {
-                s.accessible_tree.focus = Some(id);
-                s.accessible_sync();
-                let name = s.accessible_name();
-                self.accessibility_notify(&name);
-            }
-        }
-        true
-    }
     pub(in crate::ui) fn accessibility_timeline_key(&mut self, key: &Key) -> Option<Signal> {
         let direction = match key {
             Key::Named(NamedKey::ArrowUp) => Direction::Up,
@@ -275,15 +264,11 @@ impl Ui {
                 self.accessibility_feedback(0);
                 if let Some(index) = self.timeline.accessible_scene() {
                     self.timeline_control(Control::AccessibleDetails(index));
-                    let title = self.timeline.accessible_name();
-                    self.accessibility_notify(&format!(
-                        "场景详情，{title}。选择从这里阅读才进入剧情。"
-                    ));
                     self.accessibility_focus("timeline/details/text/tl-detail-meta");
                 } else {
                     self.timeline.accessible_tree.toggle();
-                    let name = self.timeline.accessible_name();
-                    self.accessibility_notify(&name);
+                    self.accessibility_refresh();
+                    self.accessibility_select("timeline/tree".into(), true);
                 }
                 return Some(Signal::None);
             }
@@ -296,7 +281,8 @@ impl Ui {
         if before != name {
             self.accessibility_feedback(2);
         }
-        self.accessibility_notify(&name);
+        self.accessibility_refresh();
+        self.accessibility_select("timeline/tree".into(), true);
         Some(Signal::None)
     }
 }
