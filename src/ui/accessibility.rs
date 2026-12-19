@@ -1450,6 +1450,25 @@ mod tests {
             spoken(&mut ui).is_empty(),
             "a recovered resource error must suspend the game again"
         );
+        ui.perform(Action::Open(View::Settings));
+        ui.settings_tab = 0;
+        ui.frame();
+        // A native window or an asynchronous task may change visible state
+        // while game output is suspended. Resume from the current frame.
+        ui.settings_tab = 3;
+        ui.accessibility_context(true, true);
+        let resumed = spoken(&mut ui);
+        ui.frame();
+        let current = ui.accessibility.current().unwrap().name.clone();
+        assert_eq!(resumed.len(), 1);
+        assert!(
+            resumed[0].contains(&current),
+            "resume read stale control state: {resumed:?}, actual={current:?}"
+        );
+        assert!(
+            !spoken(&mut ui).iter().any(|text| text == &resumed[0]),
+            "the next frame repeated the corrected state"
+        );
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
@@ -2867,6 +2886,7 @@ impl Ui {
             self.set_skip_held(false);
         }
         if !suspended {
+            self.accessibility_refresh();
             self.accessibility_announce();
         }
     }
