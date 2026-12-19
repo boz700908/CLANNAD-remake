@@ -732,12 +732,12 @@ impl Ui {
                 f.rect(field, [0.973, 0.980, 0.965, 1.]);
                 outline(f, field, if state.input_focused { ACCENT } else { BORDER });
                 let input = [299., 221., 573., 54.];
-                buttons.push(Button {
-                    enabled: true,
-                    semantic: None,
-                    rect: input,
-                    action: Action::LegacyImport(Control::Focus),
-                });
+                buttons.push(Button::named(
+                    "import/source",
+                    format!("原存档位置，{}", state.root),
+                    input,
+                    Action::LegacyImport(Control::Focus),
+                ));
                 let placeholder = state.root.is_empty();
                 let path = if placeholder {
                     "输入或粘贴原版安装目录或存档文件夹".to_owned()

@@ -1562,6 +1562,7 @@ mod tests {
     fn accessibility_art_style_confirm_and_arrows_share_the_same_field() {
         let (mut ui, path) = temporary_ui("a11y-art-style");
         ui.settings.no_window_animation = true;
+        ui.resume_artwork(&path);
         ui.perform(Action::Open(View::Settings));
         ui.frame();
         ui.accessibility_focus("settings/choice/art_style");
