@@ -66,16 +66,13 @@ impl Speech {
         // focus or menu announcement waits behind the active caption session;
         // it must never stop a caption that may already be partly spoken.
         if self.active.as_ref().is_some_and(|item| item.subtitle) {
+            // A later focus replaces an older waiting focus, never a caption.
+            self.pending.retain(|item| item.subtitle);
             self.pending.push_back(Utterance {
                 text,
                 subtitle: false,
             });
             return vec![];
-        }
-        // Resume an interrupted timed caption from its beginning: a control
-        // answer must never discard the unread tail of a timeline event.
-        if let Some(item) = self.active.take().filter(|item| item.subtitle) {
-            self.pending.push_front(item);
         }
         self.pending.retain(|item| item.subtitle);
         self.active = None;
@@ -138,7 +135,14 @@ impl Speech {
         if self.active.is_none() && self.pending.is_empty() {
             effects.extend(self.start(utterance, now));
         } else {
-            self.pending.push_back(utterance);
+            // New timed captions stay ahead of a deferred control response.
+            // Otherwise that response could interrupt the caption sequence.
+            let at = self
+                .pending
+                .iter()
+                .position(|item| !item.subtitle)
+                .unwrap_or(self.pending.len());
+            self.pending.insert(at, utterance);
         }
         effects
     }
@@ -329,5 +333,26 @@ mod tests {
             s.tick(200, Completion::Finished),
             vec![Effect::Speak("播放语音".into())]
         );
+    }
+    #[test]
+    fn accessibility_new_captions_precede_only_the_latest_waiting_focus() {
+        let mut speech = Speech::default();
+        speech.subtitle(1, "a".into(), "字幕甲".into(), 0);
+        assert!(speech.answer("旧焦点".into(), 10).is_empty());
+        assert!(speech.answer("新焦点".into(), 20).is_empty());
+        assert!(
+            speech
+                .subtitle(1, "b".into(), "字幕乙".into(), 30)
+                .is_empty()
+        );
+        assert_eq!(
+            speech.tick(200, Completion::Finished),
+            vec![Effect::Speak("字幕乙".into())]
+        );
+        assert_eq!(
+            speech.tick(400, Completion::Finished),
+            vec![Effect::Speak("新焦点".into())]
+        );
+        assert_eq!(speech.pending.len(), 0);
     }
 }

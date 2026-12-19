@@ -122,6 +122,19 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 }
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    if let Some(index) = target
+        .id
+        .strip_prefix("history/")
+        .and_then(|tail| tail.split('/').next())
+        .and_then(|index| index.parse::<usize>().ok())
+    {
+        // Only a row's text stop owns its speaker and its two language lines.
+        // Geometric overlap must never put a speaker on a voice/jump button.
+        return target.id.ends_with("/text")
+            && (text.id == format!("history_name{index}")
+                || text.id == format!("history_text{index}")
+                || text.id == format!("history_text{index}.secondary"));
+    }
     if target.id == "play/body" {
         // The speaker badge is the first line of the same正文 control. Keep it
         // out of generic screen-text sorting during touch exploration.

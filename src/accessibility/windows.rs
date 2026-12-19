@@ -17,7 +17,6 @@ pub struct Backend {
     module: Option<Module>,
     attempted: bool,
 }
-const EXTERNAL_CONFIG_FILES: &[&str] = &["byctrl.conf", "ZDSRAPI.ini"];
 
 struct Module {
     handle: *mut c_void,
@@ -66,24 +65,21 @@ impl Backend {
         // Configuration is intentionally external and editable. Runtime DLLs
         // still follow the existing embedded extraction path; only .conf/.ini
         // files are copied from the configured directory.
-        let config_root = std::env::var_os("CLANNAD_TOLK_CONFIG_DIR")
+        let explicit = std::env::var_os("CLANNAD_TOLK_CONFIG_DIR")
             .or_else(|| std::env::var_os("CLANNAD_TOLK_DIR"))
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::current_exe()
-                    .ok()
-                    .and_then(|exe| exe.parent().map(|parent| parent.join("tolk")))
-            });
+            .map(PathBuf::from);
+        let config_root = crate::accessibility::runtime_config::source_directory(
+            explicit,
+            std::env::current_exe().ok(),
+        );
         if let Some(config_root) = config_root {
-            for name in EXTERNAL_CONFIG_FILES {
-                let source = config_root.join(name);
-                let destination = root.join(name);
-                if source.is_file() {
-                    let temporary = root.join(format!("{name}.{}.tmp", std::process::id()));
-                    if std::fs::copy(&source, &temporary).is_ok() {
-                        let _ = std::fs::rename(&temporary, &destination);
-                    }
-                }
+            if let Err(error) =
+                crate::accessibility::runtime_config::copy_to_runtime(&config_root, &root)
+            {
+                eprintln!(
+                    "Cannot copy Tolk configuration from {}: {error}",
+                    config_root.display()
+                );
             }
         }
         let dll = root.join("Tolk.dll");
