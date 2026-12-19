@@ -548,6 +548,52 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn accessibility_unavailable_voice_keeps_history_row_actions_and_safe_activation() {
+        let (mut ui, path) = temporary_ui("a11y-unavailable-history-voice");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        let cues = ui.director.tick(2000);
+        ui.apply_cues(cues);
+        ui.perform(Action::Open(View::History));
+        ui.frame();
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "history/page/0")
+        );
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "history/page/1")
+        );
+        // A missing media entry must preserve the text/voice/jump sequence,
+        // report unavailable, and never try to load or jump when confirmed.
+        if let Some(at) = ui.accessibility.targets.iter().position(|target| {
+            target.id.starts_with("history/")
+                && target.id.ends_with("/voice")
+                && target.name.contains("不可用")
+        }) {
+            assert!(matches!(
+                ui.accessibility.targets[at - 1].action,
+                Action::HistoryRead(_)
+            ));
+            assert!(matches!(
+                ui.accessibility.targets[at + 1].action,
+                Action::HistoryJump(_)
+            ));
+            let id = ui.accessibility.targets[at].id.clone();
+            let before = ui.director.snapshot();
+            ui.accessibility_select(id, true);
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+            assert_eq!(ui.view, View::History);
+            assert_eq!(ui.director.snapshot(), before);
+            assert!(!ui.history.rewinding());
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn accessibility_collection_states_and_pointer_focus_follow_live_controls_once() {
         use winit::event::MouseButton;
         let (mut ui, path) = temporary_ui("a11y-collection-live-states");
@@ -2304,11 +2350,18 @@ impl Ui {
                 })
             });
             if let Some((mut id, name)) = semantic {
-                if matches!(b.action,Action::Binding(BindingAction::Cancel | BindingAction::Remove | BindingAction::Confirm)) {
+                if matches!(
+                    b.action,
+                    Action::Binding(
+                        BindingAction::Cancel | BindingAction::Remove | BindingAction::Confirm
+                    )
+                ) {
                     // Some native layouts name these by tool position, while
                     // others use unnamed buttons. Keep the action identity
                     // canonical and retain the caption actually drawn there.
-                    if let Some((action_id,_))=action_semantic(&b.action) { id=action_id; }
+                    if let Some((action_id, _)) = action_semantic(&b.action) {
+                        id = action_id;
+                    }
                 }
                 if self.view == View::Settings
                     && let Some(group) =
@@ -2393,6 +2446,7 @@ impl Ui {
         }
         if self.view == View::History {
             let mut rows = self.accessibility_history_targets();
+            targets.retain(|target| !rows.iter().any(|row| row.id == target.id));
             rows.append(&mut targets);
             targets = rows;
         }
@@ -3792,7 +3846,14 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
-            Action::SelectVoice(index) => format!("{name}，{}",if self.settings_design.character == *index {"已选中"} else {"未选中"}),
+            Action::SelectVoice(index) => format!(
+                "{name}，{}",
+                if self.settings_design.character == *index {
+                    "已选中"
+                } else {
+                    "未选中"
+                }
+            ),
             Action::Binding(BindingAction::Edit(group, slot)) => {
                 if *slot == self.settings.bindings.get(*group).len() {
                     format!("{}，添加绑定", group.title())
