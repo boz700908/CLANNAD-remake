@@ -40,3 +40,52 @@ jobs:
       - name: Run shared speech, gesture and navigation tests
         run: |
           bash tools/build.sh test --locked --lib --features accessibility accessibility:: -- --test-threads=1
+      - name: Test original-resource selection and verification pages
+        if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+  windows:
+    if: github.ref_name == 'windows_platform'
+    runs-on: windows-latest
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install media build tools
+        run: if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
+      - name: Test native resource setup accessibility
+        run: |
+          cargo test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: make curl tar xz diffutils mingw-w64-x86_64-gcc
+      - name: Build the portable audio helper
+        shell: msys2 {0}
+        run: bash packaging/windows/build-audio-helper.sh
+      - name: Build the accessibility edition
+        run: python tools/package.py --accessibility --profile debug --target x86_64-pc-windows-msvc
+      - name: Verify the accessibility package
+        shell: python
+        run: |
+          import os, pathlib, subprocess, zipfile
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "游戏 无障碍测试"
+          archive = next(pathlib.Path("dist").glob("clannad-remake-v*-windows-x64-accessibility.zip"))
+          with zipfile.ZipFile(archive) as bundle:
+              assert any(name.endswith("README-Accessibility.txt") for name in bundle.namelist())
+              bundle.extractall(root)
+          binary = root / "clannad-remake-windows-x64" / "clannad-remake.exe"
+          subprocess.run([binary, "--verify-resources"], cwd=root, check=True, timeout=300)
+          subprocess.run(["python", "tools/verify_audio_policy.py", "--binary", binary, "--expect-missing-source"], check=True)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clannad-remake-windows-x64-accessibility
+          path: dist/clannad-remake-v*-windows-x64-accessibility.zip
+          compression-level: 0
+          if-no-files-found: error
