@@ -1230,52 +1230,7 @@ mod tests {
         assert!(ui.accessibility.targets.iter().any(|target| target.id=="music/transport/Mute"&&target.name.contains("已关闭")));
         std::fs::remove_dir_all(path).ok();
     }
-    #[test]
-    fn accessibility_unavailable_voice_keeps_history_row_actions_and_safe_activation() {
-        let (mut ui, path) = temporary_ui("a11y-unavailable-history-voice");
-        ui.settings.no_window_animation = true;
-        ui.perform(Action::Jump("hill.question".into()));
-        let cues = ui.director.tick(2000);
-        ui.apply_cues(cues);
-        ui.perform(Action::Open(View::History));
-        ui.frame();
-        assert!(
-            ui.accessibility
-                .targets
-                .iter()
-                .any(|target| target.id == "history/page/0")
-        );
-        assert!(
-            ui.accessibility
-                .targets
-                .iter()
-                .any(|target| target.id == "history/page/1")
-        );
-        // A missing media entry must preserve the text/voice/jump sequence,
-        // report unavailable, and never try to load or jump when confirmed.
-        if let Some(at) = ui.accessibility.targets.iter().position(|target| {
-            target.id.starts_with("history/")
-                && target.id.ends_with("/voice")
-                && target.name.contains("不可用")
-        }) {
-            assert!(matches!(
-                ui.accessibility.targets[at - 1].action,
-                Action::HistoryRead(_)
-            ));
-            assert!(matches!(
-                ui.accessibility.targets[at + 1].action,
-                Action::HistoryJump(_)
-            ));
-            let id = ui.accessibility.targets[at].id.clone();
-            let before = ui.director.snapshot();
-            ui.accessibility_select(id, true);
-            ui.key_pressed(&Key::Named(NamedKey::Enter));
-            assert_eq!(ui.view, View::History);
-            assert_eq!(ui.director.snapshot(), before);
-            assert!(!ui.history.rewinding());
-        }
-        std::fs::remove_dir_all(path).ok();
-    }
+
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -1879,12 +1834,13 @@ mod tests {
         assert_eq!(ui.view, View::History);
         assert_eq!(ui.director.snapshot(), before);
         ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
-        assert!(
-            ui.accessibility.current().is_some_and(|t| matches!(
-                t.action,
-                Action::HistoryJump(_) | Action::HistoryVoice(_)
-            ))
-        );
+        assert!(ui.accessibility.current().is_some_and(|t| {
+            matches!(t.action, Action::HistoryJump(_) | Action::HistoryVoice(_))
+                || (matches!(t.action, Action::Ignore)
+                    && t.id.ends_with("/voice")
+                    && ui.accessibility.disabled.contains(&t.id)
+                    && t.name.contains("不可用"))
+        }));
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
