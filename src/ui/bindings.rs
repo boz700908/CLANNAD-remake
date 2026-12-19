@@ -160,6 +160,7 @@ impl Ui {
     }
     pub fn release_input(&mut self, input: HeldInput) {
         if self.inputs.held.remove(&input) {
+            self.accessibility_note_input();
             self.set_skip_held(!self.inputs.held.is_empty());
         }
     }
