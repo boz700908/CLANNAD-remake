@@ -7,22 +7,22 @@ mod android;
 use android::AndroidOutput as MixerDeviceSink;
 use anyhow::Context;
 use std::{borrow::Cow, io::Cursor};
-mod decoder;
+pub(crate) mod original;
 #[cfg(target_os = "ios")]
 mod ios_opening;
+mod decoder;
 mod music;
-pub(crate) mod original;
 mod score;
 use decoder::decode_audio;
 mod settings;
 pub(crate) mod setup;
 pub(crate) mod sources;
-use clannad_remake::movies::TV_ENDING;
+pub(crate) use sources::take_failure as take_source_failure;
 use music::MusicSource;
+use clannad_remake::movies::TV_ENDING;
 pub use settings::{
     AudioBus, AudioSettings, VOICE_CHARACTERS, actor_group, voice_actor, voice_preview_id,
 };
-pub(crate) use sources::take_failure as take_source_failure;
 include!(concat!(env!("OUT_DIR"), "/voice_assets.rs"));
 
 const PAUSE_MENU_MUSIC_GAIN: f32 = 0.60;
@@ -31,6 +31,17 @@ const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
 const MUSIC_SWITCH_MS: f32 = 100.;
 
 // Clamp to the target so interrupted fades reverse from their current level.
+    AudioBus, AudioSettings, VOICE_CHARACTERS, actor_group, voice_actor, voice_preview_id,
+};
+#[cfg(target_os = "android")]
+pub(crate) use sources::take_failure as take_source_failure;
+include!(concat!(env!("OUT_DIR"), "/voice_assets.rs"));
+
+const PAUSE_MENU_MUSIC_GAIN: f32 = 0.60;
+const PAUSE_MENU_FADE_MS: f32 = 250.;
+const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
+const MUSIC_SWITCH_MS: f32 = 100.;
+
 fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
     match kind {
         0 => (include_bytes!("../assets/accessibility/enter.wav"), 4.),
@@ -38,8 +49,6 @@ fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
         _ => (include_bytes!("../assets/accessibility/select.wav"), 12.),
     }
 }
-
-// Clamp to the target so interrupted fades reverse from their current level.
 fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
     target.clamp(current - step, current + step)
 }
@@ -116,54 +125,31 @@ pub(crate) struct TrackDiagnostics<'a> {
     pub volume: f32,
 }
 impl Audio {
-    })
-}
-
-pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
-    sources::current().contains(
-        "voice",
-        &[format!("assets/audio/voice-{id}.ogg")],
-        false,
-        |provider| provider.contains_voice(id),
-    )
-}
-
-    #[cfg(test)]
-    pub(crate) fn test_voice_playback(&mut self, id: &str, playing: bool) {
-        if playing {
-            let (player, _) = Player::new();
-            player.append(rodio::source::SineWave::new(440.));
-            self.voice_id = Some(id.into());
-            self.voice = Some(player);
-        } else {
-            if let Some(player) = self.voice.take() {
-                player.stop();
-            }
-        }
-    }
-
     pub fn speaking_clip(&self, id: &str) -> bool {
         self.voice_id.as_deref() == Some(id) && self.speaking()
     }
 
     pub fn accessibility_feedback(&mut self, kind: u8) {
-        if !cfg!(feature = "accessibility") {
-            return;
-        }
+        if !cfg!(feature = "accessibility") { return; }
         let (bytes, gain) = accessibility_clip(kind);
-        let Some(device) = &self.device else {
-            return;
-        };
+        let Some(device) = &self.device else { return; };
         if let Ok(source) = decode_audio(Cow::Borrowed(bytes)) {
-            if let Some(previous) = self.accessibility_sound.take() {
-                previous.stop();
-            }
+            if let Some(previous) = self.accessibility_sound.take() { previous.stop(); }
             let player = Player::connect_new(device.mixer());
             player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
-            // Equalize the three CPyMO clips, whose original peaks vary sixfold.
             player.append(source.amplify(gain));
             self.accessibility_sound = Some(player);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_voice_playback(&mut self, id: &str, playing: bool) {
+        if playing {
+            let player = Player::new();
+            player.append(rodio::source::SineWave::new(440.));
+            self.voice_id = Some(id.into());
+            self.voice = Some(player);
+        } else if let Some(player) = self.voice.take() { player.stop(); }
     }
 
     pub fn inactive() -> Self {
@@ -233,9 +219,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
     }
     #[cfg(target_os = "android")]
     pub fn set_stream_active(&mut self, active: bool) -> bool {
-        self.device
-            .as_mut()
-            .is_some_and(|device| device.active(active))
+        self.device.as_mut().is_some_and(|device| device.active(active))
     }
     pub fn available(&self) -> bool {
         self.device.is_some()
@@ -379,9 +363,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
             old.stop();
         }
         let Some(device) = &self.device else { return };
-        let Some(bytes) = effect_data("TRET") else {
-            return;
-        };
+        let Some(bytes) = effect_data("TRET") else { return };
         match decode_audio(bytes) {
             Ok(source) => {
                 let player = Player::connect_new(device.mixer());
@@ -436,9 +418,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
         if let Some(old) = self.music.take() {
             if !matches!(theme, "OP00" | TV_ENDING)
                 && !matches!(self.theme, "OP00" | TV_ENDING)
-                && !old.is_paused()
-                && !old.empty()
-                && old.volume() > 0.
+                && !old.is_paused() && !old.empty() && old.volume() > 0.
             {
                 self.outgoing = Some((old, previous_gain));
                 self.switch_gain = 0.;
@@ -468,18 +448,14 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
             // Movie sound is a single seekable stream, including dialogue and music.
             let bytes = music_bytes(theme);
             let byte_len = bytes.len() as u64;
-            let source = Decoder::builder()
-                .with_data(Cursor::new(bytes))
-                .with_byte_len(byte_len)
-                .with_seekable(true)
-                .build();
+            let source = Decoder::builder().with_data(Cursor::new(bytes))
+                .with_byte_len(byte_len).with_seekable(true).build();
             match source {
                 Ok(mut source) => {
                     let player = Player::connect_new(device.mixer());
                     player.set_volume(self.music_output_gain());
                     if elapsed_ms > 0
-                        && let Err(error) =
-                            source.try_seek(std::time::Duration::from_millis(elapsed_ms))
+                        && let Err(error) = source.try_seek(std::time::Duration::from_millis(elapsed_ms))
                     {
                         eprintln!("TV ending seek failed: {error}");
                     }
@@ -510,12 +486,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
             self.finish_switch();
         }
     }
-    fn install_score(
-        &mut self,
-        loaded: anyhow::Result<MusicSource>,
-        elapsed_ms: u64,
-        looping: bool,
-    ) {
+    fn install_score(&mut self, loaded: anyhow::Result<MusicSource>, elapsed_ms: u64, looping: bool) {
         let Some(device) = &self.device else { return };
         let theme = self.theme;
         match loaded {
@@ -603,7 +574,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
         self.settings.bus_gain(AudioBus::Music, self.focused) * self.album_gain
     }
     pub fn play_voice(&mut self, id: Option<&str>) {
-        self.voice_offset_ms = 0;
+        self.voice_offset_ms=0;
         self.voice_id = None;
         if let Some(old) = self.voice.take() {
             old.stop()
@@ -630,31 +601,18 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
     /// Spoken ending captions have their own saved clock, independent of the last dialogue.
     pub fn play_caption_voice_at(&mut self, id: &str, position_ms: u64) {
         self.play_voice(None);
-        let Some(bytes) = voice_data(id) else {
-            return;
-        };
-        self.voice_id = Some(id.to_owned());
-        self.voice_offset_ms = position_ms as u128;
-        let Some(device) = &self.device else {
-            return;
-        };
-        let Ok(mut audio) = decode_audio(bytes).inspect_err(|e| sources::failed("voice", id, e))
-        else {
-            return;
-        };
-        let player = Player::connect_new(device.mixer());
+        let Some(bytes)=voice_data(id) else { return; };
+        self.voice_id=Some(id.to_owned());
+        self.voice_offset_ms=position_ms as u128;
+        let Some(device)=&self.device else { return; };
+        let Ok(mut audio)=decode_audio(bytes).inspect_err(|e| sources::failed("voice", id, e)) else { return; };
+        let player=Player::connect_new(device.mixer());
         player.set_volume(self.voice_output_gain());
-        if audio
-            .total_duration()
-            .is_none_or(|duration| position_ms < duration.as_millis() as u64)
-        {
-            if let Err(error) = audio.try_seek(std::time::Duration::from_millis(position_ms)) {
-                eprintln!("Caption voice seek failed: clip={id} error={error}");
-                return;
-            }
+        if audio.total_duration().is_none_or(|duration| position_ms < duration.as_millis() as u64) {
+            if let Err(error)=audio.try_seek(std::time::Duration::from_millis(position_ms)) {eprintln!("Caption voice seek failed: clip={id} error={error}");return;}
             player.append(audio);
         }
-        self.voice = Some(player);
+        self.voice=Some(player);
     }
 
     /// Settings samples have their own player, leaving the paused story clip intact.
@@ -773,22 +731,9 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
         for ambient in &self.ambient {
             result.push(track(
                 [
-                    "ambient0",
-                    "ambient1",
-                    "ambient2",
-                    "ambient3",
-                    "ambient4",
-                    "ambient5",
-                    "ambient6",
-                    "ambient7",
-                    "ambient8",
-                    "ambient9",
-                    "ambient10",
-                    "ambient11",
-                    "ambient12",
-                    "ambient13",
-                    "ambient14",
-                    "ambient15",
+                    "ambient0", "ambient1", "ambient2", "ambient3", "ambient4", "ambient5",
+                    "ambient6", "ambient7", "ambient8", "ambient9", "ambient10", "ambient11",
+                    "ambient12", "ambient13", "ambient14", "ambient15",
                 ][ambient.channel],
                 &ambient.resource,
                 format!("assets/audio/effect-{}.wav", ambient.resource),
@@ -797,13 +742,8 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
             ));
         }
         if self.theme == TV_ENDING {
-            result.push(track(
-                "bgm",
-                TV_ENDING,
-                "assets/cinematics/tv-ending/soundtrack.ogg".into(),
-                self.music.as_ref(),
-                self.music_output_gain(),
-            ));
+            result.push(track("bgm", TV_ENDING, "assets/cinematics/tv-ending/soundtrack.ogg".into(),
+                self.music.as_ref(), self.music_output_gain()));
         } else if !self.theme.is_empty() {
             let spec = music::specification(self.theme);
             result.push(track(
@@ -889,14 +829,10 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
                 "ambience" => Some("effect"),
                 "sfx" if matches!(entry.id, "TRET" | "S00") => Some("effect"),
                 "sfx" if entry.id == "MENU_HOVER" => Some("generated"),
-                channel if channel.starts_with("pcm") || channel.starts_with("ambient") => {
-                    Some("effect")
-                }
+                channel if channel.starts_with("pcm") || channel.starts_with("ambient") => Some("effect"),
                 _ => None,
             };
-            if let Some(location) =
-                kind.and_then(|kind| sources::current().selected(kind, entry.id))
-            {
+            if let Some(location) = kind.and_then(|kind| sources::current().selected(kind, entry.id)) {
                 entry.asset = location;
             }
         }
@@ -1015,8 +951,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
         }
         // Keep the outgoing score audible until the new PCM can crossfade.
         if self.outgoing.is_some() && !self.score_loader.busy() {
-            self.switch_gain =
-                approach_gain(self.switch_gain, 1., delta_ms as f32 / MUSIC_SWITCH_MS);
+            self.switch_gain = approach_gain(self.switch_gain, 1., delta_ms as f32 / MUSIC_SWITCH_MS);
             if self.switch_gain >= 1. {
                 self.finish_switch();
             }
@@ -1114,9 +1049,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
     }
 
     fn refresh_mix(&self) {
-        if let Some(player) = &self.accessibility_sound {
-            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
-        }
+        if let Some(player) = &self.accessibility_sound { player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused)); }
         if let Some((_, player)) = &self.album {
             player.set_volume(self.album_output_gain());
         }
@@ -1161,10 +1094,7 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
 
 /// Headless verification uses the same source selection, decoding and seek code as gameplay.
 pub(crate) fn check_original_audio() -> anyhow::Result<()> {
-    anyhow::ensure!(
-        sources::current().original_only(),
-        "原版检查需要强制原版读取模式"
-    );
+    anyhow::ensure!(sources::current().original_only(), "原版检查需要强制原版读取模式");
     let configured = sources::current();
     let provider = configured
         .original()?
@@ -1174,44 +1104,22 @@ pub(crate) fn check_original_audio() -> anyhow::Result<()> {
         let bytes = music_bytes(&spec.theme);
         let loop_sample = if spec.resource != "OP00" {
             let offset = 44 + spec.loop_frame * usize::from(spec.channels) * 2;
-            let value: [u8; 2] = bytes
-                .get(offset..offset + 2)
-                .context("Original BGM loop sample missing")?
-                .try_into()?;
+            let value: [u8; 2] = bytes.get(offset..offset + 2).context("Original BGM loop sample missing")?.try_into()?;
             Some(f32::from(i16::from_le_bytes(value)) / 32768.)
-        } else {
-            None
-        };
+        } else { None };
         let mut decoded = MusicSource::decode(bytes, spec)?;
         if let Some(expected) = loop_sample {
             let mut looped = decoded.clone();
-            let ns = ((spec.end_frame - spec.start_frame) as u128 * 1_000_000_000)
-                .div_ceil(u128::from(spec.sample_rate));
+            let ns = ((spec.end_frame - spec.start_frame) as u128 * 1_000_000_000).div_ceil(u128::from(spec.sample_rate));
             looped.try_seek(std::time::Duration::from_nanos(u64::try_from(ns)?))?;
-            anyhow::ensure!(
-                looped
-                    .next()
-                    .is_some_and(|sample| (sample - expected).abs() < 0.000001),
-                "Original BGM loop boundary differs: {}",
-                spec.resource
-            );
+            anyhow::ensure!(looped.next().is_some_and(|sample| (sample - expected).abs() < 0.000001), "Original BGM loop boundary differs: {}", spec.resource);
         }
-        anyhow::ensure!(
-            decoded.next().is_some(),
-            "Empty original music: {}",
-            spec.resource
-        );
+        anyhow::ensure!(decoded.next().is_some(), "Empty original music: {}", spec.resource);
         decoded.try_seek(std::time::Duration::from_secs(20))?;
-        anyhow::ensure!(
-            decoded.next().is_some(),
-            "Original music seek failed: {}",
-            spec.resource
-        );
+        anyhow::ensure!(decoded.next().is_some(), "Original music seek failed: {}", spec.resource);
         music_count += 1;
     }
-    println!(
-        "original_audio music_tracks={music_count} catalog_frames_channels_rates=verified loop_boundary=verified seek=verified"
-    );
+    println!("original_audio music_tracks={music_count} catalog_frames_channels_rates=verified loop_boundary=verified seek=verified");
     use sha2::Digest;
     let provenance: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("../assets/audio/provenance.json"))?;
@@ -1243,51 +1151,30 @@ pub(crate) fn check_original_audio() -> anyhow::Result<()> {
         );
         effects_count += 1;
     }
-    println!(
-        "original_audio voice_bindings={} effect_bindings={effects_count} manifest_hashes=verified",
-        VOICE_IDS.len()
-    );
-    let mut ids: Vec<_> = (0..VOICE_CHARACTERS.len())
-        .filter_map(voice_preview_id)
-        .collect();
-    ids.extend(
-        VOICE_IDS
-            .iter()
-            .step_by((VOICE_IDS.len() / 16).max(1))
-            .copied(),
-    );
+    println!("original_audio voice_bindings={} effect_bindings={effects_count} manifest_hashes=verified", VOICE_IDS.len());
+    let mut ids: Vec<_> = (0..VOICE_CHARACTERS.len()).filter_map(voice_preview_id).collect();
+    ids.extend(VOICE_IDS.iter().step_by((VOICE_IDS.len() / 16).max(1)).copied());
     ids.extend(["041400260", "680003660", "680303860", "800000760"]);
-    ids.sort_unstable();
-    ids.dedup();
+    ids.sort_unstable(); ids.dedup();
     for id in &ids {
         let data = voice_data(id).ok_or_else(|| anyhow::anyhow!("Original voice missing: {id}"))?;
         let mut source = decode_audio(data)?;
         anyhow::ensure!(source.next().is_some(), "Empty original voice: {id}");
         source.try_seek(std::time::Duration::ZERO)?;
-        anyhow::ensure!(
-            source.next().is_some(),
-            "Original voice rewind failed: {id}"
-        );
+        anyhow::ensure!(source.next().is_some(), "Original voice rewind failed: {id}");
     }
     for id in ["TRET", "S00", "SIZEN", "FOOTSTEP", "SWING"] {
-        let data =
-            effect_data(id).ok_or_else(|| anyhow::anyhow!("Original effect missing: {id}"))?;
+        let data = effect_data(id).ok_or_else(|| anyhow::anyhow!("Original effect missing: {id}"))?;
         let mut source = decode_audio(data)?;
         anyhow::ensure!(source.next().is_some(), "Empty original effect: {id}");
     }
-    println!(
-        "original_audio voice_samples={} effects=5 decoding=verified rewind=verified",
-        ids.len()
-    );
+    println!("original_audio voice_samples={} effects=5 decoding=verified rewind=verified", ids.len());
     check_audio_playback()?;
     println!("original_audio result=passed embedded_original_fallback=disabled");
     Ok(())
 }
 
-pub(crate) fn configure_sources(
-    original: Option<std::path::PathBuf>,
-    force_original: bool,
-) -> anyhow::Result<()> {
+pub(crate) fn configure_sources(original: Option<std::path::PathBuf>, force_original: bool) -> anyhow::Result<()> {
     sources::configure(original, force_original)?;
     Ok(())
 }
@@ -1300,39 +1187,12 @@ pub(crate) fn check_audio_playback() -> anyhow::Result<()> {
     audio.play_effect("S00", 0);
     audio.play_voice(Some("041400260"));
     std::thread::sleep(std::time::Duration::from_millis(500));
-    anyhow::ensure!(
-        audio
-            .music
-            .as_ref()
-            .is_some_and(|p| p.get_pos().as_millis() > 0),
-        "BGM player did not advance"
-    );
-    anyhow::ensure!(
-        audio
-            .voice
-            .as_ref()
-            .is_some_and(|p| p.get_pos().as_millis() > 0),
-        "Voice player did not advance"
-    );
-    anyhow::ensure!(
-        audio
-            .effects
-            .iter()
-            .find(|track| track.channel == 0)
-            .and_then(|track| track.player.as_ref())
-            .is_some_and(|p| p.get_pos().as_millis() > 0),
-        "Effect player did not advance"
-    );
+    anyhow::ensure!(audio.music.as_ref().is_some_and(|p| p.get_pos().as_millis() > 0), "BGM player did not advance");
+    anyhow::ensure!(audio.voice.as_ref().is_some_and(|p| p.get_pos().as_millis() > 0), "Voice player did not advance");
+    anyhow::ensure!(audio.effects.iter().find(|track| track.channel == 0).and_then(|track| track.player.as_ref()).is_some_and(|p| p.get_pos().as_millis() > 0), "Effect player did not advance");
     anyhow::ensure!(audio.nature.is_some(), "Ambience source did not load");
-    for track in audio
-        .diagnostics()
-        .iter()
-        .filter(|t| matches!(t.channel, "bgm" | "voice" | "pcm0" | "ambience"))
-    {
-        println!(
-            "audio_check channel={} id={} source={} state={} position_ms={}",
-            track.channel, track.id, track.asset, track.state, track.position_ms
-        );
+    for track in audio.diagnostics().iter().filter(|t| matches!(t.channel, "bgm" | "voice" | "pcm0" | "ambience")) {
+        println!("audio_check channel={} id={} source={} state={} position_ms={}", track.channel, track.id, track.asset, track.state, track.position_ms);
     }
     println!("audio_check result=passed");
     Ok(())
@@ -1343,8 +1203,8 @@ pub(crate) fn check_audio_playback() -> anyhow::Result<()> {
 fn music_bytes(theme: &str) -> Cow<'static, [u8]> {
     if theme == TV_ENDING {
         // This independent soundtrack never goes through the player's game directory.
-        let data =
-            clannad_remake::assets::music_bytes(TV_ENDING).expect("bundled TV ending soundtrack");
+        let data = clannad_remake::assets::music_bytes(TV_ENDING)
+            .expect("bundled TV ending soundtrack");
         return clannad_remake::asset_data::load(data).unwrap_or_else(|error| {
             eprintln!("TV ending soundtrack load failed: {error}");
             Cow::Borrowed(&[])
@@ -1362,19 +1222,9 @@ fn music_bytes(theme: &str) -> Cow<'static, [u8]> {
 
 fn load_music(source: &sources::Sources, theme: &str) -> std::io::Result<Cow<'static, [u8]>> {
     let spec = music::specification(theme);
-    source.load(
-        "music",
-        &spec.resource,
-        std::slice::from_ref(&spec.asset),
-        None,
-        |provider| {
-            if theme == "OP00" {
-                provider.opening_soundtrack()
-            } else {
-                provider.music(&spec.resource)
-            }
-        },
-    )
+    source.load("music", &spec.resource, std::slice::from_ref(&spec.asset), None, |provider| {
+        if theme == "OP00" { provider.opening_soundtrack() } else { provider.music(&spec.resource) }
+    })
 }
 
 pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
@@ -1387,20 +1237,10 @@ pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
 }
 
 fn generated_sound_data() -> Option<Cow<'static, [u8]>> {
-    sources::current()
-        .load(
-            "generated",
-            "MENU_HOVER",
-            &["assets/audio/menu-hover.wav".into()],
-            Some(include_bytes!("../assets/audio/menu-hover.wav")),
-            |_| {
-                Err(std::io::Error::other(
-                    "Self-authored menu sound is not an original-game resource",
-                ))
-            },
-        )
-        .map_err(|error| eprintln!("Menu hover load failed: {error}"))
-        .ok()
+    sources::current().load("generated", "MENU_HOVER", &["assets/audio/menu-hover.wav".into()],
+        Some(include_bytes!("../assets/audio/menu-hover.wav")),
+        |_| Err(std::io::Error::other("Self-authored menu sound is not an original-game resource")))
+        .map_err(|error| eprintln!("Menu hover load failed: {error}")).ok()
 }
 
 fn voice_data(id: &str) -> Option<Cow<'static, [u8]>> {
@@ -1434,9 +1274,7 @@ fn effect_paths(id: &str) -> Vec<String> {
 
 fn effect_data(id: &str) -> Option<Cow<'static, [u8]>> {
     sources::current()
-        .load("effect", id, &effect_paths(id), None, |provider| {
-            provider.effect(id)
-        })
+        .load("effect", id, &effect_paths(id), None, |provider| provider.effect(id))
         .map_err(|error| {
             eprintln!("Effect load failed: resource={id} error={error}");
             sources::failed("effect", id, &error);
@@ -1552,7 +1390,8 @@ mod tests {
             audio.restore_music(theme, 0, !matches!(theme, "OP00" | TV_ENDING));
             let (player, _output) = Player::new();
             player.append(
-                rodio::source::SineWave::new(440.).take_duration(std::time::Duration::from_secs(1)),
+                rodio::source::SineWave::new(440.)
+                    .take_duration(std::time::Duration::from_secs(1)),
             );
             audio.music = Some(player);
 
@@ -1560,11 +1399,7 @@ mod tests {
             audio.update_mix(250, MusicContext::Pause);
             let player = audio.music.as_ref().unwrap();
             assert!(!player.empty(), "{theme}");
-            assert_eq!(
-                player.is_paused(),
-                matches!(theme, "OP00" | TV_ENDING),
-                "{theme}"
-            );
+            assert_eq!(player.is_paused(), matches!(theme, "OP00" | TV_ENDING), "{theme}");
             assert!(player.volume() > 0., "{theme}");
 
             audio.resume_scene_audio();

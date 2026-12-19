@@ -487,7 +487,7 @@ pub(super) fn details(
             UiIcon::Listen
         };
         f.icon([dx + 885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
-        if Audio::voice_available(id) {
+        if crate::audio::voice_available(id) {
             b.push(Button::named(
                 "timeline/details/voice",
                 if playing {

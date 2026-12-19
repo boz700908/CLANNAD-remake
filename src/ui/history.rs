@@ -234,7 +234,7 @@ impl Ui {
                 action: Action::HistoryRead(index),
             });
             if let Some(voice) = &row.voice
-                && Audio::voice_available(voice)
+                && crate::audio::voice_available(voice)
             {
                 targets.push(accessibility::Target {
                     id: format!("{id}/voice"),
