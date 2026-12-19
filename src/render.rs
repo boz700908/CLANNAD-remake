@@ -273,6 +273,7 @@ pub struct Frame {
     /// Large timeline cards can sharpen in place without delaying presentation.
     pub(crate) refine_thumbnails: bool,
     pub text: Vec<Text>,
+    pub(crate) accessible_status: Vec<String>,
     pub fonts: FontPreferences,
     pub text_mode: TextMode,
     /// Quads and text from this point are composited above the main UI text.
@@ -284,6 +285,14 @@ pub struct Frame {
     pub underlay_clip: Option<Rect>,
 }
 impl Frame {
+    pub(crate) fn announce_last_text(&mut self) {
+        if cfg!(feature = "accessibility")
+            && let Some(text) = self.text.last()
+        {
+            self.accessible_status.push(text.id.clone());
+        }
+    }
+
     pub fn with_fonts(fonts: FontPreferences) -> Self {
         Self {
             fonts,
