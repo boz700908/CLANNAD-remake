@@ -318,7 +318,10 @@ impl State {
     }
     fn answer(&mut self, text: String) {
         if cfg!(feature = "accessibility") && !self.suspended && !self.refreshing {
-            self.output.respond(text, self.now());
+            // This entry is reserved for an explicit focus/control/body
+            // announcement. It interrupts ordinary automatic status output;
+            // subtitles remain protected by Speech::answer's caption lane.
+            self.output.answer(text, self.now());
         }
     }
 }
