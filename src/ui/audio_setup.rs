@@ -2,7 +2,7 @@
 use super::setup_card::{outline, paper_card, text};
 use crate::{
     audio::setup::{self, Event, Job, LABELS, Progress, Verified},
-    render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE, TextStyle},
+    render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE},
 };
 use std::{path::PathBuf, time::Instant};
 use unicode_segmentation::UnicodeSegmentation;

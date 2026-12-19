@@ -758,7 +758,15 @@ impl Ui {
                 );
                 self.buttons.push(Button::named(
                     format!("history/language/{i}"),
-                    mode.label(),
+                    format!(
+                        "{}，{}",
+                        mode.label(),
+                        if h.mode == mode {
+                            "已选中"
+                        } else {
+                            "未选中"
+                        }
+                    ),
                     rect,
                     Action::HistoryLanguage(mode),
                 ));

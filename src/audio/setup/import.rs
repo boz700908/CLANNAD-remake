@@ -5,7 +5,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -133,10 +132,7 @@ pub(super) struct Input {
 
 pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) -> io::Result<()> {
     let folder = stage.path();
-    let remaining: u64 = files
-        .iter()
-        .map(|f| f.stamp.bytes)
-        .sum();
+    let remaining: u64 = files.iter().map(|f| f.stamp.bytes).sum();
     #[cfg(target_os = "linux")]
     {
         let space = rustix::fs::statvfs(&folder)?;
@@ -155,7 +151,9 @@ pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) 
         interrupted(cancel)?;
         let mut src = File::open(&input.path)?;
         let dest = folder.join(&input.name);
-        if let Some(parent) = dest.parent() { fs::create_dir_all(parent)?; }
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
         let mut output = File::create_new(&dest)?;
         let mut hash = Sha256::new();
         let mut copied = 0;
