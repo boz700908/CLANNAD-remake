@@ -1602,8 +1602,18 @@ mod tests {
         ui.frame();
         let [x, y, _, _] = row_rect(7);
         ui.pointer_moved((x + 300., y + 22.));
-        for _ in 0..2 {
+        for click in 0..2 {
             ui.mouse_pressed(MouseButton::Left);
+            if click == 1 {
+                // Model adjacent input events independently of frame work and
+                // CI scheduling. Timeout/distance rules have their own test.
+                let (_, first_click, _) = ui
+                    .archive
+                    .last_click
+                    .as_mut()
+                    .expect("first click was not recorded");
+                *first_click = Instant::now();
+            }
             ui.mouse_released(MouseButton::Left, &[]);
         }
         assert!(!ui.archive.confirming());
