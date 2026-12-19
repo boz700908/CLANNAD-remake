@@ -51,6 +51,8 @@ pub struct State {
     control_names: Vec<(Control, String)>,
     disabled_controls: Vec<Control>,
     spoken_name: String,
+    page_notice: String,
+    notice_pending: bool,
     accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
     caret: usize,
@@ -130,6 +132,8 @@ impl State {
             control_names: Vec::new(),
             disabled_controls: Vec::new(),
             spoken_name: String::new(),
+            page_notice: String::new(),
+            notice_pending: true,
             accessible_clipboard: Default::default(),
             caret: path.len(),
             path,
@@ -774,11 +778,17 @@ impl State {
         let name = self.accessible_name(current);
         if self.spoken_focus != Some(current)
             || (current != Control::Status && self.spoken_name != name)
+            || (self.notice_pending && !self.page_notice.is_empty())
         {
             self.spoken_name = name.clone();
             if current == Control::Status {
                 self.spoken_status = name.clone();
             }
+            let name = if !self.page_notice.is_empty() && std::mem::take(&mut self.notice_pending) {
+                format!("{}，{name}", self.page_notice)
+            } else {
+                name
+            };
             self.speech.answer(name, now);
             self.spoken_focus = Some(current);
         }
@@ -822,7 +832,9 @@ impl State {
                 else {
                     continue;
                 };
-                if !value.chars().any(char::is_alphanumeric) {
+                if !value.chars().any(char::is_alphanumeric)
+                    || (!self.page_notice.is_empty() && self.page_notice.contains(value))
+                {
                     continue;
                 }
                 let center = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
@@ -1302,6 +1314,53 @@ impl State {
             })
             .collect();
         if cfg!(feature = "accessibility") {
+            self.page_notice = frame
+                .text
+                .iter()
+                .filter(|text| {
+                    text.color[3] > 0
+                        && matches!(
+                            text.id.as_str(),
+                            "audio-setup-heading" | "audio-setup-intro"
+                        )
+                })
+                .map(|text| text.value.as_str())
+                .collect::<Vec<_>>()
+                .join("，");
+            for (id, control) in [
+                ("audio-setup-label", Control::Input),
+                ("audio-setup-import", Control::Import),
+            ] {
+                if let Some(text) = frame.text.iter().find(|text| text.id == id) {
+                    let label = if control == Control::Input {
+                        format!(
+                            "{}，{}",
+                            text.value,
+                            if self.path.is_empty() {
+                                "未填写"
+                            } else {
+                                &self.path
+                            }
+                        )
+                    } else {
+                        text.value.clone()
+                    };
+                    self.control_names.push((control, label));
+                    if let Some((_, rect)) =
+                        self.buttons.iter_mut().find(|(owner, _)| *owner == control)
+                    {
+                        let [x, y, w, h] = *rect;
+                        let left = x.min(text.rect[0]);
+                        let top = y.min(text.rect[1]);
+                        *rect = [
+                            left,
+                            top,
+                            (x + w).max(text.rect[0] + text.rect[2]) - left,
+                            (y + h).max(text.rect[1] + text.rect[3]) - top,
+                        ];
+                    }
+                }
+            }
             for (id, _, rect) in &self.page_text {
                 self.buttons.push((Control::Text(*id), *rect));
             }
@@ -1543,6 +1602,16 @@ mod tests {
             .map(|i| PathBuf::from(format!("/games/candidate-{i}")))
             .collect();
         let frame = state.frame(false, None);
+        state.window_focused = true;
+        state.accessible_tick();
+        let heading = &frame
+            .text
+            .iter()
+            .find(|text| text.id == "audio-setup-heading")
+            .unwrap()
+            .value;
+        assert!(state.speech.take_recorded().iter().any(|effect| matches!(effect,clannad_remake::accessibility::speech::Effect::Speak(text) if text.contains(heading))));
+        assert!(!state.notice_pending);
         let controls = state.accessible_controls();
         assert!(
             controls
