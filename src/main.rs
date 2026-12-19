@@ -102,6 +102,7 @@ struct App {
     smoke_position: String,
     error: Option<String>,
     occluded: bool,
+    focused: bool,
     font_ime: Option<[i32; 4]>,
     window_grip: WindowGrip,
     resize_direction: Option<ResizeDirection>,
@@ -461,9 +462,14 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                self.ui
+                    .accessibility_context(self.focused && !value, self.audio_setup.is_none());
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                self.ui
+                    .accessibility_context(focused && !self.occluded, self.audio_setup.is_none());
                 self.ui.audio.set_focused(focused);
                 if !focused {
                     self.ui.blur_text_search();
@@ -1035,6 +1041,7 @@ fn main() -> Result<()> {
         smoke_position: String::new(),
         error: None,
         occluded: false,
+        focused: true,
         font_ime: None,
         window_grip: WindowGrip::Content,
         resize_direction: None,
