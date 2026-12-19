@@ -464,6 +464,11 @@ impl Ui {
             16.,
             ink,
         );
+        for id in ["hd_progress", "hd_space", "hd_cancel"] {
+            if f.text.iter().any(|text| text.id == id && text.color[3] > 0) {
+                f.accessible_status.push(id.into());
+            }
+        }
     }
 }
 
