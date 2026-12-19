@@ -236,7 +236,7 @@ pub(super) struct State {
     activation_feedback: bool,
     focus_notice: bool,
     touch_target: Option<String>,
-    disabled: std::collections::HashSet<String>,
+    pub(super) disabled: std::collections::HashSet<String>,
     line_changed: bool,
     suspended: bool,
     pub gestures: gesture::Gestures,
