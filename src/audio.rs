@@ -99,6 +99,20 @@ pub(crate) struct TrackDiagnostics<'a> {
     pub volume: f32,
 }
 impl Audio {
+    #[cfg(test)]
+    pub(crate) fn test_voice_playback(&mut self, id: &str, playing: bool) {
+        if playing {
+            let (player, _) = Player::new();
+            player.append(rodio::source::SineWave::new(440.));
+            self.voice_id = Some(id.into());
+            self.voice = Some(player);
+        } else {
+            if let Some(player) = self.voice.take() {
+                player.stop();
+            }
+        }
+    }
+
     pub fn inactive() -> Self {
         Self {
             effects: Vec::new(),
@@ -314,11 +328,7 @@ impl Audio {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        let bytes: &'static [u8] = match kind {
-            0 => include_bytes!("../assets/accessibility/enter.wav"),
-            1 => include_bytes!("../assets/accessibility/menu.wav"),
-            _ => include_bytes!("../assets/accessibility/select.wav"),
-        };
+        let (bytes, gain) = accessibility_clip(kind);
         let Some(device) = &self.device else {
             return;
         };
@@ -327,8 +337,9 @@ impl Audio {
                 previous.stop();
             }
             let player = Player::connect_new(device.mixer());
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
-            player.append(source.amplify(2.));
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
+            // Equalize the three CPyMO clips, whose original peaks vary sixfold.
+            player.append(source.amplify(gain));
             self.accessibility_sound = Some(player);
         }
     }

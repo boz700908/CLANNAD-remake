@@ -393,6 +393,7 @@ impl Timeline {
             self.entry.cancel();
         }
         self.focus(hit.node);
+        self.accessible_reveal_scene(hit.node);
         self.last_click = None;
         let top = index as f32 * RESULT_HEIGHT;
         let height = self.results_rect()[3];

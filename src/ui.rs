@@ -170,6 +170,7 @@ pub enum Signal {
 }
 #[derive(Clone)]
 pub struct Button {
+    pub enabled: bool,
     pub rect: Rect,
     pub action: Action,
     semantic: Option<(String, String)>,
@@ -177,6 +178,7 @@ pub struct Button {
 impl Button {
     fn new(rect: Rect, action: Action) -> Self {
         Self {
+            enabled: true,
             rect,
             action,
             // Resolve the name with the actual frame text. Explicit names are
@@ -186,8 +188,17 @@ impl Button {
     }
     fn named(id: impl Into<String>, name: impl Into<String>, rect: Rect, action: Action) -> Self {
         Self {
+            enabled: true,
             rect,
             action,
+            semantic: Some((id.into(), name.into())),
+        }
+    }
+    fn disabled(id: impl Into<String>, name: impl Into<String>, rect: Rect) -> Self {
+        Self {
+            enabled: false,
+            rect,
+            action: Action::Ignore,
             semantic: Some((id.into(), name.into())),
         }
     }
@@ -1922,6 +1933,7 @@ impl Ui {
                 let body_top = blocks[0].rect[1];
                 let band_top = body_top - 16.;
                 let mut reading_top = band_top;
+                let mut reading_top = band_top;
                 f.vertical_gradient(
                     [0., band_top - 36., 1280., 36.],
                     [0.025, 0.065, 0.14, 0.],
@@ -1941,6 +1953,7 @@ impl Ui {
                             .size_scale(self.settings.text_mode.primary());
                     let name_height = (name_size * 1.5).max(38.);
                     let name_top = band_top - name_height - 4.;
+                    reading_top = name_top;
                     reading_top = name_top;
                     let name_width: f32 = if self.settings.text_mode.bilingual() {
                         330.
@@ -2010,6 +2023,8 @@ impl Ui {
                     ("menu", "菜单", Action::Open(View::Pause)),
                 ];
                 f.rect([80., 688., 1120., 1.], [0.68, 0.79, 0.96, 0.15]);
+                self.accessibility.body_rect =
+                    Some([80., reading_top, 1120., (688. - reading_top).max(0.)]);
                 self.accessibility.body_rect =
                     Some([80., reading_top, 1120., (688. - reading_top).max(0.)]);
                 let button_width = 83.;

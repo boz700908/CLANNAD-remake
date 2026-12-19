@@ -654,14 +654,9 @@ impl Ui {
                     | Action::Back
                     | Action::ArchiveDecide(false)
             );
-            let spoken = if cancel {
-                format!("{}，{}，{label}", dialog.question, dialog.detail)
-            } else {
-                label.into()
-            };
             self.buttons.push(Button::named(
                 format!("confirm/{}", !cancel),
-                spoken,
+                label,
                 rect,
                 action,
             ));
