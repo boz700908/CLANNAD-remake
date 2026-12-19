@@ -1010,10 +1010,7 @@ impl Ui {
         let displayed = displayed.clamp(min, max);
         let ratio = (displayed - min) / (max - min);
         let center_y = y + height * 0.5;
-        let compact = matches!(
-            target,
-            SliderTarget::GamepadDeadzone | SliderTarget::GamepadScroll
-        );
+        let compact = matches!(target,);
         let end_width = if compact { 24. } else { 34. };
         let value_width = if compact {
             44.
@@ -1132,15 +1129,6 @@ impl Ui {
             }
         }
         let label = match target {
-            SliderTarget::GamepadScroll => {
-                if value.round() == 10. {
-                    "标准".to_owned()
-                } else if value < 10. {
-                    "慢速".to_owned()
-                } else {
-                    "快速".to_owned()
-                }
-            }
             SliderTarget::TextSpeed => format!("{}字/秒", value.round() as u32),
             SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => {
                 (value.round() as u32).to_string()
