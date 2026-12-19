@@ -2531,7 +2531,10 @@ impl Ui {
             self.accessibility.vibration = Some(0);
         }
         if !suspended {
-            self.accessibility_announce();
+            if self.accessibility.native_screen {
+                self.accessibility.native_key=None;
+                self.accessibility.native_hint.clear();
+            } else { self.accessibility_announce(); }
         }
     }
     pub(super) fn accessibility_frame(&mut self, frame: &mut Frame) {
