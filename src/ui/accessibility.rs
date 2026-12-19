@@ -2498,26 +2498,30 @@ impl Ui {
         self.accessibility.vibration.take()
     }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
-        if !cfg!(feature = "accessibility")
-            || (kind == 0 && std::mem::replace(&mut self.accessibility.activation_feedback, true))
-        {
-            return;
-        }
-
+        use clannad_remake::accessibility::feedback::{Feedback, HapticDevice};
         if self.accessibility.suspended {
             return;
         }
-        self.audio.accessibility_feedback(kind);
+        let feedback = Feedback::from_kind(kind);
+        if !cfg!(feature = "accessibility")
+            || (feedback.activation()
+                && std::mem::replace(&mut self.accessibility.activation_feedback, true))
+        {
+            return;
+        }
+        self.audio.accessibility_feedback(feedback.sound_kind());
         #[cfg(target_os = "android")]
         if !self.controller.presentation.gamepad {
-            self.accessibility_mobile_vibrate(match kind {
-                1 => 80,
-                2 => 25,
-                _ => 40,
-            });
+            self.accessibility_mobile_vibrate(feedback.milliseconds(HapticDevice::Mobile) as i32);
         }
         if cfg!(target_os = "ios") || self.controller.presentation.gamepad {
-            self.accessibility.vibration = Some(if kind == 1 { 150 } else { 60 });
+            self.accessibility.vibration = Some(feedback.milliseconds(
+                if self.controller.presentation.gamepad {
+                    HapticDevice::DesktopController
+                } else {
+                    HapticDevice::Mobile
+                },
+            ));
         }
     }
     pub fn accessibility_touch(
@@ -2749,7 +2753,7 @@ impl Ui {
         if previous != state {
             // Shortcuts and hold/release share the same transition as buttons.
             // The per-input guard prevents a second activation pulse.
-            self.accessibility_feedback(0);
+            self.accessibility_feedback(if self.skip_held { 3 } else { 0 });
         }
         if previous.0 != state.0 {
             self.accessibility_notify(if state.0 {
@@ -4370,7 +4374,7 @@ impl Ui {
                 return self.perform(Action::Skip);
             }
             G::SkipHoldStart => {
-                self.accessibility_feedback(0);
+                self.accessibility_feedback(3);
                 self.set_skip_held(true);
             }
             G::SkipHoldEnd => self.set_skip_held(false),
