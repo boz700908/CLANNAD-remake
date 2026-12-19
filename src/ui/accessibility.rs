@@ -542,6 +542,208 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn accessibility_gallery_popups_only_read_their_own_options_and_selection() {
+        let (mut ui, path) = temporary_ui("a11y-gallery-popups");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::CgGallery));
+        ui.perform(Action::Gallery(cg_gallery::Control::Choose(
+            cg_gallery::Picker::Scope,
+            true,
+        )));
+        ui.frame();
+        for picker in [
+            cg_gallery::Picker::Scope,
+            cg_gallery::Picker::Version,
+            cg_gallery::Picker::Person,
+        ] {
+            ui.perform(Action::Gallery(cg_gallery::Control::Open(picker)));
+            ui.frame();
+            assert!(ui.accessibility.scope.ends_with("/picker"));
+            assert!(!ui.accessibility.targets.is_empty());
+            assert!(
+                ui.accessibility.targets.iter().all(|target| {
+                    matches!(
+                        target.action,
+                        Action::Gallery(
+                            cg_gallery::Control::Choose(..) | cg_gallery::Control::Person(_)
+                        )
+                    )
+                }),
+                "background album content leaked into {picker:?}: {:?}",
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .map(|t| &t.id)
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .filter(|target| { target.name.contains("已选中") })
+                    .count(),
+                1
+            );
+            ui.perform(Action::Gallery(cg_gallery::Control::Dismiss));
+            ui.frame();
+            assert!(!ui.accessibility.scope.ends_with("/picker"));
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    fn assert_visible_words_reachable(ui: &Ui, frame: &Frame) {
+        let words = |value: &str| {
+            value
+                .chars()
+                .filter(|ch| ch.is_alphanumeric())
+                .collect::<String>()
+        };
+        let [left, top, width, height] = ui.display_bounds;
+        for text in &frame.text {
+            let [x, y, w, h] = text.rect;
+            if text.color[3] == 0
+                || w <= 0.
+                || h <= 0.
+                || x + w <= left
+                || y + h <= top
+                || x >= left + width
+                || y >= top + height
+                || text.clip.is_some_and(|[cx, cy, cw, ch]| {
+                    x + w <= cx || x >= cx + cw || y + h <= cy || y >= cy + ch
+                })
+            {
+                continue;
+            }
+            let value = words(&text.value);
+            if value.is_empty() {
+                continue;
+            }
+            let adjustable_option = ui
+                .accessibility
+                .choice_groups
+                .iter()
+                .any(|group| group.choices.iter().any(|(label, _)| words(label) == value));
+            assert!(
+                adjustable_option
+                    || words(&ui.accessibility.page_notice).contains(&value)
+                    || ui
+                        .accessibility
+                        .targets
+                        .iter()
+                        .any(|target| words(&target.name).contains(&value)),
+                "visible text has no reachable speech on {:?}: {} {:?}",
+                ui.view,
+                text.id,
+                text.value
+            );
+        }
+    }
+    #[test]
+    fn accessibility_timeline_regions_keep_toolbar_and_detail_controls_in_visual_order() {
+        let (mut ui, path) = temporary_ui("a11y-timeline-complete-regions");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.perform(Action::Open(View::Timeline));
+        ui.perform(Action::Timeline(timeline::Control::Locate));
+        ui.frame();
+        let scene = ui.accessibility.targets.iter().find_map(|target| match target.action {
+            Action::Timeline(timeline::Control::AccessibleDetails(index)) => Some(index),
+            _ => None,
+        }).expect("visible graph scene");
+        ui.perform(Action::Timeline(timeline::Control::AccessibleDetails(
+            scene,
+        )));
+        ui.frame();
+        let before = ui.director.snapshot();
+        // Every actual named control has one stop, including top-level toolbar,
+        // disabled zoom/page controls and the complete detail action row.
+        for button in &ui.buttons {
+            if let Some((id, _)) = &button.semantic {
+                assert_eq!(
+                    ui.accessibility
+                        .targets
+                        .iter()
+                        .filter(|t| &t.id == id)
+                        .count(),
+                    1,
+                    "drawn timeline control missing or duplicated: {id}"
+                );
+            }
+        }
+        let index = |id: &str| {
+            ui.accessibility
+                .targets
+                .iter()
+                .position(|t| t.id == id)
+                .unwrap_or_else(|| panic!("missing {id}"))
+        };
+        let toolbar = [
+            "timeline/search",
+            "tl-unfinished",
+            "tl-favorites",
+            "timeline/shield",
+            "timeline/back",
+        ];
+        for pair in toolbar.windows(2) {
+            assert!(index(pair[0]) < index(pair[1]), "toolbar order: {pair:?}");
+        }
+        for pair in ["minus", "scale", "plus", "fit", "locate"].windows(2) {
+            assert!(
+                index(pair[0]) < index(pair[1]),
+                "graph tools order: {pair:?}"
+            );
+        }
+        let detail_actions: Vec<_> = [
+            "timeline/details/voice",
+            "timeline/details/favorite",
+            "timeline/details/read",
+            "timeline/details/close",
+        ]
+        .into_iter()
+        .filter(|id| ui.accessibility.targets.iter().any(|t| t.id == *id))
+        .collect();
+        for pair in detail_actions.windows(2) {
+            assert!(
+                index(pair[0]) < index(pair[1]),
+                "detail action order: {pair:?}"
+            );
+        }
+        ui.accessibility_select("timeline/tree".into(), true);
+        ui.key_pressed(&Key::Named(NamedKey::Home));
+        let mut visited = std::collections::HashSet::new();
+        for _ in 0..ui.accessibility.targets.len() + 1 {
+            ui.accessibility_gesture(gesture::Action::Up);
+            if let Some(id) = &ui.accessibility.focus {
+                assert_eq!(Ui::accessibility_timeline_region(id), 0);
+                if !visited.insert(id.clone()) {
+                    break;
+                }
+            }
+        }
+        for id in toolbar {
+            assert!(visited.contains(id), "tree trapped navigation before {id}");
+        }
+        // Touching any height of a region keeps its saved item. Then moving
+        // forward reaches every remaining item there without crossing regions.
+        for region in [1, 2] {
+            let expected: Vec<_> = ui
+                .accessibility
+                .targets
+                .iter()
+                .filter(|t| Ui::accessibility_timeline_region(&t.id) == region)
+                .map(|t| t.id.clone())
+                .collect();
+            ui.accessibility_select(expected[0].clone(), true);
+            ui.accessibility_timeline_explore(if region == 1 { 640. } else { 1100. }, 15.);
+            for id in &expected {
+                assert_eq!(ui.accessibility.focus.as_ref(), Some(id));
+                ui.accessibility_gesture(gesture::Action::Down);
+            }
+            assert_eq!(ui.accessibility.focus.as_ref(), expected.last());
+        }
+        assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn accessibility_page_audit_has_no_blank_or_duplicate_stops() {
         let (mut ui, path) = temporary_ui("a11y-page-order-audit");
         ui.settings.no_window_animation = true;
@@ -576,7 +778,10 @@ mod tests {
                 ui.title.finish();
             }
             ui.update();
-            ui.frame();
+            let frame = ui.frame();
+            if !matches!(view, View::Play | View::Timeline) {
+                assert_visible_words_reachable(&ui, &frame);
+            }
             if view != View::Play {
                 assert!(
                     !ui.accessibility.targets.is_empty(),
@@ -625,30 +830,17 @@ mod tests {
             ui.perform(Action::Open(View::Settings));
             ui.perform(Action::SettingsTab(tab));
             let frame = ui.frame();
+            assert_visible_words_reachable(&ui, &frame);
             for text in frame.text.iter().filter(|text| text.id.ends_with("_label")) {
                 let owners = ui
                     .accessibility
                     .targets
                     .iter()
-                    .filter(|target| layout::owns_text(target, text))
+                    .filter(|target| {
+                        !target.id.starts_with("screen/text/") && layout::owns_text(target, text)
+                    })
                     .count();
                 if owners == 1 && !text.id.starts_with("font_preview_") {
-                    if text.id == "font_size_label" {
-                        println!(
-                            "FONT_SIZE_OWNER {:?}",
-                            ui.accessibility
-                                .targets
-                                .iter()
-                                .filter(|target| layout::owns_text(target, text))
-                                .map(|target| (
-                                    &target.id,
-                                    &target.name,
-                                    &target.rect,
-                                    &target.action
-                                ))
-                                .collect::<Vec<_>>()
-                        );
-                    }
                     assert!(
                         !ui.accessibility
                             .targets
@@ -658,6 +850,35 @@ mod tests {
                         text.id
                     );
                 }
+            }
+            if tab == 5 {
+                let size = ui
+                    .accessibility
+                    .targets
+                    .iter()
+                    .find(|target| {
+                        matches!(
+                            target.action,
+                            Action::Slider(settings_input::SliderTarget::FontSize(_))
+                        )
+                    })
+                    .unwrap();
+                assert!(size.name.contains("中文字号"));
+                assert!(
+                    !ui.accessibility
+                        .targets
+                        .iter()
+                        .any(|target| target.id == "screen/text/font_size_label")
+                );
+                assert!(
+                    ui.accessibility
+                        .targets
+                        .iter()
+                        .find(|target| target.id == "fonts/size/input")
+                        .unwrap()
+                        .name
+                        .contains("输入中文字号")
+                );
             }
         }
         std::fs::remove_dir_all(path).ok();
@@ -702,6 +923,9 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Jump("hill.question".into()));
         ui.save(1);
+        // The short save notification is a separate visible item. This case
+        // verifies the persistent album controls after that notice has gone.
+        ui.toast = None;
         ui.perform(Action::Open(View::Load));
         ui.wait_for_archive_preview();
         let frame = ui.frame();
@@ -1750,6 +1974,17 @@ impl Ui {
             return;
         }
         let mut targets = vec![];
+        let gallery_picker = self.view == View::CgGallery
+            && self.buttons.iter().any(|button| {
+                matches!(button.action, Action::Gallery(cg_gallery::Control::Dismiss))
+            });
+        // Use the renderer's foreground boundary: popup labels must not absorb
+        // text from the covered album, even when their rectangles overlap.
+        let foreground_start = if gallery_picker {
+            frame.overlay_start.map_or(0, |(_, text)| text)
+        } else {
+            0
+        };
         self.accessibility.disabled.clear();
         let previous_notice = std::mem::take(&mut self.accessibility.page_notice);
         if let Some(name) = self.accessibility_body() {
@@ -1793,6 +2028,7 @@ impl Ui {
                     let labels = frame
                         .text
                         .iter()
+                        .skip(foreground_start)
                         .filter(|t| {
                             let cx = t.rect[0] + t.rect[2] * 0.5;
                             let cy = t.rect[1] + t.rect[3] * 0.5;
@@ -1912,12 +2148,14 @@ impl Ui {
             targets.retain(|t| !groups.iter().any(|g| g.id == t.id));
             groups.append(&mut targets);
             targets = groups;
-            if targets
-                .iter()
-                .any(|t| matches!(t.action, Action::Gallery(cg_gallery::Control::Choose(..))))
-            {
+            if gallery_picker {
                 targets.retain(|t| {
-                    matches!(t.action, Action::Gallery(cg_gallery::Control::Choose(..)))
+                    matches!(
+                        t.action,
+                        Action::Gallery(
+                            cg_gallery::Control::Choose(..) | cg_gallery::Control::Person(_)
+                        )
+                    )
                 });
             }
         }
@@ -1974,7 +2212,12 @@ impl Ui {
         }
         // Reuse each widget's visible label and value as one hit area. A label
         // that has already supplied the widget name must not become another stop.
-        for text in frame.text.iter().filter(|text| text.color[3] > 0) {
+        for text in frame
+            .text
+            .iter()
+            .skip(foreground_start)
+            .filter(|text| text.color[3] > 0)
+        {
             if let Some(target) = targets
                 .iter_mut()
                 .find(|target| layout::owns_text(target, text))
@@ -1991,7 +2234,7 @@ impl Ui {
                 .iter()
                 .map(|target| clannad_remake::accessibility::speech::clean(&target.name))
                 .collect();
-            for text in &frame.text {
+            for text in frame.text.iter().skip(foreground_start) {
                 if self.font_color_picker.is_some() && !text.id.starts_with("color_") {
                     continue;
                 }
@@ -2062,17 +2305,6 @@ impl Ui {
                     if layout::owns_text(target, text) {
                         return true;
                     }
-                    if self.view == View::Settings
-                        && matches!(target.action, Action::Slider(_))
-                        && text.id.ends_with("_label")
-                        && (text.rect[1] + text.rect[3] * 0.5
-                            - target.rect[1]
-                            - target.rect[3] * 0.5)
-                            .abs()
-                            < 25.
-                    {
-                        return true;
-                    }
                     if !spoken.contains(&name) {
                         return false;
                     }
@@ -2116,12 +2348,16 @@ impl Ui {
                         || (self.controller_swap_pending()
                             && matches!(id, "pc_pad_hint" | "pc_capture_tip"))
                 } else {
-                    id.ends_with("_heading") || id.ends_with("_subtitle")
+                    id.ends_with("_heading")
+                        || id.ends_with("_subtitle")
+                        || id.ends_with(".heading")
+                        || id.ends_with(".subtitle")
                 }
             };
             let mut notice_text: Vec<_> = frame
                 .text
                 .iter()
+                .skip(foreground_start)
                 .filter(|text| {
                     text.color[3] > 0
                         && (self.font_color_picker.is_none() || text.id.starts_with("color_"))
@@ -2163,44 +2399,33 @@ impl Ui {
                 self.accessibility.notice_pending = true;
             }
             if self.view != View::History && self.view != View::Timeline {
-                layout::screen_order(&mut targets);
+                let list_top = self
+                    .buttons
+                    .iter()
+                    .filter(|button| {
+                        matches!(
+                            button.action,
+                            Action::Gallery(cg_gallery::Control::Group(_))
+                                | Action::Music(music_room::Control::Track(_))
+                                | Action::Achievement(achievements::Control::Pick(_))
+                        )
+                    })
+                    .map(|button| button.rect[1])
+                    .min_by(f32::total_cmp);
+                layout::screen_order(&mut targets, list_top);
             }
             if self.view == View::Timeline {
-                targets.sort_by(|a, b| {
-                    let region = Self::accessibility_timeline_region(&a.id);
-                    region
-                        .cmp(&Self::accessibility_timeline_region(&b.id))
-                        .then_with(|| {
-                            let a_text = matches!(a.action, Action::Ignore);
-                            let b_text = matches!(b.action, Action::Ignore);
-                            if region == 2 && a_text != b_text {
-                                b_text.cmp(&a_text)
-                            } else if region < 2 || a_text && b_text {
-                                a.rect[1]
-                                    .total_cmp(&b.rect[1])
-                                    .then(a.rect[0].total_cmp(&b.rect[0]))
-                            } else {
-                                std::cmp::Ordering::Equal
-                            }
-                        })
-                });
+                // Order every region by the same visible rows as other pages.
+                // In particular, detail buttons must not retain draw-call order
+                // (read/close are painted before the voice and favorite buttons).
+                layout::screen_order(&mut targets, None);
+                targets.sort_by_key(|target| Self::accessibility_timeline_region(&target.id));
             }
         }
         if self.view == View::Settings && self.settings_tab == 4 && !self.controller.system_pad {
-            // Traverse the operation list and its bindings in screen order;
-            // the keyboard illustration follows the editable operation list.
-            targets.sort_by_key(|t| {
-                if t.id.starts_with("binding/diagram/") {
-                    2
-                } else if t.id.starts_with("binding/row/")
-                    || t.id.starts_with("binding/edit/")
-                    || t.id.starts_with("binding/add/")
-                {
-                    1
-                } else {
-                    0
-                }
-            });
+            // Retain the screen order above, including footer controls. Moving
+            // entire ID families after unrelated controls can put the footer
+            // before the binding rows that are visibly above it.
             if let Some(edit) = &self.inputs.edit {
                 let capture_focus = edit.focused_tool.map(|i| format!("binding/tool/{i}"));
                 targets.retain(|t| {
@@ -2382,7 +2607,7 @@ impl Ui {
         if self
             .buttons
             .iter()
-            .any(|b| matches!(b.action, Action::Gallery(cg_gallery::Control::Choose(..))))
+            .any(|b| matches!(b.action, Action::Gallery(cg_gallery::Control::Dismiss)))
         {
             scope.push_str("/picker");
         }
@@ -2518,7 +2743,12 @@ impl Ui {
             None => 0,
         };
         let next = a.targets[at].id.clone();
-        self.accessibility_select(next, false);
+        if a.focus.as_ref() == Some(&next) {
+            self.accessibility_feedback(1);
+            self.accessibility_announce();
+        } else {
+            self.accessibility_select(next, false);
+        }
     }
     fn accessibility_timeline_region(id: &str) -> u8 {
         if id.starts_with("timeline/details/") || id.starts_with("tl-detail-") {
@@ -2580,7 +2810,7 @@ impl Ui {
             || (self.view == View::MusicRoom
                 && matches!(key, Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)))
     }
-    fn accessibility_move_in_timeline_region(&mut self, delta: i32) {
+    pub(super) fn accessibility_move_in_timeline_region(&mut self, delta: i32) {
         let Some(current) = self.accessibility.current() else {
             return;
         };
@@ -2986,7 +3216,9 @@ impl Ui {
                 let timeline_details = matches!(
                     target.action,
                     Action::Timeline(
-                        timeline::Control::Result(_) | timeline::Control::AccessibleDetails(_)
+                        timeline::Control::Result(_)
+                            | timeline::Control::AccessibleDetails(_)
+                            | timeline::Control::Passage(_)
                     )
                 );
                 let result = if let Action::PickArchive(slot) = target.action {
@@ -3149,6 +3381,7 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::Gallery(control) => self.accessibility_gallery_state_name(control, name),
             Action::SelectFont(target, family) => format!(
                 "{name}，{}",
                 if self.font_preferences.family(*target) == family {

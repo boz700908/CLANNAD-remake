@@ -624,7 +624,13 @@ impl Ui {
             label(
                 f,
                 "tl-hints",
-                if cfg!(target_os = "android") {
+                if cfg!(feature = "accessibility") {
+                    if cfg!(any(target_os = "android", target_os = "ios")) {
+                        "触摸左/中/右区域切换　上下滑动浏览　双击确认"
+                    } else {
+                        "Tab 切换区域　方向键浏览　确认查看详情"
+                    }
+                } else if cfg!(target_os = "android") {
                     "轻点查看　双击进入　拖动浏览　双指缩放　系统返回"
                 } else {
                     "单击查看　双击进入剧情　按住拖动　滚轮缩放　Esc 返回"

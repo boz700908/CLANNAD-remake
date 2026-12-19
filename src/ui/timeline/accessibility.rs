@@ -14,11 +14,16 @@ impl Timeline {
         &self,
         button: &Button,
     ) -> Option<crate::ui::accessibility::Target> {
+        if button.semantic.is_some() {
+            return None;
+        }
         let Action::Timeline(control) = &button.action else {
             return None;
         };
         let (index, suffix) = match control {
             Control::Pick(i) => (*i, String::new()),
+            Control::Focus(i) => (*i, "/focus".into()),
+            Control::Passage(i) => (*i, "/passage".into()),
             Control::Fold(i) => (*i, "/fold".into()),
             Control::Answer(i, answer) => (*i, format!("/answer/{answer}")),
             _ => return None,
@@ -332,11 +337,23 @@ impl Ui {
             }
             _ => return None,
         };
-        let before = self.timeline.accessible_name();
+        let before_focus = self.timeline.accessible_tree.focus.clone();
         self.timeline.accessible_tree.navigate(direction);
+        if self.timeline.accessible_tree.focus == before_focus
+            && matches!(direction, Direction::Up | Direction::Down)
+        {
+            // The tree is a composite stop inside the left region. At its
+            // edge, return to adjacent controls so the toolbar stays reachable
+            // through the same gestures as every other item in this region.
+            self.accessibility_move_in_timeline_region(if direction == Direction::Up {
+                -1
+            } else {
+                1
+            });
+            return Some(Signal::None);
+        }
         self.timeline.accessible_sync();
-        let name = self.timeline.accessible_name();
-        if before != name {
+        if before_focus != self.timeline.accessible_tree.focus {
             self.accessibility_feedback(2);
         }
         self.accessibility_refresh();

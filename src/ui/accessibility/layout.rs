@@ -1,7 +1,7 @@
 //! Reading order and text ownership for the controls the game actually draws.
 use super::*;
 
-pub(super) fn screen_order(targets: &mut [Target]) {
+pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>) {
     // Virtual lists keep their model order while scrolling. Sorting their
     // offscreen rows among unrelated controls would move headings between rows.
     let list = |target: &Target| match &target.action {
@@ -21,15 +21,11 @@ pub(super) fn screen_order(targets: &mut [Target]) {
             blocks.push((kind, target.rect, vec![target.clone()]));
         }
     }
-    for (kind, rect, items) in &mut blocks {
+    for (kind, rect, _) in &mut blocks {
         if kind.is_some()
-            && let Some(first_visible) = items
-                .iter()
-                .filter(|item| item.rect[1] >= 0.)
-                .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+            && let Some(top) = visible_list_top
         {
-            *rect = first_visible.rect;
-            rect[1] += 19.;
+            rect[1] = top;
         }
     }
     blocks.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]).then(a.1[0].total_cmp(&b.1[0])));
@@ -83,15 +79,18 @@ pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
     let related_label = text.id.ends_with("_label")
         && target.name.contains(&text.value)
         && (text.rect[1] + text.rect[3] * 0.5 - target.rect[1] - target.rect[3] * 0.5).abs() < 25.;
-    let slider_label = matches!(target.action, Action::Slider(_))
-        && text.id.ends_with("_label")
-        && (text.rect[1] + text.rect[3] * 0.5 - target.rect[1] - target.rect[3] * 0.5).abs() < 25.;
     target.id == text.id
         || target.id.strip_suffix("_slider") == Some(text.id.as_str())
         || text.id.strip_suffix("_value") == Some(widget)
         || text.id.strip_suffix("_label") == Some(widget)
         || related_label
-        || slider_label
+        || (matches!(
+            target.action,
+            Action::Slider(settings_input::SliderTarget::FontSize(_))
+        ) && matches!(
+            text.id.as_str(),
+            "font_size_label" | "font_size_default" | "font_size_min" | "font_size_max"
+        ))
         || (target.id == "review/weekdays" && text.id.starts_with("review_weekday"))
         || (target.id.starts_with("fonts/choose/") && text.id == "font_family_label")
         || (target.id == "import/source"
@@ -184,7 +183,7 @@ mod tests {
                 action: Action::Ignore,
             },
         ];
-        screen_order(&mut targets);
+        screen_order(&mut targets, None);
         assert_eq!(
             targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["hint", "page", "first", "second", "footer"]

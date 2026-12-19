@@ -848,6 +848,9 @@ impl Ui {
     pub(super) fn accessibility_archive_selection(&mut self, slot: usize) {
         if matches!(self.view, View::Save | View::Load)
             && self.archive.visible_slots().contains(&slot)
+            // Scrolling the thumb clears the native selection. A frame refresh
+            // must not select a different row under the pointer during a drag.
+            && self.archive.drag.is_none()
         {
             self.archive.selection = self
                 .archive
@@ -857,6 +860,10 @@ impl Ui {
                 .find(|(id, _)| *id == slot)
                 .and_then(|(_, entry)| {
                     (matches!(entry, Slot::Saved(_))
+                        // Keep the native pending selection while its summary
+                        // loads. It remains disabled until the reader finishes.
+                        || (matches!(entry, Slot::Loading)
+                            && self.archive.selection == Some(slot))
                         || (self.view == View::Save
                             && matches!(entry, Slot::Empty | Slot::Unavailable)))
                     .then_some(slot)

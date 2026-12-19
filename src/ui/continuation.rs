@@ -504,14 +504,36 @@ impl Ui {
             f.rect([x + w * 0.36, y + h - 3., w * 0.28, 2.], color(LEAF, 0.8));
         }
         if let Some(action) = action {
-            let selected =
-                matches!(action, Action::ReviewGroup(value) if value == self.review_group);
-            self.buttons.push(Button::named(
-                id,
-                format!("{label}，{}", if selected { "已选中" } else { "未选中" }),
-                rect,
-                action,
-            ));
+            let name = if let Action::ReviewGroup(value) = &action {
+                format!(
+                    "{label}，{}",
+                    if *value == self.review_group {
+                        "已选中"
+                    } else {
+                        "未选中"
+                    }
+                )
+            } else {
+                match (&action, label) {
+                    (Action::ReviewPage(direction) | Action::ReviewChapterPage(direction), _) => {
+                        if *direction < 0 {
+                            "上一页"
+                        } else {
+                            "下一页"
+                        }
+                        .into()
+                    }
+                    _ => label.into(),
+                }
+            };
+            self.buttons.push(Button::named(id, name, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            let name = match label {
+                "‹" => "上一页",
+                "›" => "下一页",
+                _ => label,
+            };
+            self.buttons.push(Button::disabled(id, name, rect));
         }
     }
 

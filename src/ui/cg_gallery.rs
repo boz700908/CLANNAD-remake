@@ -530,6 +530,21 @@ impl State {
     }
 }
 impl Ui {
+    pub(super) fn accessibility_gallery_state_name(
+        &self,
+        control: &Control,
+        name: String,
+    ) -> String {
+        let selected = match control {
+            Control::Choose(Picker::Scope, value) => Some(self.cg_gallery.show_locked == *value),
+            Control::Choose(Picker::Version, value) => Some(self.cg_gallery.original == *value),
+            Control::Person(person) => Some(self.cg_gallery.person == *person),
+            _ => None,
+        };
+        selected.map_or(name.clone(), |selected| {
+            format!("{name}，{}", if selected { "已选中" } else { "未选中" })
+        })
+    }
     pub(super) fn accessibility_gallery_control(
         &self,
         control: &Control,
