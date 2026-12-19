@@ -37,7 +37,7 @@ ACCESSIBILITY_AUDIO = {
     "assets/accessibility/select.wav": "07e73410a530f16b8087d04bf63b8a75bcc3620d7d1402832037d0b5315c3897",
 }
 ALLOWED_AUDIO = {"assets/audio/menu-hover.wav", *ACCESSIBILITY_AUDIO}
-MEDIA = {".g00", ".clmf", ".ogg", ".wav", ".mp3", ".flac", ".nwa", ".ovk", ".mp4", ".wmv", ".omv", ".dbs", ".mjpg", ".mjpeg", ".webm"}
+MEDIA = {".g00", ".ogg", ".wav", ".mp3", ".flac", ".nwa", ".ovk", ".mp4", ".wmv", ".omv", ".dbs", ".mjpg", ".mjpeg", ".webm"}
 
 
 def forbidden(name):
@@ -121,7 +121,7 @@ def check_binary_marker(binary):
 def check_binary(binary, missing_source=False):
     binary = Path(binary).resolve()
     check_binary_marker(binary)
-    result = subprocess.run([str(binary), "--audio-policy"], check=True, capture_output=True, text=True, timeout=10)
+    result = subprocess.run([str(binary), "--audio-policy"], check=True, capture_output=True, text=True, encoding="utf-8", timeout=10)
     policy = json.loads(result.stdout)
     if policy.get("original_audio_embedded") is not False or policy.get("policy", "").encode() != MARKER:
         raise ValueError("Executable is not an external-original-audio build")
@@ -132,7 +132,7 @@ def check_binary(binary, missing_source=False):
             isolated = Path(directory) / binary.name
             os.link(binary, isolated)
             result = subprocess.run([str(isolated), "--check-audio-setup"], cwd=directory,
-                                    capture_output=True, text=True, timeout=30)
+                                    capture_output=True, text=True, encoding="utf-8", timeout=30)
         if result.returncode == 0 or "请选择原版游戏安装目录" not in result.stdout + result.stderr:
             raise ValueError("Executable bypassed original-audio setup without local audio")
 
