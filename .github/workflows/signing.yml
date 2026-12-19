@@ -37,6 +37,7 @@ jobs:
           CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
         run: python3 tools/prepare_signing.py
       - name: Verify native keychain import and application signing
+        timeout-minutes: 5
         shell: python
         env:
           SIGNING_CONFIG: ${{ steps.signing.outputs.config }}

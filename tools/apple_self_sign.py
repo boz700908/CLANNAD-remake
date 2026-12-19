@@ -17,7 +17,11 @@ def sign_application(app, identity):
     temporary_password = secrets.token_urlsafe(40)
 
     def run(*args):
-        result = subprocess.run([str(arg) for arg in args], capture_output=True)
+        print(f"Apple signing: {args[0]} {args[1]}", flush=True)
+        try:
+            result = subprocess.run([str(arg) for arg in args], capture_output=True, timeout=90)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{args[0]} {args[1]} timed out while signing the macOS application") from None
         if result.returncode:
             detail = result.stderr.decode("utf-8", errors="replace").strip()
             for secret in (password, temporary_password):
@@ -31,6 +35,8 @@ def sign_application(app, identity):
         public_path = Path(temporary) / "publisher.pem"
         public_path.write_bytes(public)
         trusted = False
+        trust_command = ("sudo", "-n", "security") if os.environ.get("GITHUB_ACTIONS") == "true" else ("security",)
+        trust_domain = ("-d",) if len(trust_command) > 1 else ()
         run("security", "create-keychain", "-p", temporary_password, keychain)
         try:
             run("security", "list-keychains", "-d", "user", "-s", keychain, *search_list)
@@ -61,7 +67,7 @@ def sign_application(app, identity):
                 native_private.unlink(missing_ok=True)
             run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                 "-s", "-k", temporary_password, keychain)
-            run("security", "add-trusted-cert", "-r", "trustRoot", "-p", "codeSign", "-k", keychain, public_path)
+            run(*trust_command, "add-trusted-cert", *trust_domain, "-r", "trustRoot", "-p", "codeSign", "-k", keychain, public_path)
             trusted = True
             identities = run("security", "find-identity", "-v", "-p", "codesigning", keychain)
             if fingerprint.lower() not in identities.lower():
@@ -71,6 +77,6 @@ def sign_application(app, identity):
             run("codesign", "--verify", "--deep", "--strict", Path(app))
         finally:
             if trusted:
-                run("security", "remove-trusted-cert", public_path)
+                run(*trust_command, "remove-trusted-cert", *trust_domain, public_path)
             run("security", "list-keychains", "-d", "user", "-s", *search_list)
             run("security", "delete-keychain", keychain)
