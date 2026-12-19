@@ -352,6 +352,12 @@ impl Ui {
                 false,
             );
         }
+
+        for id in ["transfer.wait", "transfer.ready", "transfer.where"] {
+            if f.text.iter().any(|text| text.id == id && text.color[3] > 0) {
+                f.accessible_status.push(id.into());
+            }
+        }
         true
     }
 }
@@ -551,7 +557,16 @@ fn draw_export(
                     },
                 )
             }
-            Err(reason) => (reason.chars().take(26).collect(), "无法导出".into()),
+            Err(reason) => {
+                if cfg!(feature = "accessibility") {
+                    buttons.push(Button::disabled(
+                        format!("transfer/slot/{i}"),
+                        format!("{}，{reason}，无法导出", row.label),
+                        rect,
+                    ));
+                }
+                (reason.chars().take(26).collect(), "无法导出".into())
+            }
         };
         let check = [left + 5., y + 11., 16., 16.];
         if yes {
@@ -654,4 +669,9 @@ fn draw_export(
         Action::LegacyImport(Control::Write),
         true,
     );
+    for id in ["transfer.feedback"] {
+        if f.text.iter().any(|text| text.id == id && text.color[3] > 0) {
+            f.accessible_status.push(id.into());
+        }
+    }
 }
