@@ -19,6 +19,11 @@ impl Ui {
     }
 
     pub fn gamepad(&mut self, event: Event) -> Signal {
+        if self.accessibility_input_blocked()
+            && matches!(event, Event::Down(_) | Event::Repeat(_) | Event::Scroll(_))
+        {
+            return Signal::None;
+        }
         let key = |ui: &mut Self, key: NamedKey| ui.key_pressed(&Key::Named(key));
         self.accessibility_note_input();
         if cfg!(feature = "accessibility") {

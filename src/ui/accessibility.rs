@@ -1368,6 +1368,7 @@ mod tests {
         ui.title.finish();
         for view in [
             View::Title,
+            View::Play,
             View::Settings,
             View::Save,
             View::Load,
@@ -1377,10 +1378,28 @@ mod tests {
             ui.perform(Action::Open(view));
             ui.frame();
             ui.accessibility_notify("游戏底层状态");
-            let before = (ui.view, ui.director.snapshot());
+            let before = (
+                ui.view,
+                ui.director.snapshot(),
+                ui.automatic,
+                ui.is_fast_forwarding(),
+            );
             ui.key_pressed(&Key::Named(NamedKey::Enter));
             ui.accessibility_gesture(gesture::Action::Confirm);
-            assert_eq!((ui.view, ui.director.snapshot()), before);
+            for action in clannad_remake::gamepad::Action::ALL {
+                ui.gamepad(clannad_remake::gamepad::Event::Down(action));
+                ui.gamepad(clannad_remake::gamepad::Event::Repeat(action));
+            }
+            ui.gamepad(clannad_remake::gamepad::Event::Scroll(1.));
+            assert_eq!(
+                (
+                    ui.view,
+                    ui.director.snapshot(),
+                    ui.automatic,
+                    ui.is_fast_forwarding()
+                ),
+                before
+            );
             assert!(
                 spoken(&mut ui).is_empty(),
                 "game content escaped the resource owner on {view:?}"
@@ -2222,6 +2241,11 @@ mod tests {
 }
 
 impl Ui {
+    pub(crate) fn accessibility_input_blocked(&self) -> bool {
+        cfg!(feature = "accessibility")
+            && (self.accessibility.suspended || self.accessibility.native_screen)
+    }
+
     pub(crate) fn accessibility_context(&mut self, active: bool, resources_ready: bool) {
         self.accessibility_suspend(!active || !resources_ready);
     }
