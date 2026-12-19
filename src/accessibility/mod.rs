@@ -2,6 +2,7 @@
 //! utterance; queueing, cancellation and focus never live in a platform bridge.
 pub mod backend;
 pub mod clipboard;
+pub mod feedback;
 pub mod gesture;
 pub mod navigation;
 pub mod speech;
