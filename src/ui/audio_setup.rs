@@ -52,6 +52,8 @@ pub struct State {
     progress_spoken_at: Option<Instant>,
     page_text: Vec<(u64, String, Rect)>,
     control_names: Vec<(Control, String)>,
+    disabled_controls: Vec<Control>,
+    spoken_name: String,
     accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
     caret: usize,
@@ -131,6 +133,8 @@ impl State {
             progress_spoken_at: None,
             page_text: Vec::new(),
             control_names: Vec::new(),
+            disabled_controls: Vec::new(),
+            spoken_name: String::new(),
             accessible_clipboard: Default::default(),
             caret: path.len(),
             path,
@@ -426,6 +430,10 @@ impl State {
         false
     }
     fn activate(&mut self, control: Control) -> bool {
+        if self.disabled_controls.contains(&control) {
+            return false;
+        }
+
         match control {
             Control::Input => {
                 self.focus = 0;
@@ -672,6 +680,12 @@ impl State {
         false
     }
     fn accessible_name(&self, control: Control) -> String {
+        if self.disabled_controls.contains(&control) {
+            if let Some((_, label)) = self.control_names.iter().find(|(item, _)| *item == control) {
+                return format!("{label}，不可用");
+            }
+        }
+
         if let Control::Text(id) = control {
             return self
                 .page_text
@@ -785,8 +799,14 @@ impl State {
             self.warning = Some("无障碍朗读不可用，请检查读屏或系统语音服务。".into());
         }
         let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
-        if self.spoken_focus != Some(current) {
-            let name = self.accessible_name(current);
+        let name = self.accessible_name(current);
+        if self.spoken_focus != Some(current)
+            || (current != Control::Status && self.spoken_name != name)
+        {
+            self.spoken_name = name.clone();
+            if current == Control::Status {
+                self.spoken_status = name.clone();
+            }
             self.speech.answer(name, now);
             self.spoken_focus = Some(current);
         }
@@ -813,6 +833,68 @@ impl State {
             self.speech.automatic(description, now);
         }
     }
+    fn accessible_controls(&self) -> Vec<Control> {
+        // The rendered buttons own geometry and availability. A candidate list
+        // is one scrolling block whose internal order comes from its model.
+        let mut blocks: Vec<(Rect, Vec<Control>)> = Vec::new();
+        let mut candidates = None;
+        for &(control, rect) in &self.buttons {
+            if matches!(control, Control::Candidate(_)) {
+                if candidates.is_none() {
+                    candidates = Some(rect);
+                }
+                continue;
+            }
+            if let Control::Text(id) = control {
+                let Some((_, value, _)) = self.page_text.iter().find(|(key, _, _)| *key == id)
+                else {
+                    continue;
+                };
+                if !value.chars().any(char::is_alphanumeric) {
+                    continue;
+                }
+                let center = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+                if self.buttons.iter().any(|(other, area)| {
+                    if matches!(other, Control::Text(_) | Control::Candidate(_)) {
+                        return false;
+                    }
+                    contains(*area, center)
+                        && (*other == Control::Status
+                            || self
+                                .control_names
+                                .iter()
+                                .any(|(owner, label)| owner == other && label.contains(value)))
+                }) {
+                    continue;
+                }
+            }
+            if rect[2] > 0.
+                && rect[3] > 0.
+                && !blocks.iter().any(|(_, list)| list.contains(&control))
+            {
+                blocks.push((rect, vec![control]));
+            }
+        }
+        if let Some(rect) = candidates {
+            blocks.push((
+                rect,
+                (0..self.candidates.len()).map(Control::Candidate).collect(),
+            ));
+        }
+        blocks.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]).then(a.0[0].total_cmp(&b.0[0])));
+        let mut row = 0;
+        while row < blocks.len() {
+            let end = (row + 1..blocks.len())
+                .find(|&i| blocks[i].0[1] - blocks[row].0[1] > 18.)
+                .unwrap_or(blocks.len());
+            blocks[row..end].sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            row = end;
+        }
+        blocks
+            .into_iter()
+            .flat_map(|(_, controls)| controls)
+            .collect()
+    }
     fn accessible_key(&mut self, key: &Key) -> Option<bool> {
         if !cfg!(feature = "accessibility") {
             return None;
@@ -825,22 +907,7 @@ impl State {
             _ => None,
         };
         if let Some(delta) = delta {
-            // Enabled controls and candidates, in the page's declared order.
-            let mut controls: Vec<_> = FOCUS
-                .into_iter()
-                .filter(|c| self.buttons.iter().any(|(b, _)| b == c))
-                .collect();
-            let mut text_controls: Vec<_> = self
-                .page_text
-                .iter()
-                .map(|(id, _, _)| Control::Text(*id))
-                .collect();
-            text_controls.append(&mut controls);
-            controls = text_controls;
-            controls.extend((0..self.candidates.len()).map(Control::Candidate));
-            if self.buttons.iter().any(|(c, _)| *c == Control::Cancel) {
-                controls.push(Control::Cancel);
-            }
+            let controls = self.accessible_controls();
             if controls.is_empty() {
                 return Some(false);
             }
@@ -959,6 +1026,7 @@ impl State {
         );
         self.buttons.clear();
         self.control_names.clear();
+        self.disabled_controls.clear();
         frame.text(
             "audio-setup-label",
             "原版游戏位置",
@@ -1258,6 +1326,17 @@ impl State {
             for (id, _, rect) in &self.page_text {
                 self.buttons.push((Control::Text(*id), *rect));
             }
+            let controls = self.accessible_controls();
+            self.buttons.retain(|(control, _)| {
+                !matches!(control, Control::Text(_)) || controls.contains(control)
+            });
+            if self
+                .accessible_focus
+                .is_some_and(|control| !controls.contains(&control))
+            {
+                self.accessible_focus = controls.first().copied();
+                self.spoken_focus = None;
+            }
             if let Some(Control::Text(id)) = self.accessible_focus {
                 if let Some((_, _, rect)) = self.page_text.iter().find(|(key, _, _)| *key == id) {
                     outline(&mut frame, *rect, ACCENT);
@@ -1275,8 +1354,11 @@ impl State {
         solid: bool,
         enabled: bool,
     ) {
-        if enabled {
+        if enabled || cfg!(feature = "accessibility") {
             self.buttons.push((control, rect));
+        }
+        if !enabled {
+            self.disabled_controls.push(control);
         }
         self.control_names.push((control, label.into()));
         let hover = enabled && contains(rect, self.pointer);
@@ -1467,6 +1549,72 @@ pub(super) fn text(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_orders_real_controls_and_reports_disabled_actions() {
+        let config = std::env::temp_dir()
+            .join(format!("clannad-a11y-setup-order-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.candidates = (0..7)
+            .map(|i| PathBuf::from(format!("/games/candidate-{i}")))
+            .collect();
+        let frame = state.frame(false, None);
+        let controls = state.accessible_controls();
+        assert!(
+            controls
+                .iter()
+                .all(|&control| !state.accessible_name(control).trim().is_empty())
+        );
+        for (index, control) in controls.iter().enumerate() {
+            assert!(
+                !controls[..index].contains(control),
+                "duplicate {control:?}"
+            );
+        }
+        for index in 0..6 {
+            let at = controls
+                .iter()
+                .position(|c| *c == Control::Candidate(index))
+                .unwrap();
+            assert_eq!(controls[at + 1], Control::Candidate(index + 1));
+        }
+        let position = |control| controls.iter().position(|c| *c == control).unwrap();
+        assert!(position(Control::Input) < position(Control::Choose));
+        assert!(position(Control::Candidate(6)) < position(Control::Quit));
+        assert!(position(Control::Quit) < position(Control::Check));
+        for text in frame.text.iter().filter(|text| {
+            text.id.starts_with("audio-setup-")
+                && text.color[3] > 0
+                && text.value.chars().any(char::is_alphanumeric)
+        }) {
+            assert!(
+                state
+                    .page_text
+                    .iter()
+                    .any(|(_, value, _)| value == &text.value)
+                    || state
+                        .control_names
+                        .iter()
+                        .any(|(_, name)| name == &text.value)
+                    || text.id == "audio-setup-input",
+                "missing visible setup text {}",
+                text.id
+            );
+        }
+        state.busy = true;
+        state.progress.message = "正在核验原版游戏素材".into();
+        state.frame(false, None);
+        assert!(state.accessible_controls().contains(&Control::Check));
+        assert!(state.accessible_name(Control::Check).contains("不可用"));
+        assert!(!state.activate(Control::Check));
+        assert!(state.busy && state.worker.is_none());
+        state.accessible_focus = Some(Control::Status);
+        state.accessible_tick();
+        assert!(state.spoken_status.contains("正在核验原版游戏素材"));
+        assert!(!config.exists());
+    }
+
     #[test]
     fn checklist_only_shows_results_for_a_selected_directory() {
         let mut state = State::new(
