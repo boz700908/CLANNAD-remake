@@ -70,18 +70,12 @@ impl Preview {
     }
 
     fn focus_row(&mut self, delta: isize) {
-        let count = self.plan.slots.len();
-        if count == 0 {
-            return;
-        }
-        let index = self.focused.map_or(self.scroll, |index| {
-            index.saturating_add_signed(delta).min(count - 1)
-        });
-        self.focused = Some(index);
-        self.scroll = self
-            .scroll
-            .min(index)
-            .max((index + 1).saturating_sub(VISIBLE_ROWS));
+        focus_list_row(
+            &mut self.focused,
+            &mut self.scroll,
+            self.plan.slots.len(),
+            delta,
+        );
     }
 }
 
@@ -128,6 +122,18 @@ const ACCENT: [u8; 4] = [49, 93, 69, 255];
 const BORDER: [u8; 4] = [202, 215, 200, 255];
 const ROW_HEIGHT: f32 = 38.;
 const VISIBLE_ROWS: usize = 5;
+fn focus_list_row(focus: &mut Option<usize>, scroll: &mut usize, count: usize, delta: isize) {
+    if count == 0 {
+        return;
+    }
+    let index = focus
+        .map_or(*scroll, |index| index.saturating_add_signed(delta))
+        .min(count - 1);
+    *focus = Some(index);
+    *scroll = (*scroll)
+        .min(index)
+        .max((index + 1).saturating_sub(VISIBLE_ROWS));
+}
 const PLAN_ROWS: Rect = [267., 291., 746., ROW_HEIGHT * VISIBLE_ROWS as f32];
 const FAILURE_ROWS: Rect = [267., 263., 746., ROW_HEIGHT * VISIBLE_ROWS as f32];
 
@@ -138,6 +144,79 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 }
 
 impl Ui {
+    pub(super) fn accessibility_legacy_row_key(&mut self, id: &str, key: &Key) -> Option<String> {
+        let delta = match key {
+            Key::Named(NamedKey::ArrowUp) => -1,
+            Key::Named(NamedKey::ArrowDown) => 1,
+            _ => return None,
+        };
+        match &mut self.legacy_import.stage {
+            Stage::Preview(preview) => {
+                let number = id.strip_prefix("import/slot/")?.parse::<u32>().ok()?;
+                let at = preview
+                    .plan
+                    .slots
+                    .iter()
+                    .position(|slot| slot.source_index == number)?;
+                if (delta < 0 && at == 0) || (delta > 0 && at + 1 == preview.plan.slots.len()) {
+                    return None;
+                }
+                preview.focused = Some(at);
+                preview.focus_row(delta);
+                Some(format!(
+                    "import/slot/{}",
+                    preview.plan.slots[preview.focused?].source_index
+                ))
+            }
+            Stage::Done { failures, scroll } => {
+                let number = id
+                    .strip_prefix("screen/text/import.failure.")?
+                    .parse::<u32>()
+                    .ok()?;
+                let at = failures.iter().position(|(source, _)| *source == number)?;
+                if (delta < 0 && at == 0) || (delta > 0 && at + 1 == failures.len()) {
+                    return None;
+                }
+                let mut focus = Some(at);
+                focus_list_row(&mut focus, scroll, failures.len(), delta);
+                Some(format!("screen/text/import.failure.{}", failures[focus?].0))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn accessibility_legacy_reveal(&mut self, id: &str) {
+        match &mut self.legacy_import.stage {
+            Stage::Preview(preview) => {
+                if let Some(index) = id
+                    .strip_prefix("import/slot/")
+                    .and_then(|id| id.parse::<u32>().ok())
+                    .and_then(|number| {
+                        preview
+                            .plan
+                            .slots
+                            .iter()
+                            .position(|slot| slot.source_index == number)
+                    })
+                {
+                    preview.focused = Some(index);
+                    preview.focus_row(0);
+                }
+            }
+            Stage::Done { failures, scroll } => {
+                if let Some(index) = id
+                    .strip_prefix("screen/text/import.failure.")
+                    .and_then(|id| id.parse::<u32>().ok())
+                    .and_then(|number| failures.iter().position(|(source, _)| *source == number))
+                {
+                    let mut focus = Some(index);
+                    focus_list_row(&mut focus, scroll, failures.len(), 0);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn accessibility_legacy_editing(&self) -> bool {
         self.view == View::LegacyImport
             && self.legacy_import.input_focused
@@ -736,6 +815,7 @@ impl Ui {
                 INK,
                 false,
             );
+            f.announce_last_text();
         }
         f.rect([267., footer_y, 746., 1.], [0.85, 0.89, 0.84, 1.]);
         label(
@@ -747,6 +827,9 @@ impl Ui {
             MUTED,
             false,
         );
+        if matches!(state.stage, Stage::Running(_)) {
+            f.announce_last_text();
+        }
         if let Some((caption, action)) = secondary {
             import_button(
                 f,
@@ -1061,6 +1144,81 @@ fn field_tail(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_import_lists_scroll_through_unavailable_rows_and_failure_details() {
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-import-whole-lists");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.legacy_import.stage = Stage::Preview(Box::new(Preview {
+            plan: ImportPlan {
+                slots: (0..20)
+                    .map(|source_index| PlanSlot {
+                        source_index,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            },
+            selected: Default::default(),
+            occupied: Default::default(),
+            scroll: 0,
+            focused: None,
+            save_root: "savedata_zh".into(),
+            stats: None,
+            retry: false,
+        }));
+        ui.frame();
+        let before = ui.director.snapshot();
+        ui.accessibility_focus("import/slot/0");
+        for index in 0..20 {
+            let expected = format!("import/slot/{index}");
+            assert_eq!(ui.accessibility.navigation_focus(), Some(expected.as_str()));
+            assert!(
+                ui.accessibility
+                    .targets()
+                    .iter()
+                    .any(|target| target.id == expected && target.name.contains("不可用"))
+            );
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+            let Stage::Preview(preview) = &ui.legacy_import.stage else {
+                panic!("unavailable row activated")
+            };
+            assert!(preview.selected.is_empty());
+            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        }
+        assert!(
+            !ui.accessibility
+                .navigation_focus()
+                .unwrap()
+                .starts_with("import/slot/")
+        );
+        assert_eq!(ui.director.snapshot(), before);
+        ui.legacy_import.stage = Stage::Done {
+            failures: (500..516)
+                .map(|index| (index, format!("无法读取档位 {index}，请核对文件")))
+                .collect(),
+            scroll: 0,
+        };
+        ui.frame();
+        ui.accessibility_focus("screen/text/import.failure.500");
+        for number in 500..516 {
+            let expected = format!("screen/text/import.failure.{number}");
+            assert_eq!(ui.accessibility.navigation_focus(), Some(expected.as_str()));
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+            assert!(matches!(ui.legacy_import.stage, Stage::Done { .. }));
+            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        }
+        assert!(
+            !ui.accessibility
+                .navigation_focus()
+                .unwrap()
+                .starts_with("screen/text/import.failure.")
+        );
+        assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(path).ok();
+    }
+
     use super::*;
     use clannad_legacy::plan::PlanSlot;
 
