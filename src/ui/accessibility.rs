@@ -413,6 +413,10 @@ mod tests {
                 .contains("Music Room")
         );
         ui.perform(Action::Open(View::LegacyImport));
+        ui.accessibility_test_focus_action(|action| {
+            matches!(action, Action::LegacyImport(legacy_import::Control::Import))
+        });
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
         ui.frame();
         assert!(!ui.accessibility.targets.iter().any(|t| matches!(
             t.id.as_str(),
