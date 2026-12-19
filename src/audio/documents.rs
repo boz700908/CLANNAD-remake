@@ -212,6 +212,7 @@ impl Gate {
             && let Some(error) = super::take_source_failure()
         {
             self.ready = false;
+            ui.accessibility_context(active, false);
             self.background = Default::default();
             if let Some(root) = &super::sources::current().original_path {
                 setup::invalidate(&Self::config(), root);
@@ -241,8 +242,10 @@ impl Gate {
             self.job = None;
             match result {
                 Ok(mut v) => {
-                    if let Some(db)=v.text.take() && let Err(e)=ui.bind_original(db) {
-                        display("error",&format!("原版剧情载入失败：{e:#}"))?;
+                    if let Some(db) = v.text.take()
+                        && let Err(e) = ui.bind_original(db)
+                    {
+                        display("error", &format!("原版剧情载入失败：{e:#}"))?;
                         return Ok(());
                     }
                     if let Some(root) = &v.root
@@ -252,7 +255,9 @@ impl Gate {
                     }
                     if let Some(root) = v.root.as_deref().or(self.directory.as_deref()) {
                         ui.legacy_import_source(root);
-                        if std::mem::take(&mut self.offer_save_import) && ui.view == crate::ui::View::Title {
+                        if std::mem::take(&mut self.offer_save_import)
+                            && ui.view == crate::ui::View::Title
+                        {
                             ui.offer_legacy_import();
                         }
                     }

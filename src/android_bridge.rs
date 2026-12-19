@@ -11,6 +11,20 @@ struct Bridge {
     activity: GlobalRef,
 }
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
+static ACCESSIBILITY_NATIVE_WINDOW: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+pub(crate) fn accessibility_native_window_open() -> bool {
+    cfg!(feature = "accessibility")
+        && ACCESSIBILITY_NATIVE_WINDOW.load(std::sync::atomic::Ordering::Acquire)
+}
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_springhill_clannadremake_GameActivity_accessibilityNativeWindowChanged(
+    _env: JNIEnv,
+    _class: jni::objects::JClass,
+    blocked: jni::sys::jboolean,
+) {
+    ACCESSIBILITY_NATIVE_WINDOW.store(blocked != 0, std::sync::atomic::Ordering::Release);
+}
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_org_springhill_clannadremake_GameActivity_openingPortrait(

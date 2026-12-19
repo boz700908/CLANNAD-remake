@@ -22,6 +22,7 @@ public final class GameActivity extends NativeActivity {
     static { System.loadLibrary("clannad_remake"); }
     private static native void gamepadRemoved();
     private static native boolean accessibilityEnabled();
+    private static native void accessibilityNativeWindowChanged(boolean blocked);
     static native void accessibilitySubscreenTouch(long id,int phase,float x,float y,long target);
     private AccessibilityBridge accessibility;
     private boolean accessibilitySetup=true;
@@ -78,7 +79,11 @@ public final class GameActivity extends NativeActivity {
         return super.dispatchGenericMotionEvent(event);
     }
     public void a11yNativeWindow(boolean open){
-        runOnUiThread(()->{nativeWindowCount=Math.max(0,nativeWindowCount+(open?1:-1));if(open)stopHaptics();});
+        runOnUiThread(()->{
+            nativeWindowCount=Math.max(0,nativeWindowCount+(open?1:-1));
+            accessibilityNativeWindowChanged(nativeWindowCount != 0);
+            if(open)stopHaptics();
+        });
         if(accessibility!=null){if(open)accessibility.beginNativeWindow();else accessibility.endNativeWindow();}
     }
     @Override public void startActivityForResult(Intent intent,int request){

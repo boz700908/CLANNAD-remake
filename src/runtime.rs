@@ -355,7 +355,9 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         #[cfg(target_os = "android")]
-        if !self.original_audio.ready
+        self.sync_android_accessibility();
+        #[cfg(target_os = "android")]
+        if (!self.original_audio.ready || crate::android_bridge::accessibility_native_window_open())
             && matches!(
                 &event,
                 WindowEvent::Touch(_)
@@ -404,11 +406,15 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                #[cfg(not(target_os = "android"))]
                 self.ui.accessibility_suspend(value);
+                #[cfg(target_os = "android")]
+                self.sync_android_accessibility();
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.ui.audio.set_focused(focused);
+                #[cfg(not(target_os = "android"))]
                 self.ui.accessibility_suspend(!focused || self.occluded);
                 #[cfg(target_os = "android")]
                 if self.renderer.is_some() {
@@ -689,11 +695,15 @@ impl ApplicationHandler for App {
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         #[cfg(target_os = "android")]
+        self.sync_android_accessibility();
+        #[cfg(target_os = "android")]
         if let Err(error) = self.original_audio.poll(&mut self.ui, self.active) {
             self.error = Some(error.to_string());
             events.exit();
             return;
         }
+        #[cfg(target_os = "android")]
+        self.sync_android_accessibility();
         #[cfg(target_os = "android")]
         if !self.active {
             events.set_control_flow(ControlFlow::Wait);
@@ -869,6 +879,8 @@ pub fn desktop_main() -> Result<()> {
         clannad_remake::persistence::save_directory()?
     };
     let mut ui = Ui::new(save_dir.clone())?;
+    #[cfg(target_os = "android")]
+    ui.accessibility_context(false, false);
     if std::env::args().any(|a| a == "--preview") {
         ui.perform(Action::Start(true));
     }
@@ -934,6 +946,12 @@ fn run(event_loop: EventLoop<()>, ui: Ui, smoke: bool, save_dir: std::path::Path
 
 #[cfg(target_os = "android")]
 impl App {
+    fn sync_android_accessibility(&mut self) {
+        self.ui.accessibility_context(
+            self.active && !self.occluded,
+            self.original_audio.ready && !crate::android_bridge::accessibility_native_window_open(),
+        );
+    }
     fn cancel_android_touch(&mut self) {
         self.touch = None;
         self.gestures.clear();
@@ -941,11 +959,14 @@ impl App {
     }
 
     fn set_android_active(&mut self, active: bool) {
+        self.ui.accessibility_context(
+            active && !self.occluded,
+            self.original_audio.ready && !crate::android_bridge::accessibility_native_window_open(),
+        );
         if self.active == active {
             return;
         }
         self.active = active;
-        self.ui.accessibility_suspend(!active);
         #[cfg(target_os = "android")]
         if !active {
             self.pad.suspend();

@@ -30,6 +30,13 @@ Changing the Android signer prevents an in-place update of an installation
 signed by the old key. Keep existing player data until a verified migration or
 separate installation is available; never silently uninstall an existing game.
 
+`android-local-debug.lineage` is a public Android proof of rotation from this
+workspace's earlier local test certificate to the pinned fork publisher. It
+contains no private keys. It applies only to installations signed with that
+particular local key, not arbitrary debug keys or upstream releases. The local
+transition APK uses both signers and rotation from API 28, retaining API 24
+compatibility; later publisher updates retain the new identity.
+
 To verify an artifact using the public certificate:
 
 ```sh
