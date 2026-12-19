@@ -932,6 +932,12 @@ impl Ui {
         }
     }
     pub(super) fn timeline_control(&mut self, c: Control) {
+        let report = matches!(
+            c,
+            Control::Unfinished | Control::Favorites | Control::Shield | Control::DetailPage(_)
+        )
+        .then(|| c.clone());
+
         if matches!(c, Control::Favorites) && self.view == View::History {
             self.perform_inner(Action::Open(View::Timeline));
         }
@@ -1135,6 +1141,9 @@ impl Ui {
                 s.dismiss_details();
                 self.perform_inner(Action::Back);
             }
+        }
+        if let Some(control) = report {
+            self.accessibility_timeline_state(&control);
         }
     }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
