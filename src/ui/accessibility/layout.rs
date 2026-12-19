@@ -1,0 +1,207 @@
+//! Reading order and text ownership for the controls the game actually draws.
+use super::*;
+
+pub(super) fn screen_order(targets: &mut [Target]) {
+    // Virtual lists keep their model order while scrolling. Sorting their
+    // offscreen rows among unrelated controls would move headings between rows.
+    let list = |target: &Target| match &target.action {
+        Action::Gallery(cg_gallery::Control::Group(_)) => Some(0u8),
+        Action::Music(music_room::Control::Track(_)) => Some(1),
+        Action::Achievement(achievements::Control::Pick(_)) => Some(2),
+        _ => None,
+    };
+    let mut blocks: Vec<(Option<u8>, Rect, Vec<Target>)> = Vec::new();
+    for target in targets.iter() {
+        let kind = list(target);
+        if let Some(block) =
+            kind.and_then(|kind| blocks.iter_mut().find(|block| block.0 == Some(kind)))
+        {
+            block.2.push(target.clone());
+        } else {
+            blocks.push((kind, target.rect, vec![target.clone()]));
+        }
+    }
+    for (kind, rect, items) in &mut blocks {
+        if kind.is_some()
+            && let Some(first_visible) = items
+                .iter()
+                .filter(|item| item.rect[1] >= 0.)
+                .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+        {
+            *rect = first_visible.rect;
+            rect[1] += 19.;
+        }
+    }
+    blocks.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]).then(a.1[0].total_cmp(&b.1[0])));
+    let mut row = 0;
+    while row < blocks.len() {
+        let end = (row + 1..blocks.len())
+            .find(|&index| blocks[index].1[1] - blocks[row].1[1] > 18.)
+            .unwrap_or(blocks.len());
+        blocks[row..end].sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+        row = end;
+    }
+    for (target, ordered) in targets
+        .iter_mut()
+        .zip(blocks.into_iter().flat_map(|block| block.2))
+    {
+        *target = ordered;
+    }
+}
+
+pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    if let Some(slot) = target.id.strip_prefix("archive/slot/") {
+        // Slot numbers, dates, previews and timestamps belong to that one card.
+        return text.id.starts_with(&format!("slot_{slot}_"));
+    }
+    if let Action::Achievement(achievements::Control::Pick(id)) = target.action {
+        return text.id == format!("ach.row.{id}")
+            || text.id.starts_with(&format!("ach.row.{id}."));
+    }
+    if target.id == "achievement/details" {
+        return text.id.starts_with("ach.detail.");
+    }
+    if target.id == "timeline/search" && text.id == "tl-search" {
+        return true;
+    }
+    if matches!(target.action, Action::Music(music_room::Control::Track(_)))
+        && !text.id.starts_with("album.row.")
+    {
+        return false;
+    }
+    if matches!(
+        target.action,
+        Action::Gallery(cg_gallery::Control::Group(_))
+    ) && !(text.id.starts_with("album.g") || text.id.starts_with("album.s"))
+    {
+        return false;
+    }
+    let widget = target
+        .id
+        .strip_prefix("settings/choice/")
+        .unwrap_or(&target.id);
+    let related_label = text.id.ends_with("_label")
+        && target.name.contains(&text.value)
+        && (text.rect[1] + text.rect[3] * 0.5 - target.rect[1] - target.rect[3] * 0.5).abs() < 25.;
+    let slider_label = matches!(target.action, Action::Slider(_))
+        && text.id.ends_with("_label")
+        && (text.rect[1] + text.rect[3] * 0.5 - target.rect[1] - target.rect[3] * 0.5).abs() < 25.;
+    target.id == text.id
+        || target.id.strip_suffix("_slider") == Some(text.id.as_str())
+        || text.id.strip_suffix("_value") == Some(widget)
+        || text.id.strip_suffix("_label") == Some(widget)
+        || related_label
+        || slider_label
+        || (target.id == "review/weekdays" && text.id.starts_with("review_weekday"))
+        || (target.id.starts_with("fonts/choose/") && text.id == "font_family_label")
+        || (target.id == "import/source"
+            && matches!(text.id.as_str(), "import.source" | "import.path"))
+        || (!matches!(
+            target.action,
+            Action::Ignore | Action::Slider(_) | Action::Timeline(_)
+        ) && target.rect[2] > 0.
+            && target.rect[3] > 0.
+            && contains(
+                target.rect,
+                (
+                    text.rect[0] + text.rect[2] * 0.5,
+                    text.rect[1] + text.rect[3] * 0.5,
+                ),
+            ))
+        || (text.id == "archive_shortcut"
+            && contains(
+                target.rect,
+                (
+                    text.rect[0] + text.rect[2] * 0.5,
+                    text.rect[1] + text.rect[3] * 0.5,
+                ),
+            ))
+}
+
+pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
+    let name = clannad_remake::accessibility::speech::clean(&text.value);
+    let letters = |value: &str| {
+        value
+            .chars()
+            .filter(|ch| ch.is_alphanumeric())
+            .collect::<String>()
+    };
+    if !name.is_empty()
+        && name.chars().any(char::is_alphanumeric)
+        && !target.name.contains(&name)
+        && letters(&target.name) != letters(&name)
+    {
+        if !target.name.is_empty() {
+            target.name.push('，');
+        }
+        target.name.push_str(&name);
+    }
+    let [x, y, w, h] = target.rect;
+    let left = x.min(text.rect[0]);
+    let top = y.min(text.rect[1]);
+    target.rect = [
+        left,
+        top,
+        (x + w).max(text.rect[0] + text.rect[2]) - left,
+        (y + h).max(text.rect[1] + text.rect[3]) - top,
+    ];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn screen_rows_keep_cards_together_and_controls_follow_their_visible_positions() {
+        let mut targets = vec![
+            Target {
+                id: "footer".into(),
+                name: "返回".into(),
+                rect: [100., 606., 80., 42.],
+                action: Action::Back,
+            },
+            Target {
+                id: "second".into(),
+                name: "第二张卡片".into(),
+                rect: [374., 144., 258., 209.],
+                action: Action::Ignore,
+            },
+            Target {
+                id: "first".into(),
+                name: "第一张卡片".into(),
+                rect: [100., 144., 258., 209.],
+                action: Action::Ignore,
+            },
+            Target {
+                id: "page".into(),
+                name: "第1页".into(),
+                rect: [762., 80., 40., 50.],
+                action: Action::Ignore,
+            },
+            Target {
+                id: "hint".into(),
+                name: "提示".into(),
+                rect: [312., 79., 395., 28.],
+                action: Action::Ignore,
+            },
+        ];
+        screen_order(&mut targets);
+        assert_eq!(
+            targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["hint", "page", "first", "second", "footer"]
+        );
+    }
+    #[test]
+    fn same_text_on_another_card_is_not_owned_by_this_card() {
+        let target = Target {
+            id: "archive/slot/1".into(),
+            name: "存档01".into(),
+            rect: [100., 144., 258., 209.],
+            action: Action::Save(1),
+        };
+        let mut frame = Frame::default();
+        frame.text("slot_1_number", "01", [116., 145., 32., 27.], 16., [255; 4]);
+        frame.text("slot_2_number", "02", [390., 145., 32., 27.], 16., [255; 4]);
+        assert!(owns_text(&target, &frame.text[0]));
+        assert!(!owns_text(&target, &frame.text[1]));
+    }
+}

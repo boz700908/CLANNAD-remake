@@ -2,14 +2,72 @@ use super::*;
 use clannad_remake::accessibility::navigation::{Direction, Node};
 
 impl Timeline {
+    pub(in crate::ui) fn accessible_details_open(&self) -> bool {
+        self.details
+    }
     pub(in crate::ui) fn accessible_region_at(&self, x: f32, y: f32) -> u8 {
-        let (_, y) = self.local((x, y));
-        if self.details && y >= self.bottom() && y < self.footer() {
-            2
-        } else if y >= 64. && y < self.bottom() {
-            1
+        let (x, _) = self.local((x, y));
+        ((x / self.right().max(1.) * 3.).floor() as i32).clamp(0, 2) as u8
+    }
+
+    pub(in crate::ui) fn accessible_graph_target(
+        &self,
+        button: &Button,
+    ) -> Option<crate::ui::accessibility::Target> {
+        let Action::Timeline(control) = &button.action else {
+            return None;
+        };
+        let (index, suffix) = match control {
+            Control::Pick(i) => (*i, String::new()),
+            Control::Fold(i) => (*i, "/fold".into()),
+            Control::Answer(i, answer) => (*i, format!("/answer/{answer}")),
+            _ => return None,
+        };
+        let scene = MAP.nodes.get(index)?;
+        let title = if self.hidden(index) {
+            "未探索场景"
         } else {
-            0
+            &scene.accessible_title
+        };
+        let name = match control {
+            Control::Fold(_) => format!(
+                "{title}，{}",
+                if self.folded.contains(&index) {
+                    "展开分支"
+                } else {
+                    "折叠分支"
+                }
+            ),
+            Control::Answer(_, row) => {
+                let row = MAP.points[index].rows.get(*row)?;
+                if self.hidden(index) {
+                    "未探索选项".into()
+                } else {
+                    format!("{title}，{}", scene.options.get(row.option)?.text)
+                }
+            }
+            _ => format!(
+                "{}，{}，{title}",
+                scene.date, MAP.routes[MAP.route_ids[index]].name
+            ),
+        };
+        Some(crate::ui::accessibility::Target {
+            id: format!("timeline/graph/{index}{suffix}"),
+            name,
+            rect: button.rect,
+            action: Action::Timeline(if suffix.is_empty() {
+                Control::AccessibleDetails(index)
+            } else {
+                control.clone()
+            }),
+        })
+    }
+
+    pub(in crate::ui) fn accessible_graph_focus(&mut self, index: usize) {
+        if index < MAP.nodes.len() {
+            self.selected = Some(index);
+            self.last_click = None;
+            self.accessible_reveal_scene(index);
         }
     }
 
