@@ -116,6 +116,10 @@ pub(crate) struct TrackDiagnostics<'a> {
     pub volume: f32,
 }
 impl Audio {
+    pub fn voice_available(id: &str) -> bool {
+        voice_available(id).unwrap_or(false)
+    }
+
     #[cfg(test)]
     pub(crate) fn test_voice_playback(&mut self, id: &str, playing: bool) {
         if playing {
