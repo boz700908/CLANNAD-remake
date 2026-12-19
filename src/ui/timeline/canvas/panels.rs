@@ -467,6 +467,8 @@ pub(super) fn details(
                 rect,
                 Action::HistoryVoice(id.clone()),
             ));
+        } else if cfg!(feature = "accessibility") {
+            b.push(Button::disabled("timeline/details/voice", "播放语音", rect));
         }
     }
     let status = if i == s.current {
