@@ -44,6 +44,9 @@ pub struct Gestures {
     moved: bool,
 }
 impl Gestures {
+    pub fn exploring(&self) -> bool {
+        self.exploring
+    }
     pub fn cancel(&mut self) -> Vec<Action> {
         let held = self.hold;
         *self = Self::default();
