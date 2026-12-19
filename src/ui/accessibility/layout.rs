@@ -47,6 +47,9 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
     if target.id.starts_with("timeline/graph/") {
+        if target.id == "timeline/graph/status" {
+            return matches!(text.id.as_str(), "tl-count" | "tl-node-word" | "tl-visited");
+        }
         let option_text = ["tl-answer-", "tl-dest-", "tl-picked-"]
             .iter()
             .any(|prefix| text.id.starts_with(prefix));
