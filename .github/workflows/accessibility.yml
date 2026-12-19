@@ -39,13 +39,17 @@ jobs:
         run: git diff --exit-code -- src
       - name: Compile every accessibility UI test
         run: bash tools/build.sh check --locked --tests --features accessibility
-      - name: Run shared speech, gesture and navigation tests
+      - name: Run speech, gesture and all accessibility UI contracts
         run: |
-          bash tools/build.sh test --locked --lib --features accessibility accessibility:: -- --test-threads=1
+          bash tools/build.sh test --locked --lib --bin clannad-remake --features accessibility accessibility -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
         run: |
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+      - name: Test native save import and export flows
+        if: github.ref_name == 'main'
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::legacy_import:: -- --test-threads=1
   windows:
     if: github.ref_name == 'windows_platform'
     runs-on: windows-latest
