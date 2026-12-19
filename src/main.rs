@@ -3,17 +3,17 @@
     windows_subsystem = "windows"
 )]
 mod audio;
-#[cfg_attr(target_os="horizon", path="switch_movies.rs")]
-mod movie_stream;
 mod bindings;
 mod fonts;
+#[cfg_attr(target_os = "horizon", path = "switch_movies.rs")]
+mod movie_stream;
 mod render;
 mod settings;
-mod ui;
-mod title_lettering;
-mod window_size;
 #[cfg(target_os = "horizon")]
 mod switch_input;
+mod title_lettering;
+mod ui;
+mod window_size;
 use anyhow::{Context, Result};
 use clannad_remake::story::{OPENING_SHOTS, Scene};
 use std::{
@@ -25,7 +25,8 @@ use ui::{Action, Signal, Ui, View};
 /// The Switch: small allocations off newlib's single malloc lock (see `switch_alloc`).
 #[cfg(target_os = "horizon")]
 #[global_allocator]
-static ALLOCATOR: clannad_remake::switch_alloc::NxAlloc = clannad_remake::switch_alloc::NxAlloc::new();
+static ALLOCATOR: clannad_remake::switch_alloc::NxAlloc =
+    clannad_remake::switch_alloc::NxAlloc::new();
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},
@@ -128,7 +129,9 @@ impl App {
             return false;
         };
         match event {
-            WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) | WindowEvent::MouseWheel { .. }
+            WindowEvent::KeyboardInput { .. }
+            | WindowEvent::Ime(_)
+            | WindowEvent::MouseWheel { .. }
                 if self.awaiting_startup_title => {}
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(renderer) = &self.renderer {
@@ -354,20 +357,25 @@ impl ApplicationHandler for App {
                 // X11 reads the window icon; Wayland shells resolve the matching
                 // desktop entry by app ID instead.
                 const APP_ID: &str = "org.springhill.clannad-remake";
-                let image = image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
-                    .context("decode Linux application icon")?
-                    .thumbnail(256, 256)
-                    .into_rgba8();
+                let image =
+                    image::load_from_memory(include_bytes!("../assets/branding/app-icon.png"))
+                        .context("decode Linux application icon")?
+                        .thumbnail(256, 256)
+                        .into_rgba8();
                 let (width, height) = image.dimensions();
                 let icon = winit::window::Icon::from_rgba(image.into_raw(), width, height)?;
                 let attributes = attributes.with_window_icon(Some(icon));
                 if winit::platform::x11::ActiveEventLoopExtX11::is_x11(events) {
                     winit::platform::x11::WindowAttributesExtX11::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 } else {
                     winit::platform::wayland::WindowAttributesExtWayland::with_name(
-                        attributes, APP_ID, "clannad-remake",
+                        attributes,
+                        APP_ID,
+                        "clannad-remake",
                     )
                 }
             };
@@ -473,7 +481,9 @@ impl ApplicationHandler for App {
                 if let Some(r) = &self.renderer {
                     let pointer = r.logical_pointer(position.x as f32, position.y as f32);
                     let mut grip = WindowGrip::at(&r.window, position);
-                    if grip == WindowGrip::Move && (self.ui.gallery_hit(pointer) || self.ui.timeline_header_hit(pointer)) {
+                    if grip == WindowGrip::Move
+                        && (self.ui.gallery_hit(pointer) || self.ui.timeline_header_hit(pointer))
+                    {
                         grip = WindowGrip::Content;
                     }
                     if grip != self.window_grip {
@@ -542,7 +552,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) if self.ui.view == View::Timeline => (p.y / 60.) as f32,
+                    MouseScrollDelta::PixelDelta(p) if self.ui.view == View::Timeline => {
+                        (p.y / 60.) as f32
+                    }
                     MouseScrollDelta::PixelDelta(p) => p.y as f32,
                 };
                 let signal = self.ui.wheel(y);
@@ -616,7 +628,9 @@ impl ApplicationHandler for App {
                     if self.setup_smoke.is_some() {
                         assert_eq!(self.setup_smoke_stage, 2);
                         assert_eq!(
-                            audio::setup::remembered(&self.audio_config).unwrap().map(|s|s.original_directory),
+                            audio::setup::remembered(&self.audio_config)
+                                .unwrap()
+                                .map(|s| s.original_directory),
                             verified.root
                         );
                         println!(
@@ -627,13 +641,22 @@ impl ApplicationHandler for App {
                     if let Some(db) = verified.text.take()
                         && let Err(e) = self.ui.bind_original(db)
                     {
-                        *setup = ui::audio_setup::State::recover(self.audio_config.clone(),self.force_original,format!("{e:#}"));
-                        if let Some(renderer)=&self.renderer { setup.set_window(Arc::clone(&renderer.window)); }
+                        *setup = ui::audio_setup::State::recover(
+                            self.audio_config.clone(),
+                            self.force_original,
+                            format!("{e:#}"),
+                        );
+                        if let Some(renderer) = &self.renderer {
+                            setup.set_window(Arc::clone(&renderer.window));
+                        }
                         return;
                     }
                     let warning = setup.warning.take();
                     let offer_legacy_import = std::mem::take(&mut self.offer_legacy_import);
-                    let original_root = verified.root.as_deref().or_else(|| setup.selected_directory());
+                    let original_root = verified
+                        .root
+                        .as_deref()
+                        .or_else(|| setup.selected_directory());
                     let has_original_root = original_root.is_some();
                     if let Some(root) = original_root {
                         self.ui.legacy_import_source(root);
@@ -646,12 +669,6 @@ impl ApplicationHandler for App {
                     );
                     self.ui.resume_artwork();
                     self.background_import = audio::setup::install(verified);
-                    let (speech, speech_origin) = setup.take_speech();
-                    self.ui.accessibility_finish_setup(
-                        speech,
-                        speech_origin,
-                        self.focused && !self.occluded,
-                    );
                     self.audio_setup = None;
                     self.awaiting_startup_title = false;
                     for action in std::mem::take(&mut self.launch_actions) {
@@ -668,7 +685,9 @@ impl ApplicationHandler for App {
                 }
                 let showing_setup = self.audio_setup.is_some() && !self.awaiting_startup_title;
                 #[allow(unused_mut)]
-                let mut frame = if let Some(setup) = &mut self.audio_setup && showing_setup {
+                let mut frame = if let Some(setup) = &mut self.audio_setup
+                    && showing_setup
+                {
                     let title = (self.ui.view == View::Title).then(|| self.ui.frame());
                     setup.frame(self.ui.settings.hd_art, title)
                 } else {
@@ -717,7 +736,8 @@ impl ApplicationHandler for App {
                     }
                     if self.audio_setup.is_none()
                         && (self.ui.view != View::Title || self.ui.title_menu_ready())
-                        && let Some(message) = self.background_import.after_present(&self.audio_config)
+                        && let Some(message) =
+                            self.background_import.after_present(&self.audio_config)
                     {
                         self.ui.notify(message);
                     }
@@ -814,7 +834,11 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if std::env::args().any(|arg| arg == "--version" || arg == "-V") {
-        println!("CLANNAD {} — {}", env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"));
+        println!(
+            "CLANNAD {} — {}",
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_AUTHORS")
+        );
         return Ok(());
     }
     // The Switch: open the asset banks (RomFS or SD card) before anything reads them.
@@ -822,7 +846,11 @@ fn main() -> Result<()> {
     {
         clannad_remake::startup_mark("main");
         let boosted = clannad_remake::switch::cpu_boost(true);
-        clannad_remake::startup_mark(if boosted { "CPU 加速开启" } else { "CPU 加速不可用" });
+        clannad_remake::startup_mark(if boosted {
+            "CPU 加速开启"
+        } else {
+            "CPU 加速不可用"
+        });
         clannad_remake::switch::init()?;
         // A black frame while the card is read. No picture is drawn (the white wordmark was
         // removed on request), but the framebuffer open/present/close hand-over is kept: winit/EGL
@@ -839,20 +867,31 @@ fn main() -> Result<()> {
         let root = std::path::Path::new(clannad_remake::switch::SD_ROOT).join("original");
         if let Err(error) = audio::setup::verify_switch(&root) {
             clannad_remake::switch::cpu_boost(false);
-            clannad_remake::switch::show_fatal_message("请准备原版游戏资源", &format!(
-                "请在电脑上用 prepare-original.py 准备自己的《CLANNAD》资源，再将 original 文件夹复制到 SD 卡的 switch/clannad-remake/。\n\n{error:#}"
-            ));
+            clannad_remake::switch::show_fatal_message(
+                "请准备原版游戏资源",
+                &format!(
+                    "请在电脑上用 prepare-original.py 准备自己的《CLANNAD》资源，再将 original 文件夹复制到 SD 卡的 switch/clannad-remake/。\n\n{error:#}"
+                ),
+            );
             clannad_remake::switch::close_saves();
             return Err(error);
         }
         Some(root)
     };
     #[cfg(not(target_os = "horizon"))]
-    let original_directory = if let Some(position) = arguments.iter().position(|a| a == "--original-audio") {
-        let path = arguments.get(position + 1).context("--original-audio 后需要原版游戏目录")?;
-        anyhow::ensure!(!path.to_string_lossy().starts_with("--"), "--original-audio 后需要原版游戏目录");
-        Some(std::path::PathBuf::from(path))
-    } else { None };
+    let original_directory =
+        if let Some(position) = arguments.iter().position(|a| a == "--original-audio") {
+            let path = arguments
+                .get(position + 1)
+                .context("--original-audio 后需要原版游戏目录")?;
+            anyhow::ensure!(
+                !path.to_string_lossy().starts_with("--"),
+                "--original-audio 后需要原版游戏目录"
+            );
+            Some(std::path::PathBuf::from(path))
+        } else {
+            None
+        };
     let check_original = arguments.iter().any(|a| a == "--check-original-audio");
     let force_original = check_original || arguments.iter().any(|a| a == "--force-original-audio");
     if check_original || arguments.iter().any(|a| a == "--check-audio-playback") {
@@ -896,12 +935,18 @@ fn main() -> Result<()> {
         .ok()
         .flatten()
         .map(|s| s.original_directory);
-    if let Some(root) = original_directory.as_deref().or(remembered_art_root.as_deref()) {
+    if let Some(root) = original_directory
+        .as_deref()
+        .or(remembered_art_root.as_deref())
+    {
         ui.legacy_import_source(root);
         #[cfg(target_os = "horizon")]
         if root.join(clannad_legacy::ENGINE_EXE).is_file()
-            && std::fs::OpenOptions::new().write(true).create_new(true)
-                .open(save_dir.join(".legacy-import-offered")).is_ok()
+            && std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(save_dir.join(".legacy-import-offered"))
+                .is_ok()
         {
             ui.offer_legacy_import();
         }
@@ -912,7 +957,10 @@ fn main() -> Result<()> {
             .or(remembered_art_root.as_deref()),
     );
     #[cfg(target_os = "horizon")]
-    let audio_setup = { ui.resume_artwork(); None };
+    let audio_setup = {
+        ui.resume_artwork();
+        None
+    };
     #[cfg(not(target_os = "horizon"))]
     let audio_setup = Some(ui::audio_setup::State::new(
         audio_config.clone(),

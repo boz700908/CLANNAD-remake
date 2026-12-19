@@ -1,6 +1,6 @@
 //! Native presentation for the settings design, sharing the real preferences and audio paths.
 use super::BindingAction;
-use super::settings::{SETTINGS_TABS, SettingChange, TAB_RAIL};
+use super::settings::{SETTINGS_TABS, SettingChange, TAB_RAIL, settings_hit_rect};
 use super::settings_input::{ResetScope, SLIDER_END_INSET, SliderHit, SliderTarget};
 use super::{Action, Button, Frame, Rect, Ui, View, contains};
 use crate::audio::{PreviewMix, VOICE_CHARACTERS};
@@ -317,9 +317,6 @@ impl Default for Motion {
     }
 }
 impl Motion {
-    pub fn ready(&self) -> bool {
-        self.elapsed >= 400
-    }
     pub fn begin(&mut self) {
         // A rapid second selection continues the current exit instead of flashing
         // the untouched old page back to full opacity. The newest tab wins.
@@ -541,10 +538,6 @@ impl State {
             self.control_hover.clear();
         }
     }
-    pub(super) fn scroll_voice_to(&mut self, index: usize) {
-        self.voice_scroll_target = if index >= 16 { 38. } else { 0. };
-        self.voice_scroll = self.voice_scroll_target;
-    }
     pub fn tick(&mut self, delta: u64, animated: bool) {
         self.voice_scroll += (self.voice_scroll_target - self.voice_scroll)
             * if animated {
@@ -573,6 +566,25 @@ impl State {
 }
 
 impl Ui {
+    pub(super) fn settings_control_heading(f: &Frame, id: &str, rect: Rect) -> Option<String> {
+        let exact = format!("{id}_label");
+        f.text
+            .iter()
+            .rev()
+            .find(|text| text.id == exact)
+            .or_else(|| {
+                f.text
+                    .iter()
+                    .filter(|text| {
+                        text.rect[0] < rect[0]
+                            && (text.rect[1] - rect[1]).abs() < 25.
+                            && text.value.chars().any(char::is_alphabetic)
+                    })
+                    .max_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))
+            })
+            .map(|text| text.value.clone())
+    }
+
     fn settings_hover_ready(&self) -> bool {
         self.view == View::Settings && self.settings_design.page.elapsed >= 400
     }
@@ -701,12 +713,12 @@ impl Ui {
         let tint = color([36, 75, 64], 0.85);
         line(f, [125., 111.], [113., 123.], tint);
         line(f, [113., 123.], [125., 135.], tint);
-        self.buttons.push(Button::named(
-            "settings/back",
-            "返回",
-            [100., 97., 40., 48.],
-            Action::Back,
-        ));
+        self.buttons.push(Button {
+            enabled: true,
+            semantic: None,
+            rect: settings_hit_rect([100., 97., 40., 48.], 20., 8.),
+            action: Action::Back,
+        });
         f.rect([110., 165., 1050., 1.], color([32, 105, 81], 0.18));
     }
     pub(super) fn draw_settings_tabs(&mut self, f: &mut Frame) {
@@ -816,12 +828,12 @@ impl Ui {
                     ..Default::default()
                 },
             );
-            self.buttons.push(Button::named(
-                format!("settings/tab/{index}"),
-                title,
-                rect,
-                Action::SettingsTab(index),
-            ));
+            self.buttons.push(Button {
+                enabled: true,
+                semantic: None,
+                rect: Self::settings_tab_hit_rect(index),
+                action: Action::SettingsTab(index),
+            });
         }
     }
 
@@ -900,6 +912,11 @@ impl Ui {
             );
             if matches!(action, Action::Ignore) {
                 frame.text.last_mut().unwrap().color[3] = 128;
+                self.buttons.push(Button::disabled(
+                    format!("{id}/{index}"),
+                    format!("{heading}，{caption}"),
+                    rect,
+                ));
             } else {
                 self.buttons.push(Button::named(
                     format!("{id}/{index}"),
@@ -969,6 +986,8 @@ impl Ui {
         );
         if enabled {
             self.buttons.push(Button::named(id, text, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, text, rect));
         }
     }
     pub(super) fn settings_slider_presented(
@@ -1109,19 +1128,19 @@ impl Ui {
         }
         let label = match target {
             SliderTarget::GamepadScroll => {
-                if displayed.round() == 10. {
+                if value.round() == 10. {
                     "标准".to_owned()
-                } else if displayed < 10. {
+                } else if value < 10. {
                     "慢速".to_owned()
                 } else {
                     "快速".to_owned()
                 }
             }
-            SliderTarget::TextSpeed => format!("{}字/秒", displayed.round() as u32),
+            SliderTarget::TextSpeed => format!("{}字/秒", value.round() as u32),
             SliderTarget::FontColor(..) | SliderTarget::FontSize(_) => {
-                (displayed.round() as u32).to_string()
+                (value.round() as u32).to_string()
             }
-            _ => format!("{}%", (displayed * 100.).round() as u32),
+            _ => format!("{}%", (value * 100.).round() as u32),
         };
         f.styled_text(
             format!("{id}_value"),
@@ -1153,9 +1172,23 @@ impl Ui {
             });
             self.buttons.push(Button::named(
                 id,
-                format!("{}，{label}", Self::accessibility_slider_name(target)),
+                format!(
+                    "{}，{label}",
+                    Self::settings_control_heading(f, id, rect)
+                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
+                ),
                 track,
                 Action::Slider(target),
+            ));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(
+                id,
+                format!(
+                    "{}，{label}",
+                    Self::settings_control_heading(f, id, rect)
+                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
+                ),
+                rect,
             ));
         }
     }
@@ -1220,6 +1253,8 @@ impl Ui {
         );
         if let Some(action) = action {
             self.buttons.push(Button::named(id, name, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, name, rect));
         }
     }
 
@@ -1318,12 +1353,21 @@ impl Ui {
         for (id, caption, x, scope) in [
             (
                 "settings_page_reset",
-                "↶  恢复本页默认",
+                if cfg!(target_os = "horizon") {
+                    "恢复本页默认"
+                } else {
+                    "↶  恢复本页默认"
+                },
                 337.,
                 ResetScope::Page(self.settings_tab),
             ),
             ("settings_reset", "恢复全部设置…", 510., ResetScope::All),
         ] {
+            // The Switch system page is a read-only controller guide, and this reset
+            // only restored keyboard bindings, so it is not offered there.
+            if cfg!(target_os = "horizon") && matches!(scope, ResetScope::Page(4)) {
+                continue;
+            }
             if matches!(scope, ResetScope::All) {
                 if self.settings_tab != 4 {
                     continue;
@@ -1342,8 +1386,12 @@ impl Ui {
                     MUTED
                 },
             );
-            self.buttons
-                .push(Button::new(rect, Action::RequestReset(scope)));
+            self.buttons.push(Button {
+                enabled: true,
+                semantic: None,
+                rect: settings_hit_rect(rect, 12., 12.),
+                action: Action::RequestReset(scope),
+            });
         }
         let rect = [1006., 620., 154., 44.];
         let [x, y, width, height] = rect;
@@ -1392,7 +1440,7 @@ impl Ui {
                 ..Default::default()
             },
         );
-        let underline = if self.panel.focus == Some(rect) {
+        let underline = if self.panel.focus == Some(settings_hit_rect(rect, 20., 20.)) {
             1.
         } else {
             hover
@@ -1408,7 +1456,11 @@ impl Ui {
         rounded_all_corners(f, key, color([65, 102, 84], 0.4), 4., 1.);
         f.styled_text(
             "settings_return_key",
-            self.controller_back_hint().unwrap_or("Esc"),
+            if cfg!(target_os = "horizon") {
+                "B"
+            } else {
+                "Esc"
+            },
             [key[0], mid - 9., key[2], 18.],
             12.,
             [56, 89, 75, 255],
@@ -1417,8 +1469,12 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons
-            .push(Button::new(rect, Action::ReturnFromSettings));
+        self.buttons.push(Button {
+            enabled: true,
+            semantic: None,
+            rect: settings_hit_rect(rect, 20., 20.),
+            action: Action::ReturnFromSettings,
+        });
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
@@ -1584,7 +1640,11 @@ impl Ui {
         let (ink, scale, lift) = self.settings_hover_style(restore_rect);
         f.styled_text(
             "voice_restore",
-            "↶  恢复该角色默认",
+            if cfg!(target_os = "horizon") {
+                "恢复该角色默认"
+            } else {
+                "↶  恢复该角色默认"
+            },
             [
                 restore_rect[0],
                 restore_rect[1] + 8. - lift,
@@ -1600,10 +1660,12 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button::new(
-            restore_rect,
-            Action::RequestReset(ResetScope::Character(i)),
-        ));
+        self.buttons.push(Button {
+            enabled: true,
+            semantic: None,
+            rect: restore_rect,
+            action: Action::RequestReset(ResetScope::Character(i)),
+        });
         let note = if !self.settings.audio.enabled[0] || self.settings.audio.volumes[0] <= 0. {
             "总音量已静音，请在声音页面开启。"
         } else if self
@@ -1700,7 +1762,12 @@ impl Ui {
                 },
             );
             f.text.last_mut().unwrap().clip = Some(viewport);
-            self.buttons.push(Button::new(rect, Action::SelectVoice(i)));
+            self.buttons.push(Button {
+                enabled: true,
+                semantic: None,
+                rect,
+                action: Action::SelectVoice(i),
+            });
         }
         f.rect([1153., 281., 3., 146.], color([32, 105, 81], 0.15));
         f.rect(
@@ -1715,7 +1782,11 @@ impl Ui {
         label(
             f,
             "voice_scroll_hint",
-            "滚轮 / PgUp PgDn 浏览全部 20 位角色",
+            if cfg!(target_os = "horizon") {
+                "右摇杆浏览全部 20 位角色"
+            } else {
+                "滚轮 / PgUp PgDn 浏览全部 20 位角色"
+            },
             [489., 445., 660., 28.],
             14.,
             false,
@@ -1723,17 +1794,59 @@ impl Ui {
         f.rect([489., 473., 656., 1.], color([32, 105, 81], 0.22));
     }
 
+    /// Switch-only system page: controller reference artwork and default button mappings.
+    /// Read-only; rebinding lives in the controller overlay.
+    pub(super) fn draw_switch_guide(&mut self, f: &mut Frame) {
+        label(
+            f,
+            "system_heading",
+            "Switch 按键说明",
+            [120., 235., 885., 36.],
+            24.,
+            true,
+        );
+        f.text.last_mut().unwrap().append_caption(
+            "默认布局：A 确认 / B 返回。表中为默认按键，改键请打开手柄设置。",
+            13.,
+        );
+        // The supplied artwork has a 2:1 aspect ratio. Keep the whole reference visible.
+        f.image(
+            [120., 305., 512., 256.],
+            crate::render::SWITCH_GUIDE_TEXTURE,
+            1.,
+        );
+        f.quads.last_mut().unwrap().rounding = [8., 0.];
+        // --- button-to-action table (right), default Nintendo mapping ---
+        // 14 rows must stay above the footer rule at y=613.
+        let cfg = clannad_remake::gamepad::Config::default();
+        for (i, action) in clannad_remake::gamepad::Action::ALL.iter().enumerate() {
+            let y = 286. + i as f32 * 22.;
+            f.text(
+                format!("sw_act{i}"),
+                action.title(),
+                [660., y, 220., 20.],
+                14.,
+                INK,
+            );
+            f.text(
+                format!("sw_key{i}"),
+                clannad_remake::gamepad::glyphs(cfg.binding(*action)),
+                [890., y, 270., 20.],
+                14.,
+                MUTED,
+            );
+        }
+    }
     pub(super) fn draw_system_designer(&mut self, f: &mut Frame) {
-        self.draw_input_selector(f);
-        if self.controller.system_pad {
-            self.draw_gamepad_settings(f);
+        if cfg!(target_os = "horizon") {
+            self.draw_switch_guide(f);
             return;
         }
         label(
             f,
             "system_heading",
             "键盘与鼠标说明",
-            [120., 235., 615., 36.],
+            [120., 235., 885., 36.],
             24.,
             true,
         );
@@ -1754,10 +1867,12 @@ impl Ui {
             if contains(reset, self.menu.local_point(false, self.cursor)) {
                 f.rect([1040., 262., 86., 1.], color(INPUT_SELECTED, 0.8));
             }
-            self.buttons.push(Button::new(
-                reset,
-                Action::RequestReset(ResetScope::Bindings),
-            ));
+            self.buttons.push(Button {
+                enabled: true,
+                semantic: None,
+                rect: reset,
+                action: Action::RequestReset(ResetScope::Bindings),
+            });
         }
         let mut keys = Vec::new();
         keys.push(("Esc".to_owned(), 10., 5., 40., 27.));
@@ -2013,33 +2128,29 @@ impl Ui {
                 },
             );
             if bindings::supported(name) && (mapping.owner(name).is_some() || edit.is_some()) {
-                let binding = mapping
-                    .owner(name)
-                    .map(|(group, _)| group.title())
-                    .unwrap_or("未绑定");
-                self.buttons.push(Button::named(
-                    format!("binding/diagram/{name}"),
-                    format!("{}，{binding}", bindings::label(name)),
+                self.buttons.push(Button {
+                    enabled: true,
+                    semantic: None,
                     rect,
-                    Action::Binding(BindingAction::Input(name.clone())),
-                ));
+                    action: Action::Binding(BindingAction::Input(name.clone())),
+                });
             } else if let Some(index) = used {
-                self.buttons
-                    .push(Button::new(rect, Action::SettingsShortcut(index)));
+                self.buttons.push(Button {
+                    enabled: true,
+                    semantic: None,
+                    rect,
+                    action: Action::SettingsShortcut(index),
+                });
             }
         }
         draw_mouse_guide(f, selected_input);
         for (rect, input) in MOUSE_AREAS {
-            let binding = mapping
-                .owner(input)
-                .map(|(group, _)| group.title())
-                .unwrap_or("未绑定");
-            self.buttons.push(Button::named(
-                format!("binding/diagram/{input}"),
-                format!("{}，{binding}", bindings::label(input)),
+            self.buttons.push(Button {
+                enabled: true,
+                semantic: None,
                 rect,
-                Action::Binding(BindingAction::Input(input.into())),
-            ));
+                action: Action::Binding(BindingAction::Input(input.into())),
+            });
         }
         for i in 0..row_count {
             let rect = row_rect(i);
@@ -2048,28 +2159,12 @@ impl Ui {
                 rounded_all_corners(f, rect, control(true), 5., 0.);
                 f.rect([rect[0], y + 6., 2., 14.], color(INPUT_SELECTED, 0.9));
             }
-            let row_name = if let Some(&group) = Shortcut::ALL.get(i) {
-                let keys = mapping
-                    .get(group)
-                    .iter()
-                    .map(|input| bindings::label(input))
-                    .collect::<Vec<_>>()
-                    .join("、");
-                format!(
-                    "{}，{}",
-                    group.title(),
-                    if keys.is_empty() { "未绑定" } else { &keys }
-                )
-            } else {
-                let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
-                format!("{title}，{key}")
-            };
-            self.buttons.push(Button::named(
-                format!("binding/row/{i}"),
-                row_name,
+            self.buttons.push(Button {
+                enabled: true,
+                semantic: None,
                 rect,
-                Action::SettingsShortcut(i),
-            ));
+                action: Action::SettingsShortcut(i),
+            });
             if let Some(&group) = Shortcut::ALL.get(i) {
                 let inputs = mapping.get(group);
                 let captions: Vec<_> = inputs
@@ -2117,12 +2212,12 @@ impl Ui {
                         [x + 2., y + 21., (w - 5.).max(3.), 0.75],
                         color(INPUT_SELECTED, 0.65),
                     );
-                    self.buttons.push(Button::named(
-                        format!("binding/edit/{i}/{slot}"),
-                        format!("{}，{}，第{}个绑定", group.title(), caption, slot + 1),
-                        hit,
-                        Action::Binding(BindingAction::Edit(group, slot)),
-                    ));
+                    self.buttons.push(Button {
+                        enabled: true,
+                        semantic: None,
+                        rect: hit,
+                        action: Action::Binding(BindingAction::Edit(group, slot)),
+                    });
                     x += w;
                 }
                 if inputs.is_empty() {
@@ -2154,12 +2249,12 @@ impl Ui {
                     false,
                 );
                 if !full {
-                    self.buttons.push(Button::named(
-                        format!("binding/add/{i}"),
-                        format!("{}，添加绑定", group.title()),
-                        add,
-                        Action::Binding(BindingAction::Edit(group, inputs.len())),
-                    ));
+                    self.buttons.push(Button {
+                        enabled: true,
+                        semantic: None,
+                        rect: add,
+                        action: Action::Binding(BindingAction::Edit(group, inputs.len())),
+                    });
                 }
             } else {
                 let (key, title, _) = FIXED_GUIDE[i - Shortcut::ALL.len()];
@@ -2246,12 +2341,12 @@ impl Ui {
                     14.,
                     true,
                 );
-                self.buttons.push(Button::named(
-                    format!("binding/tool/{i}"),
-                    text,
+                self.buttons.push(Button {
+                    enabled: true,
+                    semantic: None,
                     rect,
-                    Action::Binding(action),
-                ));
+                    action: Action::Binding(action),
+                });
             }
         } else {
             let (key, description) = if let Some(input) = hovered.filter(|s| group_for(s).is_none())

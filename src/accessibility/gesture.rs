@@ -54,6 +54,18 @@ impl Gestures {
         }
     }
     pub fn tick(&mut self, now: u64) -> Vec<Action> {
+        if self.contacts.is_empty() {
+            if let Some((time, fingers, x, y)) = self.previous_tap
+                && now.saturating_sub(time) > 400
+            {
+                self.previous_tap = None;
+                return if fingers == 1 {
+                    vec![Action::Explore(x, y)]
+                } else {
+                    vec![]
+                };
+            }
+        }
         if self.contacts.is_empty() || self.contacts.iter().any(|c| !c.down) || self.consumed {
             return vec![];
         }
@@ -84,9 +96,9 @@ impl Gestures {
                     self.moved = false;
                     self.exploring = false;
                     self.hold = false;
-                    self.double = self.previous_tap.is_some_and(|(time, n, px, py)| {
-                        n == 1 && now.saturating_sub(time) <= 400 && (x - px).hypot(y - py) < 64.
-                    });
+                    self.double = self
+                        .previous_tap
+                        .is_some_and(|(time, n, _, _)| n == 1 && now.saturating_sub(time) <= 400);
                 }
                 if self.contacts.iter().any(|c| c.id == id) {
                     return result;
@@ -124,6 +136,7 @@ impl Gestures {
                 }
                 // Move after an initial hold is exploration, not a swipe or click.
                 if self.fingers == 1
+                    && !self.double
                     && self.moved
                     && now.saturating_sub(self.started) >= 250
                     && !self.consumed
@@ -143,6 +156,9 @@ impl Gestures {
                         result.push(Action::SkipHoldEnd);
                     }
                     if self.contacts.iter().all(|c| !c.down) {
+                        if self.consumed || self.exploring {
+                            self.previous_tap = None;
+                        }
                         if !self.consumed && !self.exploring {
                             if dx.abs().max(dy.abs()) > 32. {
                                 let direction = if dx.abs() > dy.abs() {
@@ -173,9 +189,6 @@ impl Gestures {
                                 self.previous_tap = None;
                             } else {
                                 self.previous_tap = Some((now, self.fingers, x, y));
-                                if self.fingers == 1 {
-                                    result.push(Action::Explore(x, y));
-                                }
                             }
                         }
                         self.contacts.clear();
@@ -201,15 +214,29 @@ mod tests {
     fn double_tap_confirms_without_advancing_on_first_tap() {
         let mut g = Gestures::default();
         g.update(1, Phase::Start, 10., 10., 0);
-        assert_eq!(
-            g.update(1, Phase::End, 10., 10., 50),
-            vec![Action::Explore(10., 10.)]
-        );
+        assert_eq!(g.update(1, Phase::End, 10., 10., 50), vec![]);
         g.update(2, Phase::Start, 10., 10., 100);
         assert_eq!(
             g.update(2, Phase::End, 10., 10., 160),
             vec![Action::Confirm]
         );
+    }
+    #[test]
+    fn one_tap_explores_after_double_tap_deadline_and_double_tap_anywhere_only_confirms() {
+        let mut g = Gestures::default();
+        g.update(1, Phase::Start, 10., 10., 0);
+        assert!(g.update(1, Phase::End, 10., 10., 50).is_empty());
+        assert!(g.tick(450).is_empty());
+        assert_eq!(g.tick(451), vec![Action::Explore(10., 10.)]);
+        assert!(g.tick(500).is_empty());
+        g.update(2, Phase::Start, 500., 500., 600);
+        g.update(2, Phase::End, 500., 500., 650);
+        g.update(3, Phase::Start, 600., 600., 700);
+        assert_eq!(
+            g.update(3, Phase::End, 600., 600., 750),
+            vec![Action::Confirm]
+        );
+        assert!(g.tick(1200).is_empty());
     }
     #[test]
     fn cancel_releases_skip_hold() {

@@ -193,6 +193,14 @@ impl State {
         }
         options
     }
+    fn write_marker(folder: &Path, id: &str) -> std::io::Result<()> {
+        fs::create_dir_all(folder)?;
+        fs::File::create(folder.join(id))?;
+        // Close the handle before committing the console's save volume.
+        #[cfg(target_os = "horizon")]
+        clannad_remake::switch::commit_saves()?;
+        Ok(())
+    }
     fn toggle_favorite(&mut self) -> std::io::Result<()> {
         let Some(id) = self.visible_frame_id() else {
             return Ok(());
@@ -202,12 +210,13 @@ impl State {
             match fs::remove_file(path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
                 _ => {
+                    #[cfg(target_os = "horizon")]
+                    clannad_remake::switch::commit_saves()?;
                     self.favorites.remove(id);
                 }
             }
         } else {
-            fs::create_dir_all(&self.favorite_dir)?;
-            fs::File::create(path)?;
+            Self::write_marker(&self.favorite_dir, id)?;
             self.favorites.insert(id);
         }
         self.playing = false;
@@ -348,9 +357,7 @@ impl State {
             if let Some(&id) = ALBUM.by_texture.get(&q.texture) {
                 if !self.seen.contains(id) {
                     // One immutable marker per resource also merges sightings from other instances.
-                    if let Err(e) = fs::create_dir_all(&self.folder)
-                        .and_then(|_| fs::File::create(self.folder.join(id)))
-                    {
+                    if let Err(e) = Self::write_marker(&self.folder, id) {
                         eprintln!("无法保存 CG 鉴赏记录 {id}：{e}");
                         self.retry = Some(Instant::now());
                         return;
@@ -526,39 +533,6 @@ impl State {
     }
 }
 impl Ui {
-    pub(super) fn accessibility_gallery_control(&self,control:&Control)->Option<(String,String)> {
-        let s=&self.cg_gallery;
-        let name=match control {
-            Control::Group(index)=>ALBUM.groups.get(*index)?.title.to_owned(),
-            Control::Person(index)=>format!("人物范围，{}", index.map_or("全部人物".into(), |i| format!("第{}位人物", i + 1))),
-            Control::Frame(index)=>format!("第{}张图片",index+1),
-            Control::Step(direction)=>if *direction<0{"上一张"}else{"下一张"}.into(),
-            Control::Rotate=>if s.playing{"停止轮播"}else{"开始轮播"}.into(),
-            Control::Enlarge=>if s.full{"返回相簿"}else{"放大图片"}.into(),
-            Control::Clean=>if s.clean{"显示界面"}else{"隐藏界面"}.into(),
-            Control::Open(picker)=>match picker {Picker::Person=>"人物范围".into(),Picker::Scope=>format!("显示范围，{}",if s.show_locked{"全部场景"}else{"已解锁"}),
-                Picker::Version=>format!("画面版本，{}",if s.original{"原版"}else{"重绘"})},
-            Control::Choose(picker,value)=>match picker {Picker::Person=>if *value{"人物筛选开启"}else{"全部人物"},Picker::Scope=>if *value{"全部场景"}else{"已解锁"},Picker::Version=>if *value{"原版"}else{"重绘"}}.into(),
-            Control::OnlyFavorites=>if s.only_favorites{"仅收藏，已开启"}else{"仅收藏，已关闭"}.into(),
-            Control::Favorite=>"收藏当前图片".into(),
-            Control::ResetFilters=>"重置筛选".into(),
-            Control::Dismiss=>return None,
-        };
-        Some((format!("gallery/{control:?}"),name))
-    }
-    pub(super) fn accessibility_gallery_targets(&self)->Vec<accessibility::Target>{
-        let s=&self.cg_gallery;
-        if s.clean{return vec![accessibility::Target {id:"gallery/show".into(),name:"显示界面".into(),rect:[0.,0.,1280.,720.],action:Action::Gallery(Control::Clean)}];}
-        if s.full || s.picker.is_some(){return vec![];}
-        s.visible_groups().iter().enumerate().map(|(position,&index)|accessibility::Target {
-            id:format!("gallery/{:?}",Control::Group(index)),name:ALBUM.groups[index].title.into(),
-            rect:[0.,109.+(position as f32-s.offset as f32)*72.,266.,72.],action:Action::Gallery(Control::Group(index)),
-        }).collect()
-    }
-    pub(super) fn accessibility_gallery_reveal(&mut self,index:usize){
-        let s=&mut self.cg_gallery;
-        if let Some(pos)=s.visible_groups().iter().position(|&i|i==index){s.offset=s.offset.clamp(pos.saturating_sub(VISIBLE-1),pos);}
-    }
     pub(super) fn enter_cg_gallery(&mut self) {
         self.cg_gallery.enter(!self.settings.no_window_animation);
         self.cg_gallery.original = self.settings.original_art;
@@ -636,7 +610,6 @@ impl Ui {
                     self.toggle_gallery_original();
                 }
             }
-            Control::Choose(Picker::Person, _) => {}
             Control::OnlyFavorites => {
                 s.only_favorites = !s.only_favorites;
                 s.calibrate();
@@ -655,7 +628,7 @@ impl Ui {
                 s.person = None;
                 s.calibrate();
             }
-            Control::Dismiss => {}
+            Control::Choose(Picker::Person, _) | Control::Dismiss => {}
         }
     }
     pub(super) fn gallery_wheel(&mut self, y: f32) {

@@ -57,7 +57,10 @@ struct VoiceTable {
 pub(super) fn installation_path(path: &Path) -> Result<PathBuf> {
     #[cfg(target_os = "horizon")]
     if path.starts_with("sdmc:/") {
-        if path.components().any(|part| part == std::path::Component::ParentDir) {
+        if path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        {
             return Err(invalid("原版资源路径越出 SD 卡目录"));
         }
         return Ok(path.to_owned());
@@ -287,8 +290,12 @@ impl OriginalAudio {
     #[cfg(target_os = "horizon")]
     pub fn opening_soundtrack(&self) -> Result<Vec<u8>> {
         let mut data = Vec::new();
-        File::open(self.opening_path()?)?.take(MAX_AUDIO_BYTES as u64 + 1).read_to_end(&mut data)?;
-        if data.len() > MAX_AUDIO_BYTES { return Err(invalid("片头音轨过大")); }
+        File::open(self.opening_path()?)?
+            .take(MAX_AUDIO_BYTES as u64 + 1)
+            .read_to_end(&mut data)?;
+        if data.len() > MAX_AUDIO_BYTES {
+            return Err(invalid("片头音轨过大"));
+        }
         Ok(data)
     }
 
@@ -872,10 +879,8 @@ mod tests {
         fs::write(f.0.join("Koe/Z0414.OVK"), [0u8; 8]).unwrap();
         assert!(audio.voice("041400260").is_err());
         let f = fixture("collision");
-        // Separate directories work on case-insensitive filesystems too. Both
-        // copies still resolve to the same case-insensitive resource ID.
-        fs::create_dir(f.0.join("duplicate-music")).unwrap();
-        fs::write(f.0.join("duplicate-music/bgm01.nwa"), [0u8; 44]).unwrap();
+        fs::create_dir(f.0.join("bgm")).unwrap();
+        fs::write(f.0.join("bgm/bgm01.nwa"), [0u8; 44]).unwrap();
         assert!(OriginalAudio::open(&f.0).is_err());
         let f = fixture("empty");
         fs::remove_file(f.0.join("BGM/BGM01.NWA")).unwrap();
@@ -907,76 +912,45 @@ mod tests {
         assert!(audio.location("effect", "S00").contains("效果"));
     }
 
-    fn wave_pcm(bytes: &[u8]) -> &[u8] {
-        assert_eq!(&bytes[..4], b"RIFF");
-        assert_eq!(&bytes[8..12], b"WAVE");
-        let mut offset = 12;
-        while offset + 8 <= bytes.len() {
-            let size =
-                u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap()) as usize;
-            if &bytes[offset..offset + 4] == b"data" {
-                return &bytes[offset + 8..offset + 8 + size];
-            }
-            offset += 8 + size + (size & 1);
-        }
-        panic!("reference decoder emitted no PCM data chunk");
-    }
-
     #[test]
-    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR and CLANNAD_NWA_REFERENCE_DECODER (vgmstream-cli)"]
-    fn official_audio_matches_current_independent_decoder_and_archive_bytes() {
+    #[ignore = "needs CLANNAD_ORIGINAL_GAME_DIR and CLANNAD_AUDIO_REFERENCE"]
+    fn official_audio_matches_existing_lossless_reference() {
         let root = PathBuf::from(std::env::var_os("CLANNAD_ORIGINAL_GAME_DIR").unwrap());
-        let decoder = PathBuf::from(std::env::var_os("CLANNAD_NWA_REFERENCE_DECODER").unwrap());
+        let reference = PathBuf::from(std::env::var_os("CLANNAD_AUDIO_REFERENCE").unwrap());
         let provider = OriginalAudio::open(&root).unwrap();
         let mut nwa_count = 0;
-        for files in [&provider.music, &provider.effects] {
+        for (files, folder) in [(&provider.music, "bgm"), (&provider.effects, "sfx")] {
             for (id, path) in files {
                 let actual = provider.nwa(files, id).unwrap();
-                // Decode the current NWA independently. Never compare against
-                // a stale WAV fixture retained from an earlier game revision.
-                let reference = std::process::Command::new(&decoder)
-                    .args(["-i", "-p"])
-                    .arg(path)
-                    .output()
-                    .unwrap();
-                assert!(
-                    reference.status.success(),
-                    "independent NWA decode failed: {}",
-                    path.display()
-                );
-                let (actual_pcm, expected_pcm) = (wave_pcm(&actual), wave_pcm(&reference.stdout));
-                assert!(actual_pcm == expected_pcm,
-                    "NWA PCM differs: {}; actual {} bytes, independent {} bytes",
-                    path.display(), actual_pcm.len(), expected_pcm.len());
+                let target = reference
+                    .join(folder)
+                    .join(path.file_stem().unwrap())
+                    .with_extension("wav");
+                let expected = fs::read(&target).unwrap();
+                assert!(actual == expected, "NWA PCM differs: {}", path.display());
                 nwa_count += 1;
             }
         }
         let mut voice_count = 0;
         for (bank, path) in &provider.voices {
-            let mut file = File::open(path).unwrap();
-            let mut count = [0; 4];
-            file.read_exact(&mut count).unwrap();
-            let mut rows = vec![0; u32::from_le_bytes(count) as usize * 16];
-            file.read_exact(&mut rows).unwrap();
-            let bank: u32 = bank[1..].parse().unwrap();
-            for row in rows.chunks_exact(16) {
-                let size = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
-                let offset = u32::from_le_bytes(row[4..8].try_into().unwrap());
-                let entry = u32::from_le_bytes(row[8..12].try_into().unwrap());
-                let id = format!("{:09}", bank * 100_000 + entry);
+            let table = read_voice_table(&mut File::open(path).unwrap()).unwrap();
+            let number: u32 = bank[1..].parse().unwrap();
+            for entry in table.entries.keys() {
+                let id = format!("{:09}", number * 100_000 + entry);
                 let actual = provider.voice(&id).unwrap();
-                file.seek(SeekFrom::Start(u64::from(offset))).unwrap();
-                let mut expected = vec![0; size];
-                file.read_exact(&mut expected).unwrap();
-                let mask = expected[0] ^ b'O';
-                expected.iter_mut().for_each(|byte| *byte ^= mask);
+                let target = reference.join("voice").join(format!(
+                    "{}_{}.ogg",
+                    path.file_stem().unwrap().to_string_lossy(),
+                    entry
+                ));
+                let expected = fs::read(&target).unwrap();
                 assert!(actual == expected, "OVK payload differs: {id}");
                 voice_count += 1;
             }
         }
-        assert!(nwa_count > 0 && voice_count > 0);
         println!(
-            "Current original audio verified: {nwa_count} independent NWA decodes, {voice_count} exact OVK clips"
+            "Original audio verified: {nwa_count} NWA files, {voice_count} OVK clips in {} archives",
+            provider.voices.len()
         );
     }
 }

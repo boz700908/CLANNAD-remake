@@ -23,7 +23,11 @@ pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, engine
         f,
         b,
         "tl-hide-directory",
-        if cfg!(target_os = "horizon") { "←" } else { "‹" },
+        if cfg!(target_os = "horizon") {
+            "←"
+        } else {
+            "‹"
+        },
         [w - 34., 75., 25., 26.],
         Control::Directory,
         false,
@@ -357,12 +361,7 @@ pub(super) fn details(
         UiIcon::Forward,
         color(white, 1.),
     );
-    b.push(Button::named(
-        "timeline/details/read",
-        action,
-        read,
-        Action::Timeline(Control::Read),
-    ));
+    hit(b, read, read, Control::Read);
     let close = [1230., y + 14., 36., 36.];
     if contains(close, pointer) {
         rounded_all_corners(f, close, color([223, 231, 219], 1.), 18., 0.);
@@ -372,12 +371,7 @@ pub(super) fn details(
         UiIcon::Close,
         color([86, 115, 98], 1.),
     );
-    b.push(Button::named(
-        "timeline/details/close",
-        "关闭详情",
-        close,
-        Action::Timeline(Control::Blank),
-    ));
+    hit(b, close, close, Control::Blank);
     if masked {
         label(
             f,
@@ -431,12 +425,7 @@ pub(super) fn details(
         15.,
         ink(if saved { [128, 88, 23] } else { PAPER_INK }),
     );
-    b.push(Button::named(
-        "timeline/details/favorite",
-        favorite,
-        star,
-        Action::Timeline(Control::Favorite),
-    ));
+    hit(b, star, star, Control::Favorite);
     let entry = engine.node_by_id(&MAP.nodes[i].entry_message);
     let voice = if let Some(l) = line {
         l.voice.as_ref()
@@ -456,18 +445,12 @@ pub(super) fn details(
             UiIcon::Listen
         };
         f.icon([885., y + 23., 18., 18.], icon, color(PAPER_INK, 1.));
-        if Audio::voice_available(id) {
-            b.push(Button::named(
-                "timeline/details/voice",
-                if playing {
-                    "停止语音"
-                } else {
-                    "播放语音"
-                },
-                rect,
-                Action::HistoryVoice(id.clone()),
-            ));
-        }
+        b.push(Button {
+            enabled: true,
+            semantic: None,
+            rect,
+            action: Action::HistoryVoice(id.clone()),
+        });
     }
     let status = if i == s.current {
         "当前位置"
@@ -534,7 +517,7 @@ pub(super) fn details(
                 if s.hidden(target) {
                     "未探索场景"
                 } else {
-                    caption(&MAP.nodes[target].accessible_title)
+                    caption(&MAP.nodes[target].title)
                 }
             ),
             Control::Target(target),
@@ -628,16 +611,17 @@ pub(super) fn details(
             c.clone(),
             true,
         );
-        if let Some(button) = b.last_mut() {
-            button.semantic = Some((format!("timeline/details/link/{c:?}"), text.clone()));
-        }
     }
     if pages > 1 {
         detail_button(
             f,
             b,
             "tl-detail-prev",
-            if cfg!(target_os = "horizon") { "←" } else { "‹" },
+            if cfg!(target_os = "horizon") {
+                "←"
+            } else {
+                "‹"
+            },
             [1092., y + 62., 34., 31.],
             Control::DetailPage(-1),
             s.detail_page > 0,
@@ -654,7 +638,11 @@ pub(super) fn details(
             f,
             b,
             "tl-detail-next",
-            if cfg!(target_os = "horizon") { "→" } else { "›" },
+            if cfg!(target_os = "horizon") {
+                "→"
+            } else {
+                "›"
+            },
             [1208., y + 62., 34., 31.],
             Control::DetailPage(1),
             s.detail_page + 1 < pages,

@@ -48,12 +48,7 @@ fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32,
             h / 2.,
             if e.focused { 1.5 } else { 1. },
         );
-        b.push(Button::named(
-            "timeline/search",
-            "搜索场景、人物或台词",
-            r,
-            Action::Timeline(Control::Search),
-        ));
+        hit(b, r, r, Control::Search);
     } else if hover {
         rounded_all_corners(f, trigger, color(HOVER, 1.), h / 2., 0.);
     }
@@ -64,12 +59,7 @@ fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32,
         UiIcon::Search,
         color(if hover || open { JADE } else { PAPER_INK }, 1.),
     );
-    b.push(Button::named(
-        "timeline/search",
-        "搜索场景、人物或台词",
-        trigger,
-        Action::Timeline(Control::SearchIcon),
-    ));
+    hit(b, trigger, r, Control::SearchIcon);
     if w < 82. {
         return;
     }
@@ -137,12 +127,7 @@ fn search_field(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, pointer: (f32,
             UiIcon::Close,
             color(PAPER_INK, 1.),
         );
-        b.push(Button::named(
-            "timeline/search/erase",
-            "清除搜索",
-            erase,
-            Action::Timeline(Control::EraseQuery),
-        ));
+        hit(b, erase, r, Control::EraseQuery);
     }
 }
 
@@ -188,12 +173,7 @@ pub(super) fn toolbar(
             15.,
             ink(if active || hover { JADE } else { PAPER_INK }),
         );
-        b.push(Button::named(
-            key,
-            format!("{text}，{}", if active { "开启" } else { "关闭" }),
-            rect,
-            Action::Timeline(action),
-        ));
+        hit(b, rect, rect, action);
         let mid = x + width / 2.;
         if active || hover {
             let half = (width / 2. - 9.) * if active { 1. } else { 0.62 };
@@ -233,12 +213,7 @@ pub(super) fn toolbar(
         6.,
         0.,
     );
-    b.push(Button::named(
-        "timeline/shield",
-        format!("防剧透，{}", if e.shield { "开启" } else { "关闭" }),
-        shield,
-        Action::Timeline(Control::Shield),
-    ));
+    hit(b, shield, shield, Control::Shield);
 
     let exit = [1130., 12., 146., 40.];
     let hover = contains(exit, pointer);
@@ -261,12 +236,7 @@ pub(super) fn toolbar(
         16.,
         ink(rgb),
     );
-    b.push(Button::named(
-        "timeline/back",
-        back,
-        exit,
-        Action::Timeline(Control::Exit),
-    ));
+    hit(b, exit, exit, Control::Exit);
 }
 
 pub(super) fn progress(f: &mut Frame, id: &str, y: f32, clip: Rect, count: Progress) {
@@ -397,14 +367,7 @@ pub(super) fn results(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, engine: 
             ink(TEXT),
         );
         f.text.last_mut().unwrap().clip = Some(clip);
-        if let Some(rect) = intersect(r, area) {
-            b.push(Button::named(
-                format!("timeline/result/{index}"),
-                format!("{meta}，{title}"),
-                rect,
-                Action::Timeline(Control::Result(index)),
-            ));
-        }
+        hit(b, r, area, Control::Result(index));
     }
     let height = RESULT_HEIGHT * e.results.len() as f32;
     if height > area[3] {

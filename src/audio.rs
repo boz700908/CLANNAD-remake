@@ -1,5 +1,12 @@
+use rodio::{Decoder, Player, Source};
+#[cfg(not(target_os = "horizon"))]
+use rodio::{DeviceSinkBuilder, MixerDeviceSink};
+// The Switch: rodio has no output backend there; its mixer feeds audout (audio/horizon.rs).
+#[cfg(target_os = "horizon")]
+mod horizon;
 use anyhow::Context;
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
+#[cfg(target_os = "horizon")]
+use horizon::HorizonOutput as MixerDeviceSink;
 use std::{borrow::Cow, io::Cursor};
 mod decoder;
 mod music;
@@ -12,7 +19,8 @@ pub(crate) mod sources;
 use clannad_remake::movies::TV_ENDING;
 use music::MusicSource;
 pub use settings::{
-    AudioBus, AudioSettings, VOICE_CHARACTERS, actor_group, voice_actor, voice_preview_id,
+    AudioBus, AudioSettings, VOICE_CHARACTERS, actor_group, seed_voice_metadata, voice_actor,
+    voice_preview_id,
 };
 pub(crate) use sources::take_failure as take_source_failure;
 include!(concat!(env!("OUT_DIR"), "/voice_assets.rs"));
@@ -21,6 +29,15 @@ const PAUSE_MENU_MUSIC_GAIN: f32 = 0.60;
 const PAUSE_MENU_FADE_MS: f32 = 250.;
 const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
 const MUSIC_SWITCH_MS: f32 = 100.;
+
+// Clamp to the target so interrupted fades reverse from their current level.
+fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
+    match kind {
+        0 => (include_bytes!("../assets/accessibility/enter.wav"), 4.),
+        1 => (include_bytes!("../assets/accessibility/menu.wav"), 2.),
+        _ => (include_bytes!("../assets/accessibility/select.wav"), 12.),
+    }
+}
 
 // Clamp to the target so interrupted fades reverse from their current level.
 fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
@@ -137,11 +154,15 @@ impl Audio {
     }
     pub fn new() -> Self {
         let mut result = Self::inactive();
-        result.device = match DeviceSinkBuilder::open_default_sink() {
-            Ok(mut device) => {
-                device.log_on_drop(false);
-                Some(device)
-            }
+        #[cfg(not(target_os = "horizon"))]
+        let opened = DeviceSinkBuilder::open_default_sink().map(|mut device| {
+            device.log_on_drop(false);
+            device
+        });
+        #[cfg(target_os = "horizon")]
+        let opened = MixerDeviceSink::open();
+        result.device = match opened {
+            Ok(device) => Some(device),
             Err(error) => {
                 eprintln!("Audio device unavailable: {error}");
                 None
@@ -310,28 +331,6 @@ impl Audio {
             self.play_hover(bytes, "assets/audio/menu-hover.wav");
         }
     }
-    pub fn accessibility_feedback(&mut self, kind: u8) {
-        if !cfg!(feature = "accessibility") {
-            return;
-        }
-        let bytes: &'static [u8] = match kind {
-            0 => include_bytes!("../assets/accessibility/enter.wav"),
-            1 => include_bytes!("../assets/accessibility/menu.wav"),
-            _ => include_bytes!("../assets/accessibility/select.wav"),
-        };
-        let Some(device) = &self.device else {
-            return;
-        };
-        if let Ok(source) = decode_audio(Cow::Borrowed(bytes)) {
-            if let Some(previous) = self.accessibility_sound.take() {
-                previous.stop();
-            }
-            let player = Player::connect_new(device.mixer());
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
-            player.append(source.amplify(2.));
-            self.accessibility_sound = Some(player);
-        }
-    }
     fn play_hover(&mut self, bytes: impl AsRef<[u8]> + Send + Sync + 'static, asset: &'static str) {
         self.hover_asset = asset;
         if let Some(old) = self.choice_hover.take() {
@@ -427,11 +426,7 @@ impl Audio {
         let loaded = if let Some((_, source)) = &self.decoded_music {
             Ok(source.clone())
         } else {
-            let bytes = music_bytes(theme);
-            if theme == "OP00" && bytes.is_empty() {
-                return;
-            }
-            MusicSource::decode(bytes, music::specification(theme))
+            MusicSource::decode(music_bytes(theme), music::specification(theme))
         };
         self.install_score(loaded, elapsed_ms, looping);
     }
@@ -462,9 +457,7 @@ impl Audio {
                 self.music = Some(player);
             }
             Err(error) => {
-                if theme != "OP00" {
-                    eprintln!("Music decode failed: {error}");
-                }
+                eprintln!("Music decode failed: {error}");
                 sources::failed("music", theme, &error);
             }
         }
@@ -838,13 +831,6 @@ impl Audio {
     pub fn speaking(&self) -> bool {
         self.voice_output_gain() > 0. && self.voice.as_ref().is_some_and(|v| !v.empty())
     }
-    /// Only this line's actual player can delay its TTS, never a preview or an old voice.
-    pub fn speaking_clip(&self, id: &str) -> bool {
-        self.voice_id.as_deref() == Some(id) && self.speaking()
-    }
-    pub fn voice_available(id: &str) -> bool {
-        voice_available(id).unwrap_or(false)
-    }
     pub fn set_outdoor_ambience(&mut self, enabled: bool) {
         self.nature_enabled = enabled;
         if let Some(nature) = &self.nature {
@@ -943,6 +929,13 @@ impl Audio {
         self.refresh_mix();
     }
 
+    /// The Switch's HOME menu and sleep: stop feeding audout until the game is back.
+    #[cfg(target_os = "horizon")]
+    pub fn pause_output(&self, paused: bool) {
+        if let Some(device) = &self.device {
+            device.set_paused(paused);
+        }
+    }
     pub fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         self.refresh_mix();
@@ -1054,6 +1047,9 @@ impl Audio {
     }
 
     fn refresh_mix(&self) {
+        if let Some(player) = &self.accessibility_sound {
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
+        }
         if let Some((_, player)) = &self.album {
             player.set_volume(self.album_output_gain());
         }
@@ -1092,9 +1088,6 @@ impl Audio {
         }
         if let Some(player) = &self.choice_hover {
             player.set_volume(self.choice_hover_gain());
-        }
-        if let Some(player) = &self.accessibility_sound {
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
         }
     }
 }
@@ -1386,9 +1379,12 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
+    #[ignore = "requires local original-audio fixtures"]
     fn hover_clip_is_short_and_obeys_system_master_and_focus_mutes() {
-        let source = decode_audio(effect_data("S00").expect("original choice effect")).unwrap();
+        let source = Decoder::try_from(Cursor::new(
+            std::fs::read("assets/audio/choice-hover.wav").expect("local original effect fixture"),
+        ))
+        .unwrap();
         let duration = source.total_duration().unwrap().as_millis();
         assert!((80..=110).contains(&duration));
         assert!(source.into_iter().any(|sample| sample.abs() > 0.01));
@@ -1555,7 +1551,7 @@ mod tests {
         assert_eq!(audio.music_output_gain(), 0.1);
     }
     #[test]
-    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
+    #[ignore = "requires local original-audio fixtures"]
     fn april27_added_voice_clips_decode_to_audio_samples() {
         let score: serde_json::Value =
             serde_json::from_str(include_str!("../assets/direction/opening.json")).unwrap();
@@ -1564,7 +1560,7 @@ mod tests {
             .unwrap()
             .iter()
             .filter(|s| {
-                let file = s["source"]["file"].as_str().unwrap_or_default();
+                let file = s["source"]["file"].as_str().unwrap();
                 s["kind"] == "voice"
                     && (["seen1427.ss", "seen4427.ss", "seen6427.ss", "seen6727.ss"]
                         .contains(&file)
@@ -1573,19 +1569,17 @@ mod tests {
             })
             .map(|s| s["clip_id"].as_str().unwrap())
             .collect();
-        assert!(
-            !clips.is_empty(),
-            "current score must retain the April 27 voice paths"
-        );
+        assert_eq!(clips.len(), 1135);
         for id in clips {
-            let bytes = voice_data(id).unwrap_or_else(|| panic!("missing original voice {id}"));
+            let bytes = std::fs::read(format!("assets/audio/voice-{id}.ogg"))
+                .expect("local original voice fixture");
             let mut decoder = Decoder::try_from(Cursor::new(bytes)).unwrap();
             assert!(decoder.next().is_some(), "empty voice {id}");
         }
     }
 
     #[test]
-    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
+    #[ignore = "requires a complete local original-audio fixture"]
     fn every_retained_voice_clip_decodes_to_audio_samples() {
         let story =
             clannad_remake::story::Engine::parse(include_str!("../assets/story/opening.json"))
@@ -1610,19 +1604,20 @@ mod tests {
         );
         assert_eq!(clips.len(), VOICE_IDS.len());
         for id in clips {
-            let data = voice_data(id).unwrap_or_else(|| panic!("missing original voice {id}"));
+            let data = std::fs::read(format!("assets/audio/voice-{id}.ogg"))
+                .expect("local original voice fixture");
             let mut decoder = Decoder::try_from(Cursor::new(data)).unwrap();
             assert!(decoder.next().is_some(), "empty voice {id}");
         }
     }
 
     #[test]
-    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
+    #[ignore = "requires a complete local original-audio fixture"]
     fn every_opening_music_track_decodes_to_audio_samples() {
         for data in [
-            music_bytes("fantasy"),
-            music_bytes("town"),
-            music_bytes("nagisa"),
+            std::fs::read("assets/audio/fantasy.ogg").expect("local original music fixture"),
+            std::fs::read("assets/audio/town.ogg").expect("local original music fixture"),
+            std::fs::read("assets/audio/nagisa.ogg").expect("local original music fixture"),
         ] {
             assert!(
                 Decoder::try_from(Cursor::new(data))
@@ -1634,7 +1629,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires CLANNAD_ORIGINAL_GAME_DIR"]
+    #[ignore = "requires a complete local original-audio fixture"]
     fn every_retained_music_track_keeps_the_original_pcm_timebase_and_loop_point() {
         assert!(!music::specifications().is_empty());
         for spec in music::specifications() {

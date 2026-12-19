@@ -212,6 +212,33 @@ fn scene_for(engine: &Engine, archive: &archive::Archive, message: &str) -> Opti
 }
 
 impl Timeline {
+    pub(super) fn focus_result(&mut self, index: usize) -> Option<Hit> {
+        let hit = self.explore.results.get(index).copied()?;
+        self.library = false;
+        self.browsing = None;
+        if !self.visible[hit.node] {
+            self.folded.clear();
+            self.visible = MAP.visible(&self.folded);
+        }
+        self.explore.highlight = Some(index);
+        self.explore.line = hit.line;
+        if self.selected != Some(hit.node) {
+            self.entry.cancel();
+        }
+        self.focus(hit.node);
+        self.accessible_reveal_scene(hit.node);
+        self.last_click = None;
+        let top = index as f32 * RESULT_HEIGHT;
+        let height = self.results_rect()[3];
+        if top < self.explore.scroll {
+            self.explore.scroll = top;
+        } else if top + RESULT_HEIGHT > self.explore.scroll + height {
+            self.explore.scroll = top + RESULT_HEIGHT - height;
+        }
+        self.scroll_results(0.);
+        Some(hit)
+    }
+
     pub(in crate::ui) fn tick_toolbar(&mut self, delta: u64, animate: bool) {
         self.explore.tick(delta, animate);
     }
@@ -380,21 +407,12 @@ impl Timeline {
         self.explore.scroll = (self.explore.scroll + dy).clamp(0., max);
     }
     pub(super) fn select_result(&mut self, index: usize, director: &Director) {
-        let Some(hit) = self.explore.results.get(index).copied() else {
+        if index >= self.explore.results.len() {
             return;
-        };
-        self.dismiss_details();
-        self.library = false;
-        self.browsing = None;
-        if !self.visible[hit.node] {
-            self.folded.clear();
-            self.visible = MAP.visible(&self.folded);
         }
-        self.explore.highlight = Some(index);
-        self.explore.line = hit.line;
+        self.dismiss_details();
         self.details = true;
-        self.focus(hit.node);
-        self.scroll_results(0.);
+        let hit = self.focus_result(index).unwrap();
         if hit.line.is_none() && !cfg!(feature = "accessibility") {
             self.prepare_entry(hit.node, director);
         }
@@ -474,6 +492,7 @@ impl Ui {
             Key::Character(text) if ctrl && text.eq_ignore_ascii_case("a") => {
                 s.explore.select_all = !s.explore.query.is_empty();
             }
+            #[cfg(not(target_os = "horizon"))]
             Key::Character(text) if ctrl && text.eq_ignore_ascii_case("v") => {
                 match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                     Ok(text) => self.timeline_insert(&text),
@@ -708,7 +727,6 @@ mod tests {
     fn filters_and_masks_cover_search_cards_library_and_detail_links() {
         let (mut ui, dir) = temporary_ui("explore-search");
         ui.perform(Action::Open(View::Timeline));
-        let before = ui.director.snapshot();
         let fork = MAP.menus["chapter1.02390"][0];
         assert!(ui.timeline.hidden(fork));
         ui.timeline_control(Control::Shield);
@@ -739,8 +757,7 @@ mod tests {
                 .any(|t| t.id.starts_with("tl-answer-") || t.id.starts_with("tl-detail-link"))
         );
         assert!(!f.quads.iter().any(|q| q.thumbnail));
-        assert!(ui.timeline.entry.confirmed().is_none());
-        assert_eq!(ui.director.snapshot(), before);
+        assert!(f.upcoming.is_empty());
         ui.timeline_control(Control::ClearSearch);
         ui.timeline_control(Control::Unfinished);
         assert!(!ui.timeline.explore.results.is_empty());

@@ -13,8 +13,6 @@ pub struct OptionDef {
 pub struct Node {
     pub id: String,
     pub title: String,
-    #[serde(skip)]
-    pub accessible_title: String,
     pub date: String,
     pub entry_message: String,
     #[serde(default)]
@@ -132,7 +130,6 @@ impl Map {
         )))
         .expect("compiled timeline");
         for node in &mut map.nodes {
-            node.accessible_title = clannad_remake::local_content::accessible_title(&node.title);
             node.title = clannad_remake::local_content::title(&node.title);
             for opt in &mut node.options {
                 opt.text = clannad_remake::local_content::title(&opt.text);

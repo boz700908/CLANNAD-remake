@@ -78,7 +78,12 @@ fn control(
     );
     f.text.last_mut().unwrap().clip = Some(r);
     if enabled {
-        buttons.push(Button::named(key, name, r, Action::Timeline(c)));
+        buttons.push(Button {
+            enabled: true,
+            semantic: None,
+            rect: r,
+            action: Action::Timeline(c),
+        });
     }
 }
 fn picture(
@@ -125,7 +130,12 @@ fn short(value: &str, width: f32, size: f32) -> String {
 }
 fn hit(buttons: &mut Vec<Button>, r: Rect, viewport: Rect, c: Control) {
     if let Some(rect) = intersect(r, viewport) {
-        buttons.push(Button::new(rect, Action::Timeline(c)));
+        buttons.push(Button {
+            enabled: true,
+            semantic: None,
+            rect,
+            action: Action::Timeline(c),
+        });
     }
 }
 fn still(f: &mut Frame, engine: &Engine, s: &Timeline, i: usize, r: Rect) {
@@ -281,6 +291,7 @@ impl Ui {
     pub(in crate::ui) fn draw_timeline(&mut self, f: &mut Frame) {
         let s = &mut self.timeline;
         let z = s.zoom;
+        f.refine_thumbnails = z >= 0.64 && !s.library && !s.dragged && s.mini_drag.is_none();
         let viewport = [s.left(), 64., 1280. - s.left(), s.bottom() - 64.];
         if s.screen_x(MAP.boundary) < s.left() {
             s.book(true);
@@ -339,11 +350,7 @@ impl Ui {
             outline(f, range, 1., [255, 226, 171]);
             hit(&mut self.buttons, r, viewport, Control::Blank);
         }
-        if cfg!(feature = "accessibility") && !s.explore.listing() {
-            s.draw_accessible_tree(f, &mut self.buttons);
-        } else {
-            panels::directory(f, &mut self.buttons, s, &self.engine);
-        }
+        panels::directory(f, &mut self.buttons, s, &self.engine);
         f.rect([s.left(), 64., viewport[2], 40.], color(PANEL, 1.));
         f.rect([s.left(), 103., viewport[2], 1.], color(RULE, 1.));
         let mut x = s.left() + 10.;
@@ -468,7 +475,11 @@ impl Ui {
         for (id, text, x, w, c, active, enabled) in [
             (
                 "minus",
-                if cfg!(target_os = "horizon") { "-" } else { "−" },
+                if cfg!(target_os = "horizon") {
+                    "-"
+                } else {
+                    "−"
+                },
                 944.,
                 38.,
                 Control::Zoom(1. / 1.22),
