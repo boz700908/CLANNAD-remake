@@ -250,6 +250,11 @@ impl Ui {
         if self.view == View::Load && !matches!(action, Some(Action::PickArchive(_))) {
             self.archive.cancel_double_click();
         }
+        if button == MouseButton::Left
+            && let Some(action) = &action
+        {
+            self.accessibility_pointer_action(action);
+        }
         let signal = action.clone().map_or(Signal::None, |a| self.perform(a));
         let result = if skip_click {
             "skip_click_consumed"

@@ -321,7 +321,25 @@ impl State {
             15.,
             p.soft,
         );
-        hot(b, r, action)
+        let caption = f.text.last().unwrap().value.clone();
+        let status = if filter {
+            if active { "已开启" } else { "已关闭" }
+        } else if active {
+            "已收藏"
+        } else {
+            "未收藏"
+        };
+        let name = if caption.contains(status) {
+            caption
+        } else {
+            format!("{caption}，{status}")
+        };
+        b.push(Button::named(
+            format!("gallery/{action:?}"),
+            name,
+            r,
+            Action::Gallery(action),
+        ));
     }
     fn people_menu(
         &self,

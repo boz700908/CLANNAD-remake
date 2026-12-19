@@ -369,7 +369,20 @@ impl State {
                 15.,
                 p.soft,
             );
-            hot(buttons, [1084., 656., 160., 40.], Control::Rotate);
+            let caption = f.text.last().unwrap().value.clone();
+            buttons.push(Button::named(
+                "gallery/Rotate",
+                format!(
+                    "{caption}，轮播{}",
+                    if self.playing {
+                        "已开启"
+                    } else {
+                        "已关闭"
+                    }
+                ),
+                [1084., 656., 160., 40.],
+                Action::Gallery(Control::Rotate),
+            ));
         }
     }
     fn viewer(&self, f: &mut Frame, buttons: &mut Vec<Button>, p: &Palette) {
