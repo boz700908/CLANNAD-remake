@@ -1343,7 +1343,7 @@ mod tests {
         );
         assert!(spoken(&mut ui).is_empty());
         ui.accessibility_note_input();
-        ui.accessibility_native_frame("row/1".into(), "确认键位置，任天堂，A 确认".into());
+        ui.accessibility_native_frame("row/1".into(),"按键设置".into(),"确认键位置，任天堂，A 确认".into(),"A 选择，B 返回".into());
         assert!(
             spoken(&mut ui)
                 .iter()
