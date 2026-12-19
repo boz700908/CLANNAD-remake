@@ -978,7 +978,11 @@ impl Renderer {
             &self.device,
             &self.queue,
             &frame.quads,
-            frame.original_pack.as_ref(),
+            frame.dialog_portrait,
+            &frame.upcoming,
+            frame.fast_forward,
+            frame.refine_thumbnails,
+            &frame.original_pack,
             frame.hd_art,
             layout.background.scale.max(scale),
         )? {
