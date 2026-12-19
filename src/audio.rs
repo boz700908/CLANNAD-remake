@@ -3,8 +3,8 @@ use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use std::{borrow::Cow, io::Cursor};
 mod decoder;
 mod music;
-mod score;
 pub(crate) mod original;
+mod score;
 use decoder::decode_audio;
 mod settings;
 pub(crate) mod setup;
@@ -21,6 +21,15 @@ const PAUSE_MENU_MUSIC_GAIN: f32 = 0.60;
 const PAUSE_MENU_FADE_MS: f32 = 250.;
 const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
 const MUSIC_SWITCH_MS: f32 = 100.;
+
+// Clamp to the target so interrupted fades reverse from their current level.
+fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
+    match kind {
+        0 => (include_bytes!("../assets/accessibility/enter.wav"), 4.),
+        1 => (include_bytes!("../assets/accessibility/menu.wav"), 2.),
+        _ => (include_bytes!("../assets/accessibility/select.wav"), 12.),
+    }
+}
 
 // Clamp to the target so interrupted fades reverse from their current level.
 fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
@@ -314,11 +323,7 @@ impl Audio {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        let bytes: &'static [u8] = match kind {
-            0 => include_bytes!("../assets/accessibility/enter.wav"),
-            1 => include_bytes!("../assets/accessibility/menu.wav"),
-            _ => include_bytes!("../assets/accessibility/select.wav"),
-        };
+        let (bytes, gain) = accessibility_clip(kind);
         let Some(device) = &self.device else {
             return;
         };
@@ -327,8 +332,9 @@ impl Audio {
                 previous.stop();
             }
             let player = Player::connect_new(device.mixer());
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
-            player.append(source.amplify(2.));
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
+            // Equalize the three CPyMO clips, whose original peaks vary sixfold.
+            player.append(source.amplify(gain));
             self.accessibility_sound = Some(player);
         }
     }
@@ -363,7 +369,9 @@ impl Audio {
         if let Some(old) = self.music.take() {
             if !matches!(theme, "OP00" | TV_ENDING)
                 && !matches!(self.theme, "OP00" | TV_ENDING)
-                && !old.is_paused() && !old.empty() && old.volume() > 0.
+                && !old.is_paused()
+                && !old.empty()
+                && old.volume() > 0.
             {
                 self.outgoing = Some((old, previous_gain));
                 self.switch_gain = 0.;
@@ -435,7 +443,12 @@ impl Audio {
             self.finish_switch();
         }
     }
-    fn install_score(&mut self, loaded: anyhow::Result<MusicSource>, elapsed_ms: u64, looping: bool) {
+    fn install_score(
+        &mut self,
+        loaded: anyhow::Result<MusicSource>,
+        elapsed_ms: u64,
+        looping: bool,
+    ) {
         let Some(device) = &self.device else { return };
         let theme = self.theme;
         match loaded {
@@ -942,7 +955,8 @@ impl Audio {
         }
         // Keep the outgoing score audible until the new PCM can crossfade.
         if self.outgoing.is_some() && !self.score_loader.busy() {
-            self.switch_gain = approach_gain(self.switch_gain, 1., delta_ms as f32 / MUSIC_SWITCH_MS);
+            self.switch_gain =
+                approach_gain(self.switch_gain, 1., delta_ms as f32 / MUSIC_SWITCH_MS);
             if self.switch_gain >= 1. {
                 self.finish_switch();
             }
@@ -1080,7 +1094,7 @@ impl Audio {
             player.set_volume(self.choice_hover_gain());
         }
         if let Some(player) = &self.accessibility_sound {
-            player.set_volume(self.settings.bus_gain(AudioBus::System, self.focused));
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
         }
     }
 }
@@ -1291,23 +1305,35 @@ fn music_bytes(theme: &str) -> Cow<'static, [u8]> {
 }
 
 #[cfg(windows)]
-pub(crate) fn verify_tv_ending_audio(expected_ms:u64)->anyhow::Result<()> {
-    let stream=decode_audio(music_bytes(TV_ENDING))?;
-    let channels=u64::from(stream.channels().get());
-    let rate=u64::from(stream.sample_rate().get());
-    anyhow::ensure!((channels,rate)==(2,48000),"TV 动画音轨格式不匹配");
-    let elapsed_ms=stream.count() as u64 * 1000 / (channels * rate);
-    anyhow::ensure!(elapsed_ms.abs_diff(expected_ms)<50,"TV 动画音轨时长不匹配：{elapsed_ms} ms");
+pub(crate) fn verify_tv_ending_audio(expected_ms: u64) -> anyhow::Result<()> {
+    let stream = decode_audio(music_bytes(TV_ENDING))?;
+    let channels = u64::from(stream.channels().get());
+    let rate = u64::from(stream.sample_rate().get());
+    anyhow::ensure!((channels, rate) == (2, 48000), "TV 动画音轨格式不匹配");
+    let elapsed_ms = stream.count() as u64 * 1000 / (channels * rate);
+    anyhow::ensure!(
+        elapsed_ms.abs_diff(expected_ms) < 50,
+        "TV 动画音轨时长不匹配：{elapsed_ms} ms"
+    );
     println!("TV_ENDING_AUDIO_OK duration_ms={elapsed_ms} source=standard.pak");
     Ok(())
 }
 
-
 fn load_music(source: &sources::Sources, theme: &str) -> std::io::Result<Cow<'static, [u8]>> {
     let spec = music::specification(theme);
-    source.load("music", &spec.resource, std::slice::from_ref(&spec.asset), None, |provider| {
-        if theme == "OP00" { provider.opening_soundtrack() } else { provider.music(&spec.resource) }
-    })
+    source.load(
+        "music",
+        &spec.resource,
+        std::slice::from_ref(&spec.asset),
+        None,
+        |provider| {
+            if theme == "OP00" {
+                provider.opening_soundtrack()
+            } else {
+                provider.music(&spec.resource)
+            }
+        },
+    )
 }
 
 pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
