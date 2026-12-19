@@ -2517,7 +2517,7 @@ impl Ui {
         self.accessibility.vibration.take()
     }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
-        use clannad_remake::accessibility::feedback::{Feedback, HapticDevice};
+        use clannad_remake::accessibility::feedback::Feedback;
         if self.accessibility.suspended {
             return;
         }
@@ -2531,7 +2531,7 @@ impl Ui {
         self.audio.accessibility_feedback(feedback.sound_kind());
         #[cfg(target_os = "horizon")]
         {
-            self.accessibility.vibration = Some(feedback.milliseconds(HapticDevice::Mobile));
+            self.accessibility.vibration = Some(feedback.milliseconds(clannad_remake::accessibility::feedback::HapticDevice::Mobile));
         }
     }
     pub fn accessibility_touch(
