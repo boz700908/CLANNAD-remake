@@ -18,15 +18,35 @@ def sign_application(app, identity):
     def run(*args):
         result = subprocess.run([str(arg) for arg in args], capture_output=True)
         if result.returncode:
-            raise RuntimeError(f"{args[0]} failed while signing the macOS application")
+            detail = result.stderr.decode("utf-8", errors="replace").strip()
+            for secret in (password, temporary_password):
+                detail = detail.replace(secret, "[redacted]")
+            raise RuntimeError(f"{args[0]} failed while signing the macOS application: {detail}")
 
     with tempfile.TemporaryDirectory(prefix="clannad-codesign-") as temporary:
         keychain = Path(temporary) / "publisher.keychain-db"
         run("security", "create-keychain", "-p", temporary_password, keychain)
         try:
             run("security", "unlock-keychain", "-p", temporary_password, keychain)
-            run("security", "import", identity.keystore, "-k", keychain, "-P", password,
-                "-T", "/usr/bin/codesign")
+            # Security.framework does not accept all modern PKCS#12 encodings.
+            # Import the same key and certificate through its PEM interface;
+            # retain the encrypted publisher store and pinned public identity.
+            private = Path(temporary) / "private.pem"
+            public_path = Path(temporary) / "publisher.pem"
+            private.touch(mode=0o600)
+            public_path.write_bytes(public)
+            env = dict(os.environ, CLANNAD_PKCS12_PASSWORD=password)
+            result = subprocess.run(["openssl", "pkcs12", "-in", str(identity.keystore),
+                "-passin", "env:CLANNAD_PKCS12_PASSWORD", "-nocerts", "-noenc",
+                "-out", str(private)], env=env, capture_output=True)
+            if result.returncode:
+                raise RuntimeError("Could not prepare the private key for the temporary macOS keychain")
+            try:
+                run("security", "import", public_path, "-k", keychain, "-t", "cert")
+                run("security", "import", private, "-k", keychain, "-t", "priv",
+                    "-f", "openssl", "-T", "/usr/bin/codesign")
+            finally:
+                private.unlink(missing_ok=True)
             run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                 "-s", "-k", temporary_password, keychain)
             run("codesign", "--force", "--deep", "--timestamp=none", "--keychain", keychain,
