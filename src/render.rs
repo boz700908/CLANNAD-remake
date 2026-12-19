@@ -255,6 +255,7 @@ pub struct Frame {
     /// Large timeline cards can sharpen in place without delaying presentation.
     pub(crate) refine_thumbnails: bool,
     pub text: Vec<Text>,
+    pub(crate) accessible_status: Vec<String>,
     pub fonts: FontPreferences,
     pub text_mode: TextMode,
     /// Quads and text from this point are composited above the main UI text.
@@ -266,6 +267,14 @@ pub struct Frame {
     pub underlay_clip: Option<Rect>,
 }
 impl Frame {
+    pub(crate) fn announce_last_text(&mut self) {
+        if cfg!(feature = "accessibility")
+            && let Some(text) = self.text.last()
+        {
+            self.accessible_status.push(text.id.clone());
+        }
+    }
+
     pub fn with_fonts(fonts: FontPreferences) -> Self {
         Self {
             fonts,
@@ -322,7 +331,12 @@ impl Frame {
         self.image(rect, UI_ICONS_TEXTURE, tint[3]);
         let quad = self.quads.last_mut().unwrap();
         let index = icon as u8;
-        quad.uv = [(index % 8) as f32 / 8., (index / 8) as f32 / 2., 1. / 8., 0.5];
+        quad.uv = [
+            (index % 8) as f32 / 8.,
+            (index / 8) as f32 / 2.,
+            1. / 8.,
+            0.5,
+        ];
         quad.tint = tint;
         quad.bottom_tint = tint;
     }
@@ -767,7 +781,11 @@ impl Renderer {
         if !self.textures.prepare(
             &self.device,
             &self.queue,
-            &frame.quads, frame.dialog_portrait, &frame.upcoming, frame.fast_forward, frame.refine_thumbnails,
+            &frame.quads,
+            frame.dialog_portrait,
+            &frame.upcoming,
+            frame.fast_forward,
+            frame.refine_thumbnails,
             &frame.original_pack,
             frame.hd_art,
             scale,
