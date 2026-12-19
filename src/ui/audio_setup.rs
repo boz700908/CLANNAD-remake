@@ -53,6 +53,7 @@ pub struct State {
     spoken_name: String,
     page_notice: String,
     notice_pending: bool,
+    feedback: Option<u8>,
     accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
     caret: usize,
@@ -134,6 +135,7 @@ impl State {
             spoken_name: String::new(),
             page_notice: String::new(),
             notice_pending: true,
+            feedback: None,
             accessible_clipboard: Default::default(),
             caret: path.len(),
             path,
@@ -409,6 +411,16 @@ impl State {
         false
     }
     fn activate(&mut self, control: Control) -> bool {
+        if cfg!(feature = "accessibility") {
+            self.feedback = Some(if self.disabled_controls.contains(&control) {
+                1
+            } else if matches!(control, Control::Text(_) | Control::Status) {
+                2
+            } else {
+                0
+            });
+        }
+
         if self.disabled_controls.contains(&control) {
             return false;
         }
@@ -815,6 +827,9 @@ impl State {
             self.speech.automatic(description, now);
         }
     }
+    pub fn take_accessibility_feedback(&mut self) -> Option<u8> {
+        self.feedback.take()
+    }
     fn accessible_controls(&self) -> Vec<Control> {
         // The rendered buttons own geometry and availability. A candidate list
         // is one scrolling block whose internal order comes from its model.
@@ -897,6 +912,7 @@ impl State {
             }
             let at = controls.iter().position(|c| *c == current).unwrap_or(0);
             let next = controls[(at as i32 + delta).rem_euclid(controls.len() as i32) as usize];
+            self.feedback = Some(if next == current { 1 } else { 2 });
             self.accessible_focus = Some(next);
             if let Control::Candidate(index) = next {
                 if index < self.candidate_scroll {
@@ -1660,6 +1676,7 @@ mod tests {
         assert!(state.accessible_controls().contains(&Control::Check));
         assert!(state.accessible_name(Control::Check).contains("不可用"));
         assert!(!state.activate(Control::Check));
+        assert_eq!(state.take_accessibility_feedback(), Some(1));
         assert!(state.busy && state.worker.is_none());
         state.accessible_focus = Some(Control::Status);
         state.accessible_tick();
