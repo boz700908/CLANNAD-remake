@@ -1103,14 +1103,15 @@ impl Ui {
             Action::Load(slot) => self.load_progress(self.slot(slot)),
             Action::Auto => {
                 self.automatic = !self.automatic;
-                let message = if self.automatic {
-                    "自动阅读已开启"
-                } else {
-                    "自动阅读已关闭"
-                };
-                if !cfg!(feature = "accessibility") {
-                    self.notify(message);
-                }
+                self.toast = Some((
+                    if self.automatic {
+                        "自动阅读已开启"
+                    } else {
+                        "自动阅读已关闭"
+                    }
+                    .into(),
+                    Instant::now(),
+                ));
                 self.accessibility_report_play_state();
             }
             Action::Replay if self.director.state.effects.caption_voice.is_some() => {
