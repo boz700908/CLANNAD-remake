@@ -52,13 +52,23 @@ impl Timeline {
                 if self.hidden(index) {
                     "未探索选项".into()
                 } else {
-                    format!("{title}，{}", scene.options.get(row.option)?.text)
+                    scene.options.get(row.option)?.text.clone()
                 }
             }
-            _ => format!(
-                "{}，{}，{title}",
-                scene.date, MAP.routes[MAP.route_ids[index]].name
-            ),
+            Control::Focus(_) => MAP.routes[MAP.route_ids[index]].name.clone(),
+            _ => {
+                let route = &MAP.routes[MAP.route_ids[index]].name;
+                [
+                    (!title.contains(&scene.date)).then_some(scene.date.as_str()),
+                    (!title.contains(route)).then_some(route.as_str()),
+                    Some(title),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join("，")
+            }
         };
         Some(crate::ui::accessibility::Target {
             id: format!("timeline/graph/{index}{suffix}"),
@@ -244,11 +254,7 @@ impl Timeline {
         let area = [0., 110., w, bottom - 110.];
         buttons.push(Button::named(
             "timeline/tree",
-            format!(
-                "{}，{}",
-                frame.text.last().unwrap().value,
-                self.accessible_name()
-            ),
+            self.accessible_name(),
             area,
             Action::Timeline(Control::AccessibleTree),
         ));
@@ -339,6 +345,7 @@ impl Ui {
             _ => return None,
         };
         let before_focus = self.timeline.accessible_tree.focus.clone();
+        let before_name = self.timeline.accessible_name();
         self.timeline.accessible_tree.navigate(direction);
         if self.timeline.accessible_tree.focus == before_focus
             && matches!(direction, Direction::Up | Direction::Down)
@@ -356,6 +363,10 @@ impl Ui {
         self.timeline.accessible_sync();
         if before_focus != self.timeline.accessible_tree.focus {
             self.accessibility_feedback(2);
+        } else if before_name != self.timeline.accessible_name() {
+            self.accessibility_feedback(0);
+        } else if matches!(direction, Direction::Left | Direction::Right) {
+            self.accessibility_feedback(1);
         }
         self.accessibility_refresh();
         self.accessibility_select("timeline/tree".into(), true);
@@ -365,6 +376,107 @@ impl Ui {
 
 #[cfg(all(test, feature = "accessibility"))]
 mod tests {
+    #[test]
+    fn accessibility_all_scene_details_expose_every_drawn_field_and_link_page() {
+        let (mut ui, path) = super::super::super::tests::temporary_ui("a11y-all-scene-details");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Timeline));
+        ui.frame();
+        let before = ui.director.snapshot();
+        let words = |value: &str| {
+            value
+                .trim_end_matches(['…', '.', ' '])
+                .chars()
+                .filter(|ch| ch.is_alphanumeric())
+                .collect::<String>()
+        };
+        let mut drawers = 0usize;
+        for shield in [true, false] {
+            ui.timeline.explore.shield = shield;
+            for index in 0..MAP.nodes.len() {
+                let pins = std::iter::once(None).chain(
+                    (0..if shield {
+                        0
+                    } else {
+                        MAP.points[index].rows.len()
+                    })
+                        .map(|row| Some((index, row))),
+                );
+                for pin in pins {
+                    ui.timeline.selected = Some(index);
+                    ui.timeline.details = true;
+                    ui.timeline.pinned = pin;
+                    ui.timeline.explore.line = None;
+                    ui.timeline.detail_page = 0;
+                    let mut page = 0;
+                    loop {
+                        ui.timeline.detail_page = page;
+                        let frame = ui.frame();
+                        let pages = frame
+                            .text
+                            .iter()
+                            .find(|text| text.id == "tl-detail-page")
+                            .and_then(|text| text.value.split('/').nth(1))
+                            .and_then(|value| value.trim().parse::<usize>().ok())
+                            .unwrap_or(1);
+                        let mut fields = 0;
+                        for text in frame.text.iter().filter(|text| {
+                            text.color[3] > 0
+                                && (text.id.starts_with("tl-detail-")
+                                    || matches!(
+                                        text.id.as_str(),
+                                        "tl-read"
+                                            | "tl-favorite"
+                                            | "tl-hidden-detail"
+                                            | "tl-line-preview"
+                                            | "tl-scene-preview"
+                                    ))
+                        }) {
+                            let value = words(&text.value);
+                            if value.is_empty() {
+                                continue;
+                            }
+                            fields += 1;
+                            let center = (
+                                text.rect[0] + text.rect[2] * 0.5,
+                                text.rect[1] + text.rect[3] * 0.5,
+                            );
+                            assert!(
+                                ui.accessibility.targets().iter().any(|target| (target
+                                    .id
+                                    .starts_with("timeline/details/")
+                                    || target.id.starts_with("tl-detail-"))
+                                    && super::super::contains(target.rect, center)
+                                    && words(&target.name).contains(&value)),
+                                "scene {index}, spoiler={shield}, pin={pin:?}, page={page}: visible detail missing {} {:?}",
+                                text.id,
+                                text.value
+                            );
+                        }
+                        assert!(
+                            fields >= 2,
+                            "scene {index} did not expose its title and metadata"
+                        );
+                        drawers += 1;
+                        page += 1;
+                        if page >= pages {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            ui.director.snapshot(),
+            before,
+            "reading details changed the story"
+        );
+        println!(
+            "Audited {drawers} detail drawers, including every scene, spoiler state, pinned option and link page"
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+
     use super::*;
     #[test]
     fn accessibility_tree_has_one_parent_per_scene_and_browsing_never_loads_story() {

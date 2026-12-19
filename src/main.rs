@@ -494,12 +494,14 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
-                self.ui.accessibility_suspend(value || !self.focused);
+                self.ui
+                    .accessibility_context(!value && self.focused, self.audio_setup.is_none());
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
-                self.ui.accessibility_suspend(!focused || self.occluded);
+                self.ui
+                    .accessibility_context(focused && !self.occluded, self.audio_setup.is_none());
                 self.ui.audio.set_focused(focused);
                 if !focused {
                     self.ui.blur_text_search();
@@ -725,8 +727,10 @@ impl ApplicationHandler for App {
                     self.stage_started = Instant::now();
                 }
                 let showing_setup = self.audio_setup.is_some() && !self.awaiting_startup_title;
-                self.ui
-                    .accessibility_suspend(showing_setup || !self.focused || self.occluded);
+                self.ui.accessibility_context(
+                    self.focused && !self.occluded,
+                    self.audio_setup.is_none(),
+                );
                 let frame = if let Some(setup) = &mut self.audio_setup
                     && showing_setup
                 {
@@ -944,6 +948,7 @@ fn main() -> Result<()> {
         clannad_remake::persistence::save_directory()?
     };
     let mut ui = Ui::new(save_dir.clone())?;
+    ui.accessibility_context(false, false);
     let audio_config = save_dir.join("audio-sources.json");
     let show_audio_setup = arguments.iter().any(|a| a == "--setup-original-audio");
     let setup_smoke = if smoke && show_audio_setup {
