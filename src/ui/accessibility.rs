@@ -1549,6 +1549,8 @@ mod tests {
             ui.accessibility_gesture(action);
         }
         assert!(ui.skip_held);
+        // Discard only effects emitted before the resource/window handoff.
+        ui.accessibility.output.take_recorded();
         ui.accessibility.vibration = Some(60);
         ui.accessibility.pending_controls.push("play/skip".into());
         ui.accessibility.touch_target = Some("play/history".into());
