@@ -236,22 +236,39 @@ int main(int argc, char *argv[]) {
     return 0;
 }
 
-void clannad_ios_accessibility_haptic(uint32_t milliseconds) {
+void clannad_ios_accessibility_haptic(uint32_t milliseconds, bool useController) {
     if (![NSThread isMainThread]) return;
-    static CHHapticEngine *engine;
-    if (!engine) {
-        GCController *controller = GCController.current;
-        if (controller.haptics) {
-            engine = [controller.haptics createEngineWithLocality:GCHapticsLocalityDefault];
-        } else if (CHHapticEngine.capabilitiesForHardware.supportsHaptics) {
-            engine = [[CHHapticEngine alloc] initAndReturnError:nil];
+    static CHHapticEngine *phoneEngine;
+    static CHHapticEngine *controllerEngine;
+    static __weak GCController *lastController;
+    if (milliseconds == 0) {
+        [phoneEngine stopWithCompletionHandler:nil];
+        [controllerEngine stopWithCompletionHandler:nil];
+        return;
+    }
+    GCController *controller = GCController.current;
+    if (controller != lastController) {
+        [controllerEngine stopWithCompletionHandler:nil];
+        controllerEngine = nil;
+        lastController = controller;
+    }
+    CHHapticEngine *engine;
+    if (useController) {
+        if (!controllerEngine && controller.haptics) {
+            controllerEngine = [controller.haptics createEngineWithLocality:GCHapticsLocalityDefault];
         }
+        engine = controllerEngine;
+    } else {
+        if (!phoneEngine && CHHapticEngine.capabilitiesForHardware.supportsHaptics) {
+            phoneEngine = [[CHHapticEngine alloc] initAndReturnError:nil];
+        }
+        engine = phoneEngine;
     }
     if (!engine || ![engine startAndReturnError:nil]) return;
     CHHapticEventParameter *intensity = [[CHHapticEventParameter alloc]
         initWithParameterID:CHHapticEventParameterIDHapticIntensity value:1.0];
     CHHapticEvent *event = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
-        parameters:@[intensity] relativeTime:0 duration:MAX(0.01, milliseconds / 1000.0)];
+        parameters:@[intensity] relativeTime:0 duration:MIN(0.15, MAX(0.01, milliseconds / 1000.0))];
     CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[event] parameters:@[] error:nil];
     id<CHHapticPatternPlayer> player = [engine createPlayerWithPattern:pattern error:nil];
     [player startAtTime:CHHapticTimeImmediate error:nil];

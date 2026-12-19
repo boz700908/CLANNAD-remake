@@ -2146,6 +2146,9 @@ impl Ui {
             self.accessibility.output.speech.note_input(now);
         }
     }
+    pub fn accessibility_haptic_on_controller(&self) -> bool {
+        self.controller.presentation.gamepad
+    }
     pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
         self.accessibility.vibration.take()
     }
@@ -2156,6 +2159,9 @@ impl Ui {
             return;
         }
 
+        if self.accessibility.suspended {
+            return;
+        }
         self.audio.accessibility_feedback(kind);
         #[cfg(target_os = "android")]
         if !self.controller.presentation.gamepad {
@@ -2165,7 +2171,7 @@ impl Ui {
                 _ => 40,
             });
         }
-        if self.controller.presentation.gamepad {
+        if cfg!(target_os = "ios") || self.controller.presentation.gamepad {
             self.accessibility.vibration = Some(if kind == 1 { 150 } else { 60 });
         }
     }
@@ -2488,6 +2494,9 @@ impl Ui {
         let releases = a.gestures.cancel();
         for action in releases {
             self.accessibility_gesture(action);
+        }
+        if suspended {
+            self.accessibility.vibration = Some(0);
         }
         if !suspended {
             self.accessibility_announce();

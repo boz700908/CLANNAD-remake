@@ -733,10 +733,13 @@ impl ApplicationHandler for App {
             );
             if let Some(milliseconds) = self.ui.take_accessibility_vibration() {
                 unsafe extern "C" {
-                    fn clannad_ios_accessibility_haptic(milliseconds: u32);
+                    fn clannad_ios_accessibility_haptic(milliseconds: u32, controller: bool);
                 }
                 unsafe {
-                    clannad_ios_accessibility_haptic(milliseconds);
+                    clannad_ios_accessibility_haptic(
+                        milliseconds,
+                        self.ui.accessibility_haptic_on_controller(),
+                    );
                 }
             }
         }
