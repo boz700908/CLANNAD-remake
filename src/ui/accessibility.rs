@@ -1732,6 +1732,35 @@ mod tests {
         }
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_speaker_badge_stays_in_the_body_focus_control() {
+        let (mut ui, path) = temporary_ui("a11y-speaker-focus-order");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        let cues = ui.director.tick(2000);
+        ui.apply_cues(cues);
+        ui.menu.tick(2000, false);
+        ui.frame();
+        assert!(
+            ui.accessibility
+                .targets()
+                .iter()
+                .any(|target| target.id == "play/body")
+        );
+        assert!(
+            !ui.accessibility
+                .targets()
+                .iter()
+                .any(|target| target.id == "screen/text/speaker")
+        );
+        assert!(
+            !ui.accessibility
+                .targets()
+                .iter()
+                .any(|target| target.id.starts_with("screen/text/dialogue"))
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
