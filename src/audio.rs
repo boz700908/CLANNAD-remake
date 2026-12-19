@@ -116,6 +116,30 @@ pub(crate) struct TrackDiagnostics<'a> {
     pub volume: f32,
 }
 impl Audio {
+    pub fn speaking_clip(&self, id: &str) -> bool {
+        self.voice_id.as_deref() == Some(id) && self.speaking()
+    }
+
+    pub fn accessibility_feedback(&mut self, kind: u8) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        let (bytes, gain) = accessibility_clip(kind);
+        let Some(device) = &self.device else {
+            return;
+        };
+        if let Ok(source) = decode_audio(Cow::Borrowed(bytes)) {
+            if let Some(previous) = self.accessibility_sound.take() {
+                previous.stop();
+            }
+            let player = Player::connect_new(device.mixer());
+            player.set_volume(self.settings.bus_gain(AudioBus::Effects, self.focused));
+            // Equalize the three CPyMO clips, whose original peaks vary sixfold.
+            player.append(source.amplify(gain));
+            self.accessibility_sound = Some(player);
+        }
+    }
+
     pub fn inactive() -> Self {
         Self {
             effects: Vec::new(),

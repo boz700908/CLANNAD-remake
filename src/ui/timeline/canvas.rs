@@ -350,7 +350,11 @@ impl Ui {
             outline(f, range, 1., [255, 226, 171]);
             hit(&mut self.buttons, r, viewport, Control::Blank);
         }
-        panels::directory(f, &mut self.buttons, s, &self.engine);
+        if cfg!(feature = "accessibility") && !s.explore.listing() {
+            s.draw_accessible_tree(f, &mut self.buttons);
+        } else {
+            panels::directory(f, &mut self.buttons, s, &self.engine);
+        }
         f.rect([s.left(), 64., viewport[2], 40.], color(PANEL, 1.));
         f.rect([s.left(), 103., viewport[2], 1.], color(RULE, 1.));
         let mut x = s.left() + 10.;

@@ -1,3 +1,4 @@
+const DIRECTORY_TITLE: &str = "故事线";
 mod accessibility;
 mod canvas;
 mod compact;
@@ -28,8 +29,11 @@ use std::{
 use visits::Journal;
 use winit::keyboard::{Key, NamedKey};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Control {
+    AccessibleTree,
+    AccessibleDetails(usize),
+    AccessibleNode(String),
     Search,
     SearchIcon,
     EraseQuery,
@@ -65,6 +69,9 @@ struct SlotImport {
 }
 
 pub(super) struct Timeline {
+    accessible_tree: clannad_remake::accessibility::navigation::Tree,
+    accessible_scroll: usize,
+    accessible_revision: Option<(bool, usize)>,
     explore: Explore,
     entry: entry::Loader,
     import: Option<SlotImport>,
@@ -104,6 +111,10 @@ pub(super) struct Timeline {
     last_node_word_click: Option<Instant>,
 }
 impl Timeline {
+    pub(super) fn accessibility_detail_text(&self, rect: Rect) -> bool {
+        self.details && rect[1] >= self.bottom() && rect[1] < 680.
+    }
+
     pub(super) fn close_entries(&mut self) {
         self.entry = entry::Loader::default();
     }
@@ -157,6 +168,9 @@ impl Timeline {
 
     pub fn new(dir: &Path) -> Self {
         Self {
+            accessible_tree: Default::default(),
+            accessible_scroll: 0,
+            accessible_revision: None,
             journal: Journal::load(dir),
             explore: Explore::load(dir),
             import: None,
@@ -961,6 +975,23 @@ impl Ui {
             s.entry.cancel();
         }
         match c {
+            Control::AccessibleTree => {}
+            Control::AccessibleNode(id) => {
+                s.accessible_tree.focus = Some(id);
+                s.accessible_tree.toggle();
+                s.accessible_sync();
+            }
+            Control::AccessibleDetails(i) => {
+                if i < MAP.nodes.len() {
+                    s.accessible_tree.reveal(&format!("scene/{i}"));
+                    s.focus(i);
+                    s.details = true;
+                    s.detail_page = 0;
+                    s.pinned = None;
+                    s.last_click = None;
+                }
+            }
+
             #[cfg(target_os = "horizon")]
             Control::Search | Control::SearchIcon => {
                 match clannad_remake::switch::timeline_keyboard(&s.explore.query) {

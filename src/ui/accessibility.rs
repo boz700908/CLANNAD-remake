@@ -957,7 +957,6 @@ impl Ui {
     ) -> Signal {
         let now = self.accessibility.now();
         if matches!(phase, gesture::Phase::Start) {
-            self.controller.presentation.keyboard_mouse();
             self.accessibility.touch_target = None;
             self.accessibility.output.speech.note_input(now);
         }
@@ -991,8 +990,6 @@ impl Ui {
             S::Character(i) => format!("角色{}音量", i + 1),
             S::FontSize(_) => "字号".into(),
             S::FontColor(..) => "颜色分量".into(),
-            S::GamepadDeadzone => "手柄摇杆死区".into(),
-            S::GamepadScroll => "手柄滚动速度".into(),
         }
     }
     fn accessibility_audio_name(bus: crate::audio::AudioBus) -> &'static str {

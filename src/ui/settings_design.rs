@@ -524,6 +524,11 @@ impl Default for State {
     }
 }
 impl State {
+    pub(super) fn scroll_voice_to(&mut self, index: usize) {
+        self.voice_scroll_target = if index >= 16 { 38. } else { 0. };
+        self.voice_scroll = self.voice_scroll_target;
+    }
+
     pub fn select_tab(&mut self, tab: usize) {
         self.tabs.select(tab);
     }

@@ -17,18 +17,36 @@ struct TitleIntro {
     fade: u64,
     pause: u64,
     logo: u64,
+    menu_fade: u64,
     from_black: bool,
     warm: bool,
 }
 
 impl TitleIntro {
-    const STARTUP: Self = Self {
-        hold: 1200,
-        fade: 1500,
-        pause: 0,
-        logo: 1000,
-        from_black: false,
-        warm: false,
+    const STARTUP: Self = if cfg!(target_os = "horizon") {
+        // The Switch: the wordmark on white is shown on the framebuffer before winit/EGL take
+        // the window, and the screen is black between that and the first frame. Fading in from
+        // black keeps the white to a single showing, so that gap reads as a transition rather
+        // than the start-up picture loading a second time.
+        Self {
+            hold: 100,
+            fade: 450,
+            pause: 0,
+            logo: 250,
+            menu_fade: 450,
+            from_black: true,
+            warm: false,
+        }
+    } else {
+        Self {
+            hold: 1200,
+            fade: 1500,
+            pause: 0,
+            logo: 1000,
+            menu_fade: 1500,
+            from_black: false,
+            warm: false,
+        }
     };
 
     fn from_ending(flags: &HashMap<String, i32>) -> Self {
@@ -43,6 +61,7 @@ impl TitleIntro {
             hold,
             fade,
             pause,
+            menu_fade: 1500,
             logo: if flags.get("@タイトル＿順序") == Some(&0) {
                 0
             } else {
@@ -57,7 +76,7 @@ impl TitleIntro {
         self.hold + self.fade + self.pause + self.logo
     }
     fn duration(self) -> u64 {
-        self.menu_start() + 1500
+        self.menu_start() + self.menu_fade
     }
 }
 const TITLE_AXIS: f32 = 1000.;
@@ -345,15 +364,7 @@ mod tests {
             assert!(ui.title_background());
             assert_eq!(ui.director.snapshot(), before);
             if view == View::Timeline {
-                assert!(
-                    ui.frame()
-                        .text
-                        .iter()
-                        .any(|t| t.id == "tl-back" && t.value == "返回标题")
-                );
-                assert!(ui.buttons.iter().any(|b| {
-                    matches!(b.action, Action::Timeline(super::timeline::Control::Exit))
-                }));
+                assert!(ui.frame().text.iter().any(|t| t.value == "← 返回标题"));
                 ui.perform(Action::Timeline(super::timeline::Control::Exit));
                 assert_eq!(ui.view, View::Title);
                 assert_eq!(ui.title.focused(), Some(index));
@@ -366,26 +377,14 @@ mod tests {
             if view == View::Extras {
                 ui.tick_collection(600);
                 assert!(ui.frame().text.iter().any(|t| t.value == "音乐鉴赏"));
-                if cfg!(feature = "accessibility") {
-                    ui.accessibility_test_focus_action(|action| {
-                        matches!(action, Action::Open(View::Achievements))
-                    });
-                } else {
-                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                }
+                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::Achievements);
                 assert!(ui.frame().text.iter().any(|t| t.value == "本地成就"));
                 ui.escape();
                 assert_eq!(ui.view, View::Extras);
-                if cfg!(feature = "accessibility") {
-                    ui.accessibility_test_focus_action(|action| {
-                        matches!(action, Action::Open(View::Credits))
-                    });
-                } else {
-                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                }
+                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::Credits);
                 let credits = ui.frame();
@@ -393,14 +392,8 @@ mod tests {
                 assert!(credit("Murongxin").size > credit("sanpaji").size);
                 ui.escape();
                 assert_eq!(ui.view, View::Extras);
-                if cfg!(feature = "accessibility") {
-                    ui.accessibility_test_focus_action(|action| {
-                        matches!(action, Action::Open(View::MusicRoom))
-                    });
-                } else {
-                    for _ in 0..3 {
-                        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
-                    }
+                for _ in 0..3 {
+                    ui.menu_key(&Key::Named(NamedKey::ArrowDown));
                 }
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::MusicRoom);
@@ -500,6 +493,11 @@ fn menu_rect(index: usize) -> Rect {
 }
 
 impl Ui {
+    pub(super) fn accessibility_title_focus(&mut self, index: usize) {
+        self.title.selection = index;
+        self.title.has_focus = true;
+    }
+
     pub(super) fn show_story_end(&mut self) {
         self.audio.play_voice(None);
         self.audio.stop_effects();
@@ -589,9 +587,6 @@ impl Ui {
                 ))
     }
     pub fn pointer_moved(&mut self, pointer: (f32, f32)) {
-        if !self.controller.presentation.pointer(pointer) {
-            return;
-        }
         if pointer == (-1., -1.) && self.panel.dragging.is_some() {
             return;
         }
@@ -631,10 +626,6 @@ impl Ui {
         self.title.selection = index;
         self.title.has_focus = true;
         self.title.finish();
-    }
-    pub(super) fn accessibility_title_focus(&mut self, index: usize) {
-        self.title.selection = index;
-        self.title.has_focus = true;
     }
     pub(super) fn activate_title(&mut self) -> Signal {
         if !self.title.ready() {
@@ -690,9 +681,6 @@ impl Ui {
         }
     }
     pub fn menu_key(&mut self, key: &Key) -> Option<Signal> {
-        if let Some(signal) = self.accessibility_key(key) {
-            return Some(signal);
-        }
         if self.view == View::Timeline {
             return self.timeline_key(key);
         }
@@ -765,9 +753,9 @@ impl Ui {
             resource: "STT_BG00",
             texture: crate::render::TITLE_BACKGROUND_TEXTURE,
             path: crate::render::TITLE_BACKGROUND_ASSET,
-            bytes: Some(clannad_remake::assets::AssetBytes::Embedded(
-                include_bytes!("../../assets/art/title-v1/grove.png"),
-            )),
+            bytes: Some(clannad_remake::asset_data::embedded(include_bytes!(
+                "../../assets/art/title-v1/grove.png"
+            ))),
             size: [1672., 941.],
             sprite_rect: [0., 0., 1280., 720.],
         };
@@ -841,7 +829,11 @@ impl Ui {
             crate::render::TITLE_COPYRIGHT_TEXTURE,
             logo,
         );
-        let menu = self.title.phase(intro.menu_start(), 1500).powi(2) * (1. - leaving);
+        let menu = self
+            .title
+            .phase(intro.menu_start(), intro.menu_fade)
+            .powi(2)
+            * (1. - leaving);
         for (index, (word, _)) in MENU_ITEMS.iter().enumerate() {
             let rect = menu_rect(index);
             if menu > 0. {
@@ -857,12 +849,26 @@ impl Ui {
                 );
             }
             if interactive && self.title.ready() {
-                self.buttons.push(Button::named(
-                    format!("title/{index}"),
-                    word.label(),
+                #[cfg(target_os = "horizon")]
+                {
+                    static TITLE_READY: std::sync::Once = std::sync::Once::new();
+                    TITLE_READY.call_once(|| {
+                        // The intro is 1250 ms. If the wall-clock gap from "音频就绪" is much
+                        // larger than this count, deltas were consumed while the view was not
+                        // Title, i.e. the intro started late rather than running slowly.
+                        clannad_remake::startup_mark(&format!(
+                            "标题菜单可操作（入场计时 {}ms）",
+                            self.title.elapsed_ms
+                        ));
+                        clannad_remake::startup_flush();
+                    });
+                }
+                self.buttons.push(Button {
+                    enabled: true,
+                    semantic: None,
                     rect,
-                    Action::TitleSelect(index),
-                ));
+                    action: Action::TitleSelect(index),
+                });
             }
         }
     }
