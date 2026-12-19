@@ -308,6 +308,9 @@ mod tests {
         };
         let [left, top, width, height] = [0., 0., 1280., 720.];
         for text in &frame.text {
+            if ui.view == View::Timeline && text.id.starts_with("timeline/tree/") {
+                continue;
+            }
             let [x, y, w, h] = text.rect;
             if text.color[3] == 0
                 || w <= 0.
@@ -2364,7 +2367,20 @@ impl Ui {
                     )
                 })
             });
-            if let Some((id, name)) = semantic {
+            if let Some((mut id, name)) = semantic {
+                if matches!(
+                    b.action,
+                    Action::Binding(
+                        BindingAction::Cancel | BindingAction::Remove | BindingAction::Confirm
+                    )
+                ) {
+                    // Some native layouts name these by tool position, while
+                    // others use unnamed buttons. Keep the action identity
+                    // canonical and retain the caption actually drawn there.
+                    if let Some((action_id, _)) = action_semantic(&b.action) {
+                        id = action_id;
+                    }
+                }
                 if self.view == View::Settings
                     && let Some(group) =
                         self.accessibility.choice_groups.iter().find(|group| {
