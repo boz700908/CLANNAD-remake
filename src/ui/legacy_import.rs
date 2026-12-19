@@ -914,12 +914,6 @@ fn draw_preview(
             if contains(rect, cursor) || preview.focused == Some(index) {
                 f.rect(rect, [0.90, 0.94, 0.88, 0.60]);
             }
-            buttons.push(Button {
-                enabled: true,
-                semantic: None,
-                rect,
-                action: Action::LegacyImport(Control::Toggle(index)),
-            });
         }
         let square = [271., row_y + 11., 16., 16.];
         if selected {
@@ -965,6 +959,21 @@ fn draw_preview(
         } else {
             "跳过"
         };
+        let id = format!("import/slot/{}", slot.source_index);
+        let name = format!(
+            "{description}，目标档位{target}，{status}，{}",
+            if selected { "已选中" } else { "未选中" }
+        );
+        if available {
+            buttons.push(Button::named(
+                id,
+                name,
+                rect,
+                Action::LegacyImport(Control::Toggle(index)),
+            ));
+        } else if cfg!(feature = "accessibility") {
+            buttons.push(Button::disabled(id, name, rect));
+        }
         for (column, value, rect, right) in [
             (
                 "source",

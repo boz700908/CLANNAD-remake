@@ -504,7 +504,36 @@ impl Ui {
             f.rect([x + w * 0.36, y + h - 3., w * 0.28, 2.], color(LEAF, 0.8));
         }
         if let Some(action) = action {
-            self.buttons.push(Button::named(id, label, rect, action));
+            let name = if let Action::ReviewGroup(value) = &action {
+                format!(
+                    "{label}，{}",
+                    if *value == self.review_group {
+                        "已选中"
+                    } else {
+                        "未选中"
+                    }
+                )
+            } else {
+                match (&action, label) {
+                    (Action::ReviewPage(direction) | Action::ReviewChapterPage(direction), _) => {
+                        if *direction < 0 {
+                            "上一页"
+                        } else {
+                            "下一页"
+                        }
+                        .into()
+                    }
+                    _ => label.into(),
+                }
+            };
+            self.buttons.push(Button::named(id, name, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            let name = match label {
+                "‹" => "上一页",
+                "›" => "下一页",
+                _ => label,
+            };
+            self.buttons.push(Button::disabled(id, name, rect));
         }
     }
 
@@ -532,9 +561,14 @@ impl Ui {
             17.,
             if selected { GREEN } else { DARK },
         );
+        let name = if label.chars().all(|ch| ch.is_ascii_digit()) {
+            REVIEW_GROUP_LABELS[group]
+        } else {
+            label
+        };
         self.buttons.push(Button::named(
             format!("review/group/{group}"),
-            label,
+            format!("{name}，{}", if selected { "已选中" } else { "未选中" }),
             rect,
             Action::ReviewGroup(group),
         ));
@@ -589,6 +623,7 @@ impl Ui {
             line(f, [tail_x, 224.], tip, ink);
             line(f, tip, [tail_x, 236.], ink);
         }
+        let weekdays_start = f.text.len();
         for (col, weekday) in ["一", "二", "三", "四", "五", "六", "日"]
             .into_iter()
             .enumerate()
@@ -601,6 +636,19 @@ impl Ui {
                 13.,
                 QUIET,
             );
+        }
+        if cfg!(feature = "accessibility") {
+            let names = f.text[weekdays_start..]
+                .iter()
+                .map(|text| text.value.as_str())
+                .collect::<Vec<_>>()
+                .join("、");
+            self.buttons.push(Button::named(
+                "review/weekdays",
+                format!("星期，{names}"),
+                [90., 259., 224., 26.],
+                Action::Ignore,
+            ));
         }
         f.rect([93., 289., 218., 1.], color(LEAF, 0.20));
         let mut date = month.first;
@@ -625,6 +673,13 @@ impl Ui {
                     16.,
                     DISABLED,
                 );
+                if cfg!(feature = "accessibility") {
+                    self.buttons.push(Button::disabled(
+                        format!("review_unavailable{day}"),
+                        date.format("%m月%d日").to_string(),
+                        rect,
+                    ));
+                }
             }
             date = date.succ_opt().unwrap();
         }
