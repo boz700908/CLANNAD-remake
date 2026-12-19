@@ -40,21 +40,37 @@ impl Ui {
                 self.settings.click_skip_transitions = !self.settings.click_skip_transitions
             }
             ReduceCpu => self.settings.reduce_cpu = !self.settings.reduce_cpu,
-            OriginalArt(true) if self.hd_import.busy() => return Signal::None,
             OriginalArt(true) => {
-                self.select_original_art(true);
+                self.select_original_art();
                 return Signal::None;
             }
             OriginalArt(false) => self.cancel_artwork_selection(),
             HdArt => {
-                if self.settings.original_art || self.hd_import.busy() {
+                if self.settings.original_art {
                     return Signal::None;
                 }
                 if !crate::render::hd_art::available() {
-                    self.open_hd_import();
+                    #[cfg(target_os = "android")]
+                    {
+                        if let Err(error) = crate::render::hd_art::android::request_import(false) {
+                            self.notify(format!("无法打开文件选择器：{error}"));
+                        }
+                    }
+                    #[cfg(target_os = "ios")]
+                    self.notify("请将高清素材放入「文件」中的游戏目录 assets/art-upscaled 后重启");
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    self.notify("请到游戏发布页下载高清素材包，解压到 assets 后重启游戏");
                     return Signal::None;
                 }
                 self.settings.hd_art = !self.settings.hd_art;
+            }
+            #[cfg(target_os = "android")]
+            ImportHdArt => {
+                let supplement = crate::render::hd_art::needs_supplement();
+                if let Err(error) = crate::render::hd_art::android::request_import(supplement) {
+                    self.notify(format!("无法打开文件选择器：{error}"));
+                }
+                return Signal::None;
             }
             NoWindowAnimation => {
                 self.settings.no_window_animation = !self.settings.no_window_animation
@@ -144,7 +160,6 @@ impl Ui {
         if held {
             self.automatic = false;
         }
-        self.accessibility_report_play_state();
     }
 
     pub(super) fn stop_skipping(&mut self) {
@@ -155,7 +170,6 @@ impl Ui {
         self.skipping = false;
         self.skip_held = false;
         self.skip_blocked = false;
-        self.accessibility_report_play_state();
     }
 
     pub(super) fn record_read(&mut self) {
@@ -252,13 +266,6 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
-        if y != 0. {
-            self.accessibility_note_input();
-        }
-        if self.hd_import.prompt.is_some() && y != 0. {
-            self.hd_control(super::hd_import::Control::Page(if y > 0. { -1 } else { 1 }));
-            return Signal::None;
-        }
         if y == 0. {
             return Signal::None;
         }
@@ -340,49 +347,6 @@ mod tests {
     }
 
     #[test]
-    fn skipping_defers_read_voice_but_plays_it_when_stopping_on_that_line() {
-        let (mut ui, path) = temporary_ui("skip-voice");
-        ui.perform(Action::Jump("hill.question".into()));
-        let id = ui.director.state.effects.message_voice.clone().unwrap();
-        let has_voice = ui.audio.diagnostics().iter().any(|t| t.channel == "voice");
-        ui.audio.play_voice(None);
-        ui.read_progress.nodes.insert("hill.question".into());
-        ui.set_skip_held(true);
-        ui.apply_cues(vec![super::super::Cue::Voice(id.clone())]);
-        assert_eq!(ui.deferred_voice.as_ref(), Some(&id));
-        assert!(ui.audio.diagnostics().iter().all(|t| t.channel != "voice"));
-        ui.set_skip_held(false);
-        ui.apply_cues(vec![]);
-        assert!(ui.deferred_voice.is_none());
-        if has_voice {
-            assert!(
-                ui.audio
-                    .diagnostics()
-                    .iter()
-                    .any(|t| t.channel == "voice" && t.id == id)
-            );
-        }
-        ui.read_progress.nodes.clear();
-        ui.audio.play_voice(None);
-        ui.set_skip_held(true);
-        ui.apply_cues(vec![super::super::Cue::Voice(id.clone())]);
-        assert!(ui.deferred_voice.is_none());
-        ui.update_skipping();
-        assert!(ui.skip_blocked);
-        if has_voice {
-            assert!(
-                ui.audio
-                    .diagnostics()
-                    .iter()
-                    .any(|t| t.channel == "voice" && t.id == id)
-            );
-        }
-        if path.exists() {
-            std::fs::remove_dir_all(path).unwrap();
-        }
-    }
-
-    #[test]
     fn unread_skip_stops_without_advancing_and_read_progress_survives_restart() {
         let (mut ui, path) = temporary_ui("read-progress");
         ui.perform(Action::Start(false));
@@ -440,16 +404,6 @@ mod tests {
         assert_eq!(ui.engine.node().id, "hill.question");
         ui.last_tick = Instant::now() - std::time::Duration::from_millis(110);
         ui.update();
-        if cfg!(feature = "accessibility") {
-            assert_eq!(
-                ui.engine.node().id,
-                "hill.question",
-                "automatic reading must wait for TTS"
-            );
-            ui.frame();
-            ui.accessibility_test_complete_speech();
-            ui.update();
-        }
         assert_ne!(ui.engine.node().id, "hill.question");
         ui.perform(Action::Jump("hill.question".into()));
         let now = ui.director.now_ms;

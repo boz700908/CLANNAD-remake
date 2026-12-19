@@ -81,7 +81,6 @@ pub(super) struct Archive {
     branches: Option<BranchPage>,
     prompt: Option<Prompt>,
     selection: Option<usize>,
-    navigation_step: isize,
     last_click: Option<(usize, Instant, (f32, f32))>,
 }
 
@@ -208,6 +207,12 @@ impl Archive {
         } else {
             std::array::from_fn(|i| self.page * SLOTS_PER_PAGE + 1 + i)
         }
+    }
+
+    // A grab on the scrollbar already moves the list through pointer_moved.
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn can_swipe(&self) -> bool {
+        self.drag.is_none() && self.thumb().is_some()
     }
 
     fn thumb(&self) -> Option<Rect> {
@@ -379,6 +384,7 @@ fn draw_list_row(
 // Crop all stage layers through the same camera so portraits stay in their original positions.
 pub(super) fn thumbnail_quad(mut q: Quad, [x, y, w, h]: Rect, focus: f32) -> Option<Quad> {
     q.standard_art = true;
+    q.placement = crate::render::layout::Placement::Ui;
     let scale = (w / 1280.).max(h / 720.);
     let top = (720. - h / scale) * 0.25;
     let left = (1280. - w / scale) * focus;
@@ -447,6 +453,32 @@ pub(super) fn scene_picture(
 }
 
 impl Ui {
+    pub(super) fn accessibility_archive_key(&mut self, key: &Key) -> Option<Signal> {
+        let result = self.archive_key(key);
+        if self.archive.is_list() && matches!(key, Key::Named(NamedKey::Home | NamedKey::End)) {
+            self.move_archive_list(matches!(key, Key::Named(NamedKey::End)));
+        }
+        if let Some(slot) = self.archive.selection {
+            self.accessibility_focus(&format!("archive/slot/{slot}"));
+        } else {
+            self.frame();
+        }
+        result
+    }
+
+    pub(super) fn accessibility_archive_request(&mut self, slot: usize) {
+        self.archive.selection = Some(slot);
+        self.request_archive(slot);
+    }
+
+    pub(super) fn accessibility_archive_selection(&mut self, slot: usize) {
+        if matches!(self.view, View::Save | View::Load)
+            && self.archive.visible_slots().contains(&slot)
+        {
+            self.archive.selection = Some(slot);
+        }
+    }
+
     fn archive_card(
         &self,
         snapshot: persistence::SavePreview,
@@ -628,7 +660,6 @@ impl Ui {
                     }
                 }
                 Ok(ReadEvent::Row(id, data)) => {
-                    let mut unavailable_selection = false;
                     if let Some(i) = self.archive.visible_slots().iter().position(|&s| s == id)
                         && matches!(self.archive.slots[i], Slot::Loading)
                     {
@@ -640,20 +671,10 @@ impl Ui {
                                 Slot::Saved(card)
                             } else {
                                 if self.archive.selection == Some(id) {
-                                    unavailable_selection = true;
+                                    self.archive.selection = None;
                                 }
                                 Slot::Unavailable
                             };
-                    }
-                    if unavailable_selection {
-                        if self.archive.navigation_step != 0 {
-                            self.move_archive_list(self.archive.navigation_step < 0);
-                            if let Some(slot) = self.archive.selection {
-                                self.accessibility_focus(&format!("archive/slot/{slot}"));
-                            }
-                        } else {
-                            self.archive.selection = None;
-                        }
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -811,7 +832,6 @@ impl Ui {
             }
             self.refresh_archive(cached);
             self.archive.selection = Some(slot);
-            self.accessibility_focus(&format!("archive/slot/{slot}"));
         }
     }
 
@@ -834,47 +854,6 @@ impl Ui {
         {
             self.load_progress(path);
         }
-        if self.archive.selection == Some(slot) {
-            self.accessibility_focus(&format!("archive/slot/{slot}"));
-        }
-    }
-    pub(super) fn accessibility_archive_selection(&mut self, slot: usize) {
-        if matches!(self.view, View::Save | View::Load)
-            && self.archive.visible_slots().contains(&slot)
-        {
-            self.archive.selection = Some(slot);
-        }
-    }
-    pub(super) fn accessibility_archive_request(&mut self, slot: usize) {
-        self.archive.selection = Some(slot);
-        self.request_archive(slot);
-    }
-    pub(super) fn accessibility_archive_key(&mut self, key: &Key) -> Option<Signal> {
-        let result = self.archive_key(key);
-        if self.archive.is_list() && matches!(key, Key::Named(NamedKey::Home | NamedKey::End)) {
-            self.move_archive_list(matches!(key, Key::Named(NamedKey::End)));
-        }
-        if let Some(slot) = self.archive.selection {
-            self.accessibility_focus(&format!("archive/slot/{slot}"));
-        } else {
-            self.frame();
-        }
-        result
-    }
-    #[cfg(test)]
-    pub(super) fn wait_for_archive_preview(&mut self) {
-        let started = Instant::now();
-        while self.archive.opening
-            || self.archive.pending.is_some()
-            || self.archive.prompt_loading()
-        {
-            self.poll_archive();
-            assert!(
-                started.elapsed() < Duration::from_secs(20),
-                "archive preview did not finish"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
     }
 
     fn move_archive_list(&mut self, backwards: bool) {
@@ -883,7 +862,6 @@ impl Ui {
             return;
         }
         let step = if backwards { -1 } else { 1 };
-        self.archive.navigation_step = step;
         let mut next = match self
             .archive
             .selection
@@ -1032,8 +1010,12 @@ impl Ui {
                     },
                 );
                 if !selected || self.archive.opening {
-                    self.buttons
-                        .push(Button::new(rect, Action::ArchivePage(page)));
+                    self.buttons.push(Button {
+                        enabled: true,
+                        semantic: None,
+                        rect,
+                        action: Action::ArchivePage(page),
+                    });
                 }
             }
             let width = PAGE_RAIL[2] / PAGES as f32;
@@ -1193,25 +1175,16 @@ impl Ui {
                 f.rect([x + 1., y + top, 3., h - top - 1.], accent);
             }
             if enabled {
-                let name = match entry {
-                    Slot::Saved(card) => format!(
-                        "存档{slot}，{}，{}，{}，{}",
-                        card.saved_at, card.date, card.title, card.line
-                    ),
-                    Slot::Empty => format!("存档{slot}，空槽"),
-                    Slot::Loading => format!("存档{slot}，正在读取摘要"),
-                    Slot::Unavailable => format!("存档{slot}，不可用"),
-                };
-                self.buttons.push(Button::named(
-                    format!("archive/slot/{slot}"),
-                    name,
+                self.buttons.push(Button {
+                    enabled: true,
+                    semantic: None,
                     rect,
-                    if saving {
+                    action: if saving {
                         Action::Save(slot)
                     } else {
                         Action::PickArchive(slot)
                     },
-                ));
+                });
             }
         }
         if let Some([x, y, w, h]) = self.archive.thumb() {
@@ -1383,7 +1356,6 @@ mod tests {
 
     #[test]
     fn last_tab_scrolls_without_new_tabs_or_stale_clicks_and_loads_sparse_ids() {
-        use clannad_remake::gamepad::{Direction, Event};
         use std::fs;
         use winit::event::MouseButton;
         let (mut ui, path) = super::super::tests::temporary_ui("archive-long-list");
@@ -1451,10 +1423,11 @@ mod tests {
         settle(&mut ui);
         assert_eq!(ui.archive.visible_slots(), [73, 74, 75, 76, 77, 78, 79, 80]);
         ui.perform(Action::PickArchive(80));
-        ui.gamepad(Event::Navigate(Direction::Down));
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
         assert_eq!(ui.archive.selection, Some(81));
         assert_eq!(ui.archive.scroll, 1);
-        ui.gamepad(Event::Scroll(0., -1.));
+        assert!(ui.archive.can_swipe());
+        ui.wheel(-1.);
         assert_eq!(ui.archive.scroll, 2);
         ui.key_pressed(&Key::Named(NamedKey::PageDown));
         assert_eq!(ui.archive.scroll, 10);
@@ -1468,6 +1441,7 @@ mod tests {
         ui.frame();
         ui.pointer_moved((1170., 172.));
         ui.mouse_pressed(MouseButton::Left);
+        assert!(!ui.archive.can_swipe());
         ui.pointer_moved((1170., 594.));
         assert_eq!(ui.archive.scroll, ui.archive.max_scroll());
         ui.frame();
@@ -1476,13 +1450,7 @@ mod tests {
         assert_eq!(ui.archive.selection, None);
         ui.key_pressed(&Key::Named(NamedKey::End));
         settle(&mut ui);
-        if cfg!(feature = "accessibility") {
-            assert_eq!(ui.archive.selection, Some(10000));
-            ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
-            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
-        } else {
-            ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
-        }
+        ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
         assert_eq!(ui.archive.selection, Some(10000));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(ui.archive.confirming());
@@ -1558,18 +1526,6 @@ mod tests {
 
 #[cfg(test)]
 mod separation_tests {
-    use super::super::tests::temporary_ui;
-    use super::*;
-    use clannad_remake::direction::Gate;
-    use std::fs;
-
-    fn choose_at_school(ui: &mut Ui) {
-        ui.perform(Action::Jump("chapter1.02520".into()));
-        ui.review_mode = false;
-        ui.perform(Action::Advance);
-        assert_eq!(ui.director.gate, Gate::Choice);
-    }
-
     #[test]
     fn damaged_slot_recovers_previous_generation_without_losing_live_progress() {
         let (mut ui, root) = temporary_ui("recover-slot");
@@ -1599,6 +1555,18 @@ mod separation_tests {
         assert_eq!(ui.engine.node().id, "chapter1.01100");
         assert_eq!(ui.director.snapshot(), before);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    use super::super::tests::temporary_ui;
+    use super::*;
+    use clannad_remake::direction::Gate;
+    use std::fs;
+
+    fn choose_at_school(ui: &mut Ui) {
+        ui.perform(Action::Jump("chapter1.02520".into()));
+        ui.review_mode = false;
+        ui.perform(Action::Advance);
+        assert_eq!(ui.director.gate, Gate::Choice);
     }
 
     #[test]
@@ -1686,14 +1654,7 @@ mod separation_tests {
         settle(&mut ui);
         ui.scroll_archive_to(3);
         let rows = ui.archive.visible_slots();
-        if cfg!(feature = "accessibility") {
-            ui.accessibility_test_focus_action(|action| {
-                matches!(action, Action::ArchiveMode(true))
-            });
-            ui.key_pressed(&Key::Named(NamedKey::Enter));
-        } else {
-            ui.key_pressed(&Key::Named(NamedKey::Tab));
-        }
+        ui.key_pressed(&Key::Named(NamedKey::Tab));
         settle(&mut ui);
         let frame = ui.frame();
         assert!(ui.archive.branches.is_some());
@@ -1723,7 +1684,6 @@ mod separation_tests {
         assert_eq!(ui.view, View::Load);
         assert!(!ui.archive.confirming());
         ui.perform(Action::ArchiveRead);
-        settle(&mut ui);
         ui.key_pressed(&Key::Named(NamedKey::ArrowRight));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert_eq!(ui.view, View::Play);
@@ -1777,15 +1737,7 @@ mod separation_tests {
         ui.key_pressed(&Key::Named(NamedKey::End));
         assert_eq!(ui.archive.scroll, 4);
         assert_eq!(ui.archive.visible_slots()[5], 10);
-        if cfg!(feature = "accessibility") {
-            assert_eq!(
-                ui.archive.selection,
-                Some(10),
-                "End places focus on the last branch save"
-            );
-        } else {
-            ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
-        }
+        ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
         assert_eq!(ui.archive.selection, Some(10));
         ui.frame();
         ui.perform(Action::Back);

@@ -345,15 +345,7 @@ mod tests {
             assert!(ui.title_background());
             assert_eq!(ui.director.snapshot(), before);
             if view == View::Timeline {
-                assert!(
-                    ui.frame()
-                        .text
-                        .iter()
-                        .any(|t| t.id == "tl-back" && t.value == "返回标题")
-                );
-                assert!(ui.buttons.iter().any(|b| {
-                    matches!(b.action, Action::Timeline(super::timeline::Control::Exit))
-                }));
+                assert!(ui.frame().text.iter().any(|t| t.value == "← 返回标题"));
                 ui.perform(Action::Timeline(super::timeline::Control::Exit));
                 assert_eq!(ui.view, View::Title);
                 assert_eq!(ui.title.focused(), Some(index));
@@ -366,26 +358,14 @@ mod tests {
             if view == View::Extras {
                 ui.tick_collection(600);
                 assert!(ui.frame().text.iter().any(|t| t.value == "音乐鉴赏"));
-                if cfg!(feature = "accessibility") {
-                    ui.accessibility_test_focus_action(|action| {
-                        matches!(action, Action::Open(View::Achievements))
-                    });
-                } else {
-                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                }
+                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
+                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::Achievements);
                 assert!(ui.frame().text.iter().any(|t| t.value == "本地成就"));
                 ui.escape();
                 assert_eq!(ui.view, View::Extras);
-                if cfg!(feature = "accessibility") {
-                    ui.accessibility_test_focus_action(|action| {
-                        matches!(action, Action::Open(View::Credits))
-                    });
-                } else {
-                    ui.menu_key(&Key::Named(NamedKey::ArrowUp));
-                }
+                ui.menu_key(&Key::Named(NamedKey::ArrowUp));
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::Credits);
                 let credits = ui.frame();
@@ -393,14 +373,8 @@ mod tests {
                 assert!(credit("Murongxin").size > credit("sanpaji").size);
                 ui.escape();
                 assert_eq!(ui.view, View::Extras);
-                if cfg!(feature = "accessibility") {
-                    ui.accessibility_test_focus_action(|action| {
-                        matches!(action, Action::Open(View::MusicRoom))
-                    });
-                } else {
-                    for _ in 0..3 {
-                        ui.menu_key(&Key::Named(NamedKey::ArrowDown));
-                    }
+                for _ in 0..3 {
+                    ui.menu_key(&Key::Named(NamedKey::ArrowDown));
                 }
                 ui.menu_key(&Key::Named(NamedKey::Enter));
                 assert_eq!(ui.view, View::MusicRoom);
@@ -500,6 +474,11 @@ fn menu_rect(index: usize) -> Rect {
 }
 
 impl Ui {
+    pub(super) fn accessibility_title_focus(&mut self, index: usize) {
+        self.title.selection = index;
+        self.title.has_focus = true;
+    }
+
     pub(super) fn show_story_end(&mut self) {
         self.audio.play_voice(None);
         self.audio.stop_effects();
@@ -586,6 +565,7 @@ impl Ui {
                         | View::Achievements
                         | View::Credits
                         | View::QuitConfirm
+                        | View::AfterStoryConfirm
                 ))
     }
     pub fn pointer_moved(&mut self, pointer: (f32, f32)) {
@@ -631,10 +611,6 @@ impl Ui {
         self.title.selection = index;
         self.title.has_focus = true;
         self.title.finish();
-    }
-    pub(super) fn accessibility_title_focus(&mut self, index: usize) {
-        self.title.selection = index;
-        self.title.has_focus = true;
     }
     pub(super) fn activate_title(&mut self) -> Signal {
         if !self.title.ready() {
@@ -690,9 +666,6 @@ impl Ui {
         }
     }
     pub fn menu_key(&mut self, key: &Key) -> Option<Signal> {
-        if let Some(signal) = self.accessibility_key(key) {
-            return Some(signal);
-        }
         if self.view == View::Timeline {
             return self.timeline_key(key);
         }
@@ -702,7 +675,10 @@ impl Ui {
         if let Some(signal) = self.collection_key(key) {
             return Some(signal);
         }
-        if matches!(self.view, View::TitleConfirm | View::QuitConfirm) {
+        if matches!(
+            self.view,
+            View::TitleConfirm | View::QuitConfirm | View::AfterStoryConfirm
+        ) {
             return self.navigation_confirmation_key(key);
         }
         if matches!(self.view, View::Save | View::Load) {
@@ -765,9 +741,9 @@ impl Ui {
             resource: "STT_BG00",
             texture: crate::render::TITLE_BACKGROUND_TEXTURE,
             path: crate::render::TITLE_BACKGROUND_ASSET,
-            bytes: Some(clannad_remake::assets::AssetBytes::Embedded(
-                include_bytes!("../../assets/art/title-v1/grove.png"),
-            )),
+            bytes: Some(clannad_remake::asset_data::embedded(include_bytes!(
+                "../../assets/art/title-v1/grove.png"
+            ))),
             size: [1672., 941.],
             sprite_rect: [0., 0., 1280., 720.],
         };
@@ -782,15 +758,17 @@ impl Ui {
         let art = self.title_art();
         let height = 1280. * art.size[1] / art.size[0];
         frame.image([0., (720. - height) * 0.5, 1280., height], art.texture, 1.);
+        frame.quads.last_mut().unwrap().placement = crate::render::layout::Placement::Background;
         let lights = orbs::rects(
             self.title_orb_count(),
             self.title.orb_elapsed_ms,
             !self.settings.no_window_animation,
-            [0., 0., 1280., 720.],
+            orbs::visible_grove(self.surface_bounds, self.display_bounds),
         );
         for rect in lights {
             frame.image(rect, crate::render::TITLE_LIGHTS_TEXTURE, 0.78);
             let light = frame.quads.last_mut().unwrap();
+            light.placement = crate::render::layout::Placement::Background;
             light.uv = orbs::SOFT_GLOW_UV;
             light.additive = true;
         }
@@ -825,6 +803,7 @@ impl Ui {
                 self.title
                     .phase(intro.menu_start() - intro.logo, intro.logo)
             };
+        let branding_start = frame.quads.len();
         frame.image(
             [800., 88., 400., 400. * 110. / 480.],
             crate::render::TITLE_WORDMARK_TEXTURE,
@@ -836,8 +815,13 @@ impl Ui {
             logo,
         );
         frame.rect([790., 243., 420., 1.], [0.12, 0.28, 0.28, logo * 0.35]);
+        for quad in &mut frame.quads[branding_start..] {
+            quad.placement = crate::render::layout::Placement::Canvas;
+        }
+        // The bottom of the 16:9 canvas crosses the tree roots on tablets.
+        let [left, top, _, height] = self.display_bounds;
         frame.image(
-            [13., 681., 256., 32.],
+            [left + 13., top + height - 39., 256., 32.],
             crate::render::TITLE_COPYRIGHT_TEXTURE,
             logo,
         );
@@ -857,12 +841,12 @@ impl Ui {
                 );
             }
             if interactive && self.title.ready() {
-                self.buttons.push(Button::named(
-                    format!("title/{index}"),
-                    word.label(),
+                self.buttons.push(Button {
+                    enabled: true,
+                    semantic: None,
                     rect,
-                    Action::TitleSelect(index),
-                ));
+                    action: Action::TitleSelect(index),
+                });
             }
         }
     }

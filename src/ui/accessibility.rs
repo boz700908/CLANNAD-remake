@@ -113,23 +113,6 @@ pub(super) fn action_semantic(action: &Action) -> Option<(String, String)> {
             format!("settings/slider/{target:?}"),
             Ui::accessibility_slider_name(*target),
         ),
-        Action::Hd(control) => {
-            use hd_import::Control as H;
-            match control {
-                H::Open => ("hd/open".into(), "管理高清素材".into()),
-                H::Pick => ("hd/pick".into(), "选择高清素材包".into()),
-                H::Cancel => ("hd/cancel".into(), "取消导入".into()),
-                H::Page(delta) => (
-                    format!("hd/page/{delta}"),
-                    if *delta < 0 {
-                        "上一页章节"
-                    } else {
-                        "下一页章节"
-                    }
-                    .into(),
-                ),
-            }
-        }
         Action::ReviewPage(delta) => (
             format!("review/page/{delta}"),
             if *delta < 0 { "上一页" } else { "下一页" }.into(),
