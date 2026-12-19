@@ -145,10 +145,7 @@ impl Ui {
     pub(super) fn accessibility_legacy_editing(&self) -> bool {
         self.view == View::LegacyImport
             && self.legacy_import.input_focused
-            && matches!(
-                self.legacy_import.stage,
-                Stage::Editing | Stage::Installation | Stage::Export(_)
-            )
+            && matches!(self.legacy_import.stage, Stage::Editing)
     }
 
     pub(crate) fn legacy_import_source(&mut self, root: &Path) {
