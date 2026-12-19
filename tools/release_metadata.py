@@ -133,7 +133,7 @@ def sign_archive(archive, identity):
             subprocess.run([
                 "openssl", "cms", "-verify", "-binary", "-inform", "DER",
                 "-in", str(temporary), "-content", str(archive), "-noverify",
-                "-out", os.devnull], check=True)
+                "-out", "-"], check=True, stdout=subprocess.DEVNULL)
             (archive.parent / "publisher-certificate.pem").write_bytes(cert.read_bytes())
         temporary.replace(signature)
         digest = sha256()
