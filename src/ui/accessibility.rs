@@ -3833,6 +3833,9 @@ impl Ui {
     }
     pub(super) fn accessibility_gesture(&mut self, action: gesture::Action) -> Signal {
         use gesture::Action as G;
+        // Every resolved gesture is one real user action, including controller
+        // navigation of a binding capture. Its response must be immediate.
+        self.accessibility_note_input();
         if self.inputs.edit.is_some() {
             match action {
                 G::Up | G::Down => {
