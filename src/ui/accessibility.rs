@@ -568,38 +568,49 @@ mod tests {
             frame.announce_last_text();
             frame
         };
+        let drain = |ui: &mut Ui| {
+            ui.accessibility
+                .output
+                .take_recorded()
+                .into_iter()
+                .filter_map(|effect| {
+                    if let clannad_remake::accessibility::speech::Effect::Speak(text) = effect {
+                        Some(text)
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
         let before = ui.director.snapshot();
         ui.accessibility_frame(&mut draw("正在核验素材 1/4"));
         ui.accessibility_select("back".into(), true);
         ui.accessibility_test_complete_speech();
-        spoken(&mut ui);
+        drain(&mut ui);
         ui.accessibility_frame(&mut draw("正在核验素材 1/4"));
-        assert!(spoken(&mut ui).iter().any(|text| text.contains("1/4")));
+        assert!(drain(&mut ui).iter().any(|text| text.contains("1/4")));
         ui.accessibility_frame(&mut draw("正在核验素材 2/4"));
         ui.accessibility_frame(&mut draw("正在核验素材 3/4"));
-        let intermediate = spoken(&mut ui);
         assert!(
-            !intermediate
-                .iter()
-                .any(|text| text.contains("1/4") && text.contains("2/4")),
-            "progress must not queue stale counters"
+            drain(&mut ui).is_empty(),
+            "progress must not interrupt the active response"
         );
         ui.accessibility_test_complete_speech();
-        spoken(&mut ui);
+        drain(&mut ui);
         ui.accessibility_frame(&mut draw("正在核验素材 3/4"));
-        let latest = spoken(&mut ui);
+        let latest = drain(&mut ui);
         assert!(latest.iter().any(|text| text.contains("3/4")));
         assert!(!latest.iter().any(|text| text.contains("2/4")));
         ui.accessibility_test_complete_speech();
-        spoken(&mut ui);
+        drain(&mut ui);
         ui.accessibility_frame(&mut draw("核验完成，全部素材通过"));
         assert!(
-            spoken(&mut ui)
+            drain(&mut ui)
                 .iter()
                 .any(|text| text.contains("全部素材通过"))
         );
         ui.accessibility_frame(&mut draw("核验完成，全部素材通过"));
-        assert!(spoken(&mut ui).is_empty());
+        assert!(drain(&mut ui).is_empty());
         assert_eq!(ui.accessibility.focus.as_deref(), Some("back"));
         assert!(
             !ui.accessibility
@@ -607,20 +618,19 @@ mod tests {
                 .iter()
                 .any(|target| target.id == "screen/text/progress")
         );
+        ui.accessibility_select("screen/status".into(), true);
+        drain(&mut ui);
         ui.accessibility_frame(&mut draw("正在核验下一组 1/4"));
         ui.accessibility_frame(&mut draw("正在核验下一组 2/4"));
-        let focused_intermediate = spoken(&mut ui);
         assert!(
-            !focused_intermediate
-                .iter()
-                .any(|text| text.contains("1/4") && text.contains("2/4")),
-            "focused progress must not queue old counters"
+            drain(&mut ui).is_empty(),
+            "focused progress must not interrupt the active response"
         );
         ui.accessibility_test_complete_speech();
-        spoken(&mut ui);
+        drain(&mut ui);
         ui.accessibility_frame(&mut draw("正在核验下一组 2/4"));
         assert!(
-            spoken(&mut ui)
+            drain(&mut ui)
                 .iter()
                 .any(|text| text.contains("下一组 2/4"))
         );
