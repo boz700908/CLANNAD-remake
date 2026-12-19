@@ -1679,6 +1679,59 @@ mod tests {
         assert_eq!(ui.take_accessibility_vibration(), Some(10));
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_fast_forward_gestures_do_not_change_state_outside_reading() {
+        let (mut ui, path) = temporary_ui("a11y-gesture-context");
+        ui.settings.no_window_animation = true;
+        for view in [
+            View::Title,
+            View::Pause,
+            View::Save,
+            View::Load,
+            View::Settings,
+            View::Fonts,
+            View::History,
+            View::Timeline,
+            View::Continue,
+            View::Scenes,
+            View::Extras,
+            View::MusicRoom,
+            View::CgGallery,
+            View::Achievements,
+            View::Credits,
+            View::LegacyImport,
+            View::End,
+            View::QuitConfirm,
+            View::TitleConfirm,
+        ] {
+            ui.perform(Action::Jump("hill.question".into()));
+            ui.perform(Action::Open(view));
+            ui.frame();
+            ui.automatic = true;
+            let before = (
+                ui.view,
+                ui.director.snapshot(),
+                ui.automatic,
+                ui.skipping,
+                ui.skip_held,
+            );
+            for gesture in [gesture::Action::Skip, gesture::Action::SkipHoldStart] {
+                ui.accessibility_gesture(gesture);
+                assert_eq!(
+                    (
+                        ui.view,
+                        ui.director.snapshot(),
+                        ui.automatic,
+                        ui.skipping,
+                        ui.skip_held
+                    ),
+                    before,
+                    "fast-forward gesture changed state on {view:?}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2531,7 +2584,10 @@ impl Ui {
         self.audio.accessibility_feedback(feedback.sound_kind());
         #[cfg(target_os = "horizon")]
         {
-            self.accessibility.vibration = Some(feedback.milliseconds(clannad_remake::accessibility::feedback::HapticDevice::Mobile));
+            self.accessibility.vibration = Some(
+                feedback
+                    .milliseconds(clannad_remake::accessibility::feedback::HapticDevice::Mobile),
+            );
         }
     }
     pub fn accessibility_touch(
@@ -4344,6 +4400,11 @@ impl Ui {
         // Every resolved gesture is one real user action, including controller
         // navigation of a binding capture. Its response must be immediate.
         self.accessibility_note_input();
+        if self.view != View::Play && matches!(action, G::Skip | G::SkipHoldStart) {
+            self.accessibility_feedback(1);
+            self.accessibility_announce();
+            return Signal::None;
+        }
         if self.inputs.edit.is_some() {
             match action {
                 G::Up | G::Down => {
