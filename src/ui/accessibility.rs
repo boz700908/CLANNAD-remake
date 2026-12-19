@@ -1846,6 +1846,17 @@ impl Ui {
     pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
         self.accessibility.vibration.take()
     }
+    pub(crate) fn accessibility_setup_feedback(&mut self, kind: u8, gamepad: bool) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        if gamepad {
+            self.controller.presentation.pad();
+        } else {
+            self.controller.presentation.keyboard_mouse();
+        }
+        self.accessibility_feedback(kind);
+    }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
         self.audio.accessibility_feedback(kind);
         #[cfg(target_os = "android")]

@@ -118,6 +118,18 @@ impl App {
         if let Some(gamepads) = &mut self.gamepads {
             let input = gamepads.poll(&self.ui.settings.gamepad, self.focused);
             for event in input {
+                if self.audio_setup.is_some()
+                    && matches!(
+                        &event,
+                        gamepad::Event::Active(_)
+                            | gamepad::Event::Disconnected(_)
+                            | gamepad::Event::Reset
+                    )
+                {
+                    // Preserve the real device identity while the native setup
+                    // page owns actions; do not activate underlying game controls.
+                    let _ = self.ui.gamepad(event.clone());
+                }
                 if let Some(setup) = &mut self.audio_setup {
                     let key = match event {
                         gamepad::Event::Navigate(direction) => Some(match direction {
@@ -144,6 +156,9 @@ impl App {
                         && setup.key(&Key::Named(key))
                     {
                         events.exit();
+                    }
+                    if let Some(kind) = setup.take_accessibility_feedback() {
+                        self.ui.accessibility_setup_feedback(kind, true);
                     }
                 } else {
                     let signal = self.ui.gamepad(event);
@@ -229,6 +244,9 @@ impl App {
                 return false;
             }
             _ => return false,
+        }
+        if let Some(kind) = setup.take_accessibility_feedback() {
+            self.ui.accessibility_setup_feedback(kind, false);
         }
         true
     }
