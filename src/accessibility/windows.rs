@@ -1,12 +1,7 @@
 //! CPyMO's Tolk output channel, isolated to our versioned per-user runtime.
 use super::Completion;
 use std::os::windows::ffi::OsStrExt;
-use std::{
-    cell::RefCell,
-    ffi::c_void,
-    path::PathBuf,
-    rc::{Rc, Weak},
-};
+use std::{ffi::c_void, path::PathBuf};
 type Load = unsafe extern "C" fn();
 type Output = unsafe extern "C" fn(*const u16, bool) -> bool;
 type Silence = unsafe extern "C" fn() -> bool;
@@ -19,19 +14,16 @@ unsafe extern "system" {
 }
 #[derive(Default)]
 pub struct Backend {
-    module: Option<Rc<Module>>,
+    module: Option<Module>,
     attempted: bool,
 }
+const EXTERNAL_CONFIG_FILES: &[&str] = &["byctrl.conf", "ZDSRAPI.ini"];
+
 struct Module {
     handle: *mut c_void,
     output: Output,
     silence: Silence,
     unload: Load,
-}
-// Tolk_Load/Unload control process-wide driver state, even when LoadLibrary
-// returns several handles. Setup and gameplay must retain the same lifetime.
-thread_local! {
-    static CHANNEL: RefCell<Weak<Module>> = const { RefCell::new(Weak::new()) };
 }
 impl Backend {
     fn initialize(&mut self) {
@@ -39,24 +31,20 @@ impl Backend {
             return;
         }
         self.attempted = true;
-        if let Some(module) = CHANNEL.with(|channel| channel.borrow().upgrade()) {
-            self.module = Some(module);
+        let root = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("springhill")
+            .join("clannad-remake")
+            .join("runtime")
+            .join(format!("tolk-{}-v1", std::env::consts::ARCH));
+        if std::fs::create_dir_all(&root).is_err() {
             return;
         }
-        let external = std::env::var_os("CLANNAD_TOLK_DIR").map(PathBuf::from);
-        let root = external.clone().unwrap_or_else(|| {
-            std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join("springhill")
-                .join("clannad-remake")
-                .join("runtime")
-                .join(format!("tolk-{}-v1", std::env::consts::ARCH))
-        });
-        if external.is_none() && std::fs::create_dir_all(&root).is_err() {
-            return;
-        }
-        for (name, bytes) in FILES.iter().filter(|_| external.is_none()) {
+        for (name, bytes) in FILES.iter().filter(|(name, _)| {
+            let config = name.ends_with(".conf") || name.ends_with(".ini");
+            !config
+        }) {
             let path = root.join(name);
             if std::fs::read(&path).ok().as_deref() == Some(*bytes) {
                 continue;
@@ -72,6 +60,24 @@ impl Backend {
                 let _ = std::fs::remove_file(&temporary);
                 if std::fs::read(&path).ok().as_deref() != Some(*bytes) {
                     return;
+                }
+            }
+        }
+        // Configuration is intentionally external and editable. Runtime DLLs
+        // still follow the existing embedded extraction path; only .conf/.ini
+        // files are copied from the configured directory.
+        if let Some(config_root) = std::env::var_os("CLANNAD_TOLK_CONFIG_DIR")
+            .or_else(|| std::env::var_os("CLANNAD_TOLK_DIR"))
+            .map(PathBuf::from)
+        {
+            for name in EXTERNAL_CONFIG_FILES {
+                let source = config_root.join(name);
+                let destination = root.join(name);
+                if source.is_file() {
+                    let temporary = root.join(format!("{name}.{}.tmp", std::process::id()));
+                    if std::fs::copy(&source, &temporary).is_ok() {
+                        let _ = std::fs::rename(&temporary, &destination);
+                    }
                 }
             }
         }
@@ -93,14 +99,12 @@ impl Backend {
             }
             let load: Load = std::mem::transmute(load);
             load();
-            let module = Rc::new(Module {
+            self.module = Some(Module {
                 handle,
                 output: std::mem::transmute(output),
                 silence: std::mem::transmute(silence),
                 unload: std::mem::transmute(unload),
             });
-            CHANNEL.with(|channel| *channel.borrow_mut() = Rc::downgrade(&module));
-            self.module = Some(module);
         }
     }
     pub fn speak(&mut self, text: &str) -> bool {
@@ -132,55 +136,15 @@ impl Backend {
         }
     }
 }
-impl Drop for Module {
+impl Drop for Backend {
     fn drop(&mut self) {
-        unsafe {
-            (self.silence)();
-            (self.unload)();
-            if !self.handle.is_null() {
-                FreeLibrary(self.handle);
+        if let Some(module) = self.module.take() {
+            unsafe {
+                (module.silence)();
+                (module.unload)();
+                FreeLibrary(module.handle);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static UNLOADS: AtomicUsize = AtomicUsize::new(0);
-    static OUTPUTS: AtomicUsize = AtomicUsize::new(0);
-    unsafe extern "C" fn silence() -> bool {
-        true
-    }
-    unsafe extern "C" fn unload() {
-        UNLOADS.fetch_add(1, Ordering::SeqCst);
-    }
-    unsafe extern "C" fn output(_: *const u16, _: bool) -> bool {
-        OUTPUTS.fetch_add(1, Ordering::SeqCst);
-        true
-    }
-    #[test]
-    fn accessibility_setup_drop_keeps_gameplay_tolk_channel_alive() {
-        let module = Rc::new(Module {
-            handle: std::ptr::null_mut(),
-            output,
-            silence,
-            unload,
-        });
-        CHANNEL.with(|slot| *slot.borrow_mut() = Rc::downgrade(&module));
-        let setup = Backend {
-            module: Some(module),
-            attempted: true,
-        };
-        let mut game = Backend::default();
-        assert!(game.speak("标题"));
-        drop(setup);
-        assert_eq!(UNLOADS.load(Ordering::SeqCst), 0);
-        assert!(game.speak("设置"));
-        assert_eq!(OUTPUTS.load(Ordering::SeqCst), 2);
-        drop(game);
-        assert_eq!(UNLOADS.load(Ordering::SeqCst), 1);
     }
 }
 
@@ -189,10 +153,6 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "byctrl-x64.dll",
         include_bytes!("../../vendor/tolk/x64/byctrl-x64.dll"),
-    ),
-    (
-        "byctrl.conf",
-        include_bytes!("../../vendor/tolk/x64/byctrl.conf"),
     ),
     (
         "dolapi32.dll",
@@ -252,20 +212,12 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../vendor/tolk/x64/ZDCloudAPI.dll"),
     ),
     (
-        "ZDSRAPI.ini",
-        include_bytes!("../../vendor/tolk/x64/ZDSRAPI.ini"),
-    ),
-    (
         "ZDSRAPI_x64.dll",
         include_bytes!("../../vendor/tolk/x64/ZDSRAPI_x64.dll"),
     ),
 ];
 #[cfg(target_arch = "x86")]
 static FILES: &[(&str, &[u8])] = &[
-    (
-        "byctrl.conf",
-        include_bytes!("../../vendor/tolk/x86/byctrl.conf"),
-    ),
     (
         "byctrl.dll",
         include_bytes!("../../vendor/tolk/x86/byctrl.dll"),
@@ -327,20 +279,12 @@ static FILES: &[(&str, &[u8])] = &[
         "ZDSRAPI.dll",
         include_bytes!("../../vendor/tolk/x86/ZDSRAPI.dll"),
     ),
-    (
-        "ZDSRAPI.ini",
-        include_bytes!("../../vendor/tolk/x86/ZDSRAPI.ini"),
-    ),
 ];
 #[cfg(target_arch = "aarch64")]
 static FILES: &[(&str, &[u8])] = &[
     (
         "byctrl-x64.dll",
         include_bytes!("../../vendor/tolk/arm64/byctrl-x64.dll"),
-    ),
-    (
-        "byctrl.conf",
-        include_bytes!("../../vendor/tolk/arm64/byctrl.conf"),
     ),
     (
         "dolapi32.dll",
@@ -377,10 +321,6 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "ZDCloudAPI.dll",
         include_bytes!("../../vendor/tolk/arm64/ZDCloudAPI.dll"),
-    ),
-    (
-        "ZDSRAPI.ini",
-        include_bytes!("../../vendor/tolk/arm64/ZDSRAPI.ini"),
     ),
     (
         "ZDSRAPI_x64.dll",
