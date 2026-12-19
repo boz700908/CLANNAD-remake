@@ -8,11 +8,9 @@ use clannad_remake::gamepad::{Action as Pad, Event};
 use winit::keyboard::{Key, NamedKey};
 
 impl Ui {
-    #[cfg(not(target_os = "horizon"))]
     pub(super) fn controller_swap_pending(&self) -> bool {
         false
     }
-    #[cfg(not(target_os = "horizon"))]
     pub(super) fn accessibility_capturing(&self) -> bool {
         self.inputs.edit.is_some()
     }
