@@ -1153,7 +1153,7 @@ impl Overlay {
                         },
                     ),
                     Row::Deadzone => ("摇杆死区".into(), format!("{:.0}%", cfg.deadzone * 100.)),
-                    Row::Rumble => ("选项出现时震动".into(), on_off(cfg.rumble)),
+                    Row::Rumble => ("手柄震动".into(), on_off(cfg.rumble)),
                     Row::Docked1080p => ("主机模式 1080p".into(), on_off(cfg.docked_1080p)),
                 };
                 (label, value, i == self.row)
