@@ -114,6 +114,37 @@ jobs:
           grep -h "Title ID\|Logo Section\|RomFS Section" work/hacbrewpack-*.log
           sha256sum -c "$RUNNER_TEMP/kit.sum"   # hacBrewPack must not have edited the kit's files
           rm -rf "$RUNNER_TEMP/kit-test" "$RUNNER_TEMP/dummy.keys"
+      - name: Prepare homebrew package-integrity signing
+        id: signing
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python3 tools/prepare_signing.py
+      - name: Archive and sign public homebrew artifacts
+        shell: python
+        env:
+          SIGNING_CONFIG: ${{ steps.signing.outputs.config }}
+        run: |
+          import os, pathlib, shutil, subprocess, sys, tomllib
+          version=tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"]
+          pathlib.Path("dist").mkdir(exist_ok=True)
+          archive=shutil.make_archive(f"dist/clannad-remake-v{version}-switch-nsp-kit", "zip", root_dir="switch/build", base_dir="nsp-kit")
+          subprocess.run([sys.executable,"tools/sign_platform_artifacts.py","--signing-config",os.environ["SIGNING_CONFIG"],"switch/build/clannad-remake.nro",archive],check=True)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clannad-remake-switch-publisher-signatures
+          path: |
+            dist/*.zip
+            dist/*.sig
+            dist/*.sha256
+            dist/publisher-certificate.pem
+            switch/build/*.sig
+            switch/build/*.sha256
+          compression-level: 0
+          if-no-files-found: error
+      - name: Remove temporary homebrew signing files
+        if: always() && steps.signing.outputs.config != ''
+        run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"
       - uses: actions/upload-artifact@v4
         with:
           name: nsp-kit
