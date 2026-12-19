@@ -64,9 +64,14 @@ impl Logger {
     pub(super) fn for_platform() -> anyhow::Result<Self> {
         if cfg!(target_os = "horizon") {
             Ok(Self {
-                sequence: 0, started: Instant::now(), verbose_audio: false,
-                events: Vec::new(), messages: HashMap::new(), voices: HashMap::new(),
-                layers: HashMap::new(), audio_sources: HashMap::new(),
+                sequence: 0,
+                started: Instant::now(),
+                verbose_audio: false,
+                events: Vec::new(),
+                messages: HashMap::new(),
+                voices: HashMap::new(),
+                layers: HashMap::new(),
+                audio_sources: HashMap::new(),
             })
         } else {
             Self::new()
@@ -74,10 +79,12 @@ impl Logger {
     }
 
     pub(super) fn new() -> anyhow::Result<Self> {
-        let score: Score =
-            serde_json::from_str(&clannad_remake::bundled_text!("assets/direction/opening.json")?)?;
-        let assets: Vec<AudioAsset> =
-            serde_json::from_str(&clannad_remake::bundled_text!("assets/audio/provenance.json")?)?;
+        let score: Score = serde_json::from_str(&clannad_remake::bundled_text!(
+            "assets/direction/opening.json"
+        )?)?;
+        let assets: Vec<AudioAsset> = serde_json::from_str(&clannad_remake::bundled_text!(
+            "assets/audio/provenance.json"
+        )?)?;
         let mut messages = HashMap::new();
         let mut voices = HashMap::new();
         for (i, event) in score.steps.iter().enumerate() {
@@ -282,6 +289,11 @@ impl Ui {
         };
         if self.view == View::Load && !matches!(action, Some(Action::PickArchive(_))) {
             self.archive.cancel_double_click();
+        }
+        if button == MouseButton::Left
+            && let Some(action) = &action
+        {
+            self.accessibility_pointer_action(action);
         }
         let signal = action.clone().map_or(Signal::None, |a| self.perform(a));
         if !report || matches!(signal, Signal::Quit) {

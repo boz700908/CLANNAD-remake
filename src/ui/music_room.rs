@@ -58,6 +58,16 @@ pub(super) struct State {
     drag: Option<Drag>,
 }
 impl State {
+    fn playback_status(&self) -> &'static str {
+        if self.playing {
+            "正在播放"
+        } else if self.started {
+            "已暂停"
+        } else {
+            "尚未播放"
+        }
+    }
+
     pub(super) fn load(dir: &Path) -> Self {
         let heard = crate::settings::read_json(&dir.join("heard-music.json"))
             .unwrap_or_else(|e| {
@@ -99,6 +109,10 @@ fn clock(ms: u64) -> String {
 }
 
 impl Ui {
+    pub(super) fn accessibility_music_current(&self) -> usize {
+        self.music_room.current
+    }
+
     pub(super) fn accessibility_music_targets(&self) -> Vec<accessibility::Target> {
         let s = &self.music_room;
         let mut targets: Vec<_> = s
@@ -108,13 +122,18 @@ impl Ui {
             .map(|(position, &index)| accessibility::Target {
                 id: format!("music/track/{index}"),
                 name: format!(
-                    "{}，{}{}",
+                    "{}，{}，{}{}",
                     TRACKS[index].title,
                     clock(TRACKS[index].duration_ms),
-                    if s.current == index && s.playing {
-                        "，正在播放"
+                    if s.current == index {
+                        "已选中"
                     } else {
-                        ""
+                        "未选中"
+                    },
+                    if s.current == index {
+                        format!("，{}", s.playback_status())
+                    } else {
+                        String::new()
                     }
                 ),
                 rect: [
@@ -138,7 +157,10 @@ impl Ui {
         });
         targets.push(accessibility::Target {
             id: "music/volume".into(),
-            name: format!("音量，{}%", (s.volume * 100.).round() as u32),
+            name: format!(
+                "音量，{}%",
+                ((if s.muted { 0. } else { s.volume }) * 100.).round() as u32
+            ),
             rect: VOLUME,
             action: Action::Music(Control::Volume(0.)),
         });
@@ -207,6 +229,21 @@ impl Ui {
         }
     }
     pub(super) fn music_control(&mut self, control: Control) {
+        let before = (
+            self.music_room.playing,
+            self.music_room.muted || self.music_room.volume == 0.,
+        );
+        let report_track = matches!(control, Control::Track(i) if i < TRACKS.len())
+            || matches!(control, Control::Step(_));
+        match control {
+            Control::Toggle | Control::Mute => {
+                self.accessibility_control_changed(format!("music/transport/{control:?}"))
+            }
+            Control::Heard(only) => {
+                self.accessibility_control_changed(format!("music/filter/{only}"))
+            }
+            _ => {}
+        }
         if self.view != View::MusicRoom {
             return;
         }
@@ -222,7 +259,7 @@ impl Ui {
                 }
             }
             Control::Volume(delta) => {
-                s.volume = (s.volume + delta).clamp(0., 1.);
+                s.volume = ((if s.muted { 0. } else { s.volume }) + delta).clamp(0., 1.);
                 s.muted = false;
                 self.audio.album_volume(s.volume);
             }
@@ -264,6 +301,17 @@ impl Ui {
                 }
                 self.audio.album_volume(if s.muted { 0. } else { s.volume });
             }
+        }
+        if report_track {
+            self.accessibility_control_replaced(
+                "music/transport/Toggle",
+                format!("music/track/{}", self.music_room.current),
+            );
+        } else if before.0 != self.music_room.playing {
+            self.accessibility_control_changed("music/transport/Toggle".into());
+        }
+        if before.1 != (self.music_room.muted || self.music_room.volume == 0.) {
+            self.accessibility_control_changed("music/transport/Mute".into());
         }
     }
     pub(super) fn scroll_music(&mut self, delta: isize) {
@@ -570,12 +618,24 @@ impl Ui {
                     }
                 }
                 _ => {
-                    if s.muted {
+                    if volume == 0. {
                         "取消静音"
                     } else {
                         "静音"
                     }
                 }
+            };
+            let name = match c {
+                Control::Toggle => format!("{name}，{}", s.playback_status()),
+                Control::Mute => format!(
+                    "{name}，静音{}",
+                    if volume == 0. {
+                        "已开启"
+                    } else {
+                        "已关闭"
+                    }
+                ),
+                _ => name.into(),
             };
             self.buttons.push(Button::named(
                 format!("music/transport/{c:?}"),
@@ -628,7 +688,14 @@ impl Ui {
             }
             self.buttons.push(Button::named(
                 format!("music/filter/{only}"),
-                name,
+                format!(
+                    "{name}，{}",
+                    if only == s.only_heard {
+                        "已选中"
+                    } else {
+                        "未选中"
+                    }
+                ),
                 [x - 4., 166., 87., 40.],
                 Action::Music(Control::Heard(only)),
             ));
@@ -645,7 +712,11 @@ impl Ui {
             }
             let number = if i == s.current && s.playing {
                 // U+266B is missing from the console font; a filled dot marks playback.
-                if cfg!(target_os = "horizon") { "●".into() } else { "♫".into() }
+                if cfg!(target_os = "horizon") {
+                    "●".into()
+                } else {
+                    "♫".into()
+                }
             } else {
                 format!("{:02}", i + 1)
             };
