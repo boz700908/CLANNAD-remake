@@ -44,7 +44,11 @@ unsafe extern "C" {
     fn nxshim_fb_present(pixels: *const u32, width: u32, height: u32);
     fn nxshim_fb_close();
     fn nxshim_main_loop() -> bool;
-    fn nxshim_timeline_keyboard(initial: *const std::ffi::c_char, output: *mut u8, capacity: usize) -> i32;
+    fn nxshim_timeline_keyboard(
+        initial: *const std::ffi::c_char,
+        output: *mut u8,
+        capacity: usize,
+    ) -> i32;
     fn nxshim_console_message(ascii: *const std::ffi::c_char);
     fn nxshim_pad_buttons() -> u64;
 }
@@ -54,9 +58,8 @@ pub fn timeline_keyboard(initial: &str) -> Result<Option<String>, &'static str> 
     let initial = std::ffi::CString::new(initial).map_err(|_| "搜索内容无效")?;
     let mut output = [0u8; 80 * 4 + 1];
     // Both buffers outlive the synchronous libnx call, which takes a byte count.
-    let status = unsafe {
-        nxshim_timeline_keyboard(initial.as_ptr(), output.as_mut_ptr(), output.len())
-    };
+    let status =
+        unsafe { nxshim_timeline_keyboard(initial.as_ptr(), output.as_mut_ptr(), output.len()) };
     match status {
         0 => Ok(None),
         1 => std::ffi::CStr::from_bytes_until_nul(&output)
@@ -125,7 +128,10 @@ pub fn malloc_benchmark() {
         })
         .collect();
     let main = malloc_round();
-    let others: Vec<f64> = workers.into_iter().map(|w| w.join().unwrap_or(-1.0)).collect();
+    let others: Vec<f64> = workers
+        .into_iter()
+        .map(|w| w.join().unwrap_or(-1.0))
+        .collect();
     startup_mark(&format!(
         "  分配测试：三核同时 各 100 万次 {main:.2}s / {:.2}s / {:.2}s",
         others[0], others[1]
@@ -175,7 +181,9 @@ fn write_log(text: String, seq: u64) {
 /// the main thread was starved by the story's large reads — 1.6 s on a console — which held
 /// up the window hand-over and everything after it.
 pub fn startup_flush() {
-    let Some((text, seq)) = log_snapshot() else { return };
+    let Some((text, seq)) = log_snapshot() else {
+        return;
+    };
     let spawned = std::thread::Builder::new()
         .name("startup-log".into())
         .stack_size(128 << 10)
@@ -209,7 +217,9 @@ pub fn init() -> anyhow::Result<()> {
     let root = if mounted == 1 {
         CONSOLE_SAVE.store(true, Ordering::SeqCst);
         let root = PathBuf::from("save:/");
-        if sd_saves.is_dir() { crate::switch_saves::recover(&sd_saves)?; }
+        if sd_saves.is_dir() {
+            crate::switch_saves::recover(&sd_saves)?;
+        }
         crate::switch_saves::recover(&root)?;
         if let Err(error) = crate::switch_saves::import(&sd_saves, &root, commit_saves) {
             notices.push(format!("SD 卡存档迁移未完成，下次启动会继续：{error}"));
@@ -233,7 +243,11 @@ pub fn init() -> anyhow::Result<()> {
             let romfs = unsafe { nxshim_romfs_mounted() };
             let detail = format!(
                 "{message}\n\nRomFS：{}",
-                if romfs { "已挂载（完整 NSP）" } else { "无（精简 NSP 或 .nro，从 SD 卡读取）" }
+                if romfs {
+                    "已挂载（完整 NSP）"
+                } else {
+                    "无（精简 NSP 或 .nro，从 SD 卡读取）"
+                }
             );
             eprintln!("{detail}");
             show_fatal_message("无法启动 CLANNAD", &detail);
@@ -288,7 +302,9 @@ fn shared_font(kind: i32) -> Option<&'static [u8]> {
 /// data is needed: the text uses the system's Chinese font). Returns once + is pressed or the
 /// system asks the program to close.
 pub fn show_fatal_message(title: &str, body: &str) {
-    use glyphon::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Wrap, fontdb};
+    use glyphon::{
+        Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Wrap, fontdb,
+    };
     write_fatal(&format!("{title}\n{body}"));
     const W: u32 = 1280;
     const H: u32 = 720;
@@ -309,7 +325,11 @@ pub fn show_fatal_message(title: &str, body: &str) {
     for bytes in &fonts {
         db.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(*bytes)));
     }
-    let family = db.faces().next().map(|face| face.families[0].0.clone()).unwrap_or_default();
+    let family = db
+        .faces()
+        .next()
+        .map(|face| face.families[0].0.clone())
+        .unwrap_or_default();
     let mut font_system = FontSystem::new_with_locale_and_db("zh-CN".into(), db);
     let mut cache = SwashCache::new();
     // RGBA8 in memory (R first), so 0xAABBGGRR as a little-endian u32.
@@ -318,7 +338,12 @@ pub fn show_fatal_message(title: &str, body: &str) {
         let mut buffer = Buffer::new(&mut font_system, Metrics::new(size, size * 1.45));
         buffer.set_size(Some((W as i32 - 2 * LEFT) as f32), None);
         buffer.set_wrap(Wrap::WordOrGlyph);
-        buffer.set_text(text, &Attrs::new().family(Family::Name(&family)), Shaping::Advanced, None);
+        buffer.set_text(
+            text,
+            &Attrs::new().family(Family::Name(&family)),
+            Shaping::Advanced,
+            None,
+        );
         buffer.draw(&mut font_system, &mut cache, color, |x, y, w, h, c| {
             let alpha = u32::from(c.a());
             if alpha == 0 {
@@ -330,7 +355,8 @@ pub fn show_fatal_message(title: &str, body: &str) {
                         continue;
                     }
                     let pixel = &mut pixels[(py as u32 * W + px as u32) as usize];
-                    let mix = |dst: u32, src: u8| (u32::from(src) * alpha + dst * (255 - alpha)) / 255;
+                    let mix =
+                        |dst: u32, src: u8| (u32::from(src) * alpha + dst * (255 - alpha)) / 255;
                     let (r, g, b) = (*pixel & 0xff, (*pixel >> 8) & 0xff, (*pixel >> 16) & 0xff);
                     *pixel = 0xff00_0000 | mix(b, c.b()) << 16 | mix(g, c.g()) << 8 | mix(r, c.r());
                 }
@@ -342,10 +368,28 @@ pub fn show_fatal_message(title: &str, body: &str) {
             .fold(0f32, f32::max);
         top + height.ceil() as i32
     };
-    let mut top = draw(&mut pixels[..], title, 40., 60, Color::rgb(0xff, 0xd8, 0x80));
-    top = draw(&mut pixels[..], body, 22., top + 24, Color::rgb(0xee, 0xee, 0xee));
+    let mut top = draw(
+        &mut pixels[..],
+        title,
+        40.,
+        60,
+        Color::rgb(0xff, 0xd8, 0x80),
+    );
+    top = draw(
+        &mut pixels[..],
+        body,
+        22.,
+        top + 24,
+        Color::rgb(0xee, 0xee, 0xee),
+    );
     let footer = format!("按 + 键退出。此信息也写在 {SD_ROOT}/fatal.txt");
-    draw(&mut pixels[..], &footer, 22., (top + 32).max(H as i32 - 90), Color::rgb(0x9a, 0xc8, 0xff));
+    draw(
+        &mut pixels[..],
+        &footer,
+        22.,
+        (top + 32).max(H as i32 - 90),
+        Color::rgb(0x9a, 0xc8, 0xff),
+    );
     // SAFETY: libnx pad / applet / framebuffer calls on the main thread.
     unsafe {
         nxshim_pad_init();
@@ -563,7 +607,12 @@ impl Pad {
             // SAFETY: stops the vibration.
             unsafe { nxshim_rumble(0.) };
         }
-        Raw::from_hid(buttons, style, (sticks[0], sticks[1]), (sticks[2], sticks[3]))
+        Raw::from_hid(
+            buttons,
+            style,
+            (sticks[0], sticks[1]),
+            (sticks[2], sticks[3]),
+        )
     }
 
     /// A lone Joy-Con counts as a whole controller (the single Joy-Con preset).
@@ -575,6 +624,14 @@ impl Pad {
         }
     }
 
+    /// Stop immediately when HOME, sleep or an input overlay takes ownership.
+    pub fn stop_pulse(&mut self) {
+        self.rumble_until = None;
+        // SAFETY: sends zero amplitude through the existing libnx controller owner.
+        unsafe {
+            nxshim_rumble(0.);
+        }
+    }
     /// A short HD Rumble pulse.
     pub fn pulse(&mut self, amplitude: f32, length: Duration) {
         // SAFETY: vibration values for the connected controllers.

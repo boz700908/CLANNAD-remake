@@ -48,7 +48,9 @@ impl SwitchState {
     }
 
     fn config(&self) -> Config {
-        self.mapper.as_ref().map_or_else(|| Config::load(&self.config_path).0, |m| m.cfg.clone())
+        self.mapper
+            .as_ref()
+            .map_or_else(|| Config::load(&self.config_path).0, |m| m.cfg.clone())
     }
 
     /// Before the renderer exists: picks the docked 1080p framebuffer when asked for.
@@ -65,7 +67,9 @@ impl SwitchState {
         if let Err(error) = cfg.save(&self.config_path) {
             eprintln!("controller.json: {error}");
         }
-        if let Err(error) = switch::commit_saves() { eprintln!("{error}"); }
+        if let Err(error) = switch::commit_saves() {
+            eprintln!("{error}");
+        }
     }
 }
 
@@ -93,7 +97,12 @@ impl App {
         };
 
         if self.audio_setup.is_some() {
-            if pad_events.iter().any(|event| matches!(event, Event::Down(PadAction::Confirm | PadAction::Back | PadAction::Menu))) {
+            if pad_events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Down(PadAction::Confirm | PadAction::Back | PadAction::Menu)
+                )
+            }) {
                 events.exit();
             }
             self.switch.pad = Some(pad);
@@ -103,7 +112,8 @@ impl App {
 
         if pad_events.contains(&Event::Emergency) {
             self.switch.save_config(&mapper.cfg);
-            self.ui.show_notice("按键已恢复默认（+ 与 - 同时按住 3 秒）");
+            self.ui
+                .show_notice("按键已恢复默认（+ 与 - 同时按住 3 秒）");
         }
         if let Some(mut overlay) = self.switch.overlay.take() {
             let mut cfg = mapper.cfg.clone();
@@ -138,15 +148,27 @@ impl App {
             }
         }
 
+        if let Some(milliseconds) = self.ui.take_accessibility_vibration() {
+            if milliseconds == 0 || self.switch.paused || !mapper.cfg.rumble {
+                pad.stop_pulse();
+            } else {
+                pad.pulse(
+                    0.35,
+                    Duration::from_millis(u64::from(milliseconds.min(150))),
+                );
+            }
+        }
         // A light pulse when a choice appears.
         let choices = self.ui.has_choices();
-        if choices && !self.switch.choices_seen && mapper.cfg.rumble {
+        if choices && !self.switch.choices_seen && mapper.cfg.rumble && !self.switch.paused {
             pad.pulse(0.35, Duration::from_millis(90));
         }
         self.switch.choices_seen = choices;
         if self.switch.last_commit.elapsed() >= COMMIT_EVERY {
             self.switch.last_commit = Instant::now();
-            if let Err(error) = switch::commit_saves() { self.ui.notify(error.to_string()); }
+            if let Err(error) = switch::commit_saves() {
+                self.ui.notify(error.to_string());
+            }
         }
         self.switch.pad = Some(pad);
         self.switch.mapper = Some(mapper);
@@ -157,16 +179,23 @@ impl App {
         if sys.focus_lost {
             // HOME menu or sleep: stop the audio feed, drop held buttons, keep the saves.
             self.switch.paused = true;
+            self.ui.accessibility_suspend(true);
+            if let Some(pad) = &mut self.switch.pad {
+                pad.stop_pulse();
+            }
             self.ui.audio.pause_output(true);
             self.ui.audio.set_focused(false);
             self.ui.clear_held_inputs();
             if let Some(mapper) = &mut self.switch.mapper {
                 mapper.reset(0);
             }
-            if let Err(error) = switch::commit_saves() { self.ui.notify(error.to_string()); }
+            if let Err(error) = switch::commit_saves() {
+                self.ui.notify(error.to_string());
+            }
         }
         if sys.focus_gained || sys.resumed {
             self.switch.paused = false;
+            self.ui.accessibility_suspend(false);
             self.ui.audio.pause_output(false);
             self.ui.audio.set_focused(true);
             if let (Some(mapper), Some(pad)) = (&mut self.switch.mapper, &mut self.switch.pad) {
@@ -183,10 +212,15 @@ impl App {
             }
         }
         if sys.exit_requested {
+            if let Some(pad) = &mut self.switch.pad {
+                pad.stop_pulse();
+            }
             if self.ui.view != crate::ui::View::Title {
                 self.ui.autosave();
             }
-            if let Err(error) = switch::commit_saves() { self.ui.notify(error.to_string()); }
+            if let Err(error) = switch::commit_saves() {
+                self.ui.notify(error.to_string());
+            }
             events.exit();
         }
     }
@@ -213,10 +247,23 @@ impl App {
         for (i, (label, value, selected)) in lines.iter().enumerate() {
             let y = top + i as f32 * row_h;
             if *selected {
-                frame.rect([x - 12., y - 2., width + 24., row_h], [0.55, 0.75, 0.9, 0.28]);
+                frame.rect(
+                    [x - 12., y - 2., width + 24., row_h],
+                    [0.55, 0.75, 0.9, 0.28],
+                );
             }
-            let color = if *selected { [255, 255, 255, 255] } else { [200, 210, 220, 255] };
-            frame.text(format!("switch_remap_l{i}"), label.clone(), [x, y, 360., row_h], 19., color);
+            let color = if *selected {
+                [255, 255, 255, 255]
+            } else {
+                [200, 210, 220, 255]
+            };
+            frame.text(
+                format!("switch_remap_l{i}"),
+                label.clone(),
+                [x, y, 360., row_h],
+                19.,
+                color,
+            );
             frame.text(
                 format!("switch_remap_v{i}"),
                 value.clone(),

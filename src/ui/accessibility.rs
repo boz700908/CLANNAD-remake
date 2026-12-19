@@ -2081,6 +2081,9 @@ impl Ui {
             return;
         }
 
+        if self.accessibility.suspended {
+            return;
+        }
         self.audio.accessibility_feedback(kind);
         #[cfg(target_os = "android")]
         if !cfg!(target_os = "horizon") {
@@ -2408,6 +2411,9 @@ impl Ui {
         let releases = a.gestures.cancel();
         for action in releases {
             self.accessibility_gesture(action);
+        }
+        if suspended {
+            self.accessibility.vibration = Some(0);
         }
         if !suspended {
             self.accessibility_announce();
