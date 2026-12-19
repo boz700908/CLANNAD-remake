@@ -20,7 +20,9 @@ pub(super) struct Receipt {
 
 fn tools() -> io::Result<Vec<(PathBuf, Stamp)>> {
     let exe = std::env::current_exe()?;
-    let mut files = vec![(exe.clone(), Stamp::read(&exe)?)];
+    let files = vec![(exe.clone(), Stamp::read(&exe)?)];
+    #[cfg(target_os = "macos")]
+    let mut files = files;
     #[cfg(target_os = "macos")]
     {
         let dirs = [Path::new("/opt/homebrew"), Path::new("/usr/local")];

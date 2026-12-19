@@ -994,6 +994,142 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_history_language_popup_keeps_its_scope_and_selected_value() {
+        let (mut ui, path) = temporary_ui("a11y-history-language-popup");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.perform(Action::Open(View::History));
+        ui.frame();
+        ui.perform(Action::HistoryLanguages);
+        ui.frame();
+        assert!(ui.accessibility.scope.ends_with("/languages"));
+        assert!(ui.accessibility.targets.iter().all(|target| matches!(
+            target.action,
+            Action::HistoryLanguage(_) | Action::CloseHistory
+        )));
+        assert_eq!(
+            ui.accessibility
+                .targets
+                .iter()
+                .filter(|target| target.name.contains("已选中"))
+                .count(),
+            1
+        );
+        let language_ids: Vec<_> = ui
+            .accessibility
+            .targets
+            .iter()
+            .filter(|target| matches!(target.action, Action::HistoryLanguage(_)))
+            .map(|target| target.id.clone())
+            .collect();
+        assert_eq!(language_ids.len(), TextMode::ALL.len());
+        ui.accessibility_select(language_ids[0].clone(), true);
+        for id in &language_ids {
+            assert_eq!(ui.accessibility.focus.as_ref(), Some(id));
+            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        }
+        ui.perform(Action::HistoryLanguage(TextMode::Japanese));
+        ui.frame();
+        assert!(!ui.accessibility.scope.ends_with("/languages"));
+        ui.perform(Action::HistoryLanguages);
+        ui.frame();
+        assert!(ui.accessibility.targets.iter().any(|target| matches!(
+            target.action,
+            Action::HistoryLanguage(TextMode::Japanese)
+        ) && target.name.contains("已选中")));
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_binding_capture_reuses_real_tools_and_keeps_them_reachable() {
+        use crate::bindings::Shortcut;
+        use clannad_remake::gamepad::{Action as PadAction, Button as PadButton, Direction, Event};
+        let (mut ui, path) = temporary_ui("a11y-real-binding-tools");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(4));
+        let frame = ui.frame();
+        assert_visible_words_reachable(&ui, &frame);
+        let binding = ui
+            .accessibility
+            .targets
+            .iter()
+            .find(|target| {
+                matches!(
+                    target.action,
+                    Action::Binding(BindingAction::Edit(Shortcut::Advance, 0))
+                )
+            })
+            .unwrap();
+        assert!(binding.name.contains(Shortcut::Advance.title()));
+        ui.perform(Action::Binding(BindingAction::Edit(Shortcut::Advance, 0)));
+        ui.frame();
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "binding/cancel")
+        );
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "binding/remove")
+        );
+        ui.key_pressed(&Key::Named(NamedKey::Tab));
+        assert_eq!(ui.accessibility.focus.as_deref(), Some("binding/cancel"));
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(ui.inputs.edit.is_none());
+        ui.perform(Action::Binding(BindingAction::Edit(Shortcut::Advance, 0)));
+        ui.frame();
+        ui.accessibility_select("binding/cancel".into(), true);
+        ui.accessibility_gesture(gesture::Action::Confirm);
+        assert!(ui.inputs.edit.is_none());
+        ui.perform(Action::Binding(BindingAction::Edit(Shortcut::Advance, 0)));
+        ui.perform(Action::Binding(BindingAction::Input("Space".into())));
+        ui.frame();
+        assert!(ui.inputs.edit.as_ref().unwrap().conflict.is_some());
+        assert_eq!(ui.accessibility.focus.as_deref(), Some("binding/cancel"));
+        assert!(ui.accessibility.page_notice.contains("已用于"));
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "binding/confirm")
+        );
+        ui.accessibility_gesture(gesture::Action::Cancel);
+        assert!(ui.inputs.edit.is_none());
+        assert_eq!(
+            ui.settings
+                .bindings
+                .owner("Space")
+                .map(|(action, _)| action),
+            Some(Shortcut::Hide)
+        );
+        ui.perform(Action::Binding(BindingAction::Edit(Shortcut::Advance, 0)));
+        ui.frame();
+        ui.accessibility_select("binding/cancel".into(), true);
+        ui.gamepad(Event::Navigate(Direction::Down));
+        assert!(
+            ui.inputs.edit.is_some(),
+            "controller navigation must not assign a binding"
+        );
+        ui.accessibility_select("binding/cancel".into(), true);
+        let confirm = ui
+            .settings
+            .gamepad
+            .bindings
+            .iter()
+            .find_map(|(action, button)| (*action == PadAction::Confirm).then_some(*button))
+            .unwrap_or(PadButton::South);
+        ui.gamepad(Event::Button {
+            id: 5,
+            button: confirm,
+            pressed: true,
+        });
+        assert!(ui.inputs.edit.is_none());
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2048,9 +2184,14 @@ impl Ui {
             && self.buttons.iter().any(|button| {
                 matches!(button.action, Action::Gallery(cg_gallery::Control::Dismiss))
             });
+        let history_language_picker = self.view == View::History
+            && self
+                .buttons
+                .iter()
+                .any(|button| matches!(button.action, Action::HistoryLanguage(_)));
         // Use the renderer's foreground boundary: popup labels must not absorb
         // text from the covered album, even when their rectangles overlap.
-        let foreground_start = if gallery_picker {
+        let foreground_start = if gallery_picker || history_language_picker {
             frame.overlay_start.map_or(0, |(_, text)| text)
         } else {
             0
@@ -2335,15 +2476,9 @@ impl Ui {
                 {
                     continue;
                 }
-                let timeline_y = y;
-                if self.view == View::Timeline
-                    && timeline_y >= 64.
-                    && timeline_y < self.timeline.bottom()
-                    && !timeline_list_text
-                    && !matches!(text.id.as_str(), "tl-day" | "tl-browsing")
-                {
-                    // Scene labels are represented by the unified tree, whose
-                    // focus owns graph navigation. The detail strip is separate.
+                if self.view == View::Timeline && text.id.starts_with("timeline/tree/") {
+                    // A tree's visible rows belong to the native composite;
+                    // its own navigation exposes every expanded hierarchy item.
                     continue;
                 }
                 if self.view == View::Settings && text.id == "original_art_status" {
@@ -2411,6 +2546,11 @@ impl Ui {
             }
             let modal = scope.ends_with("/confirm");
             let is_notice = |id: &str| {
+                if self.inputs.edit.is_some()
+                    && matches!(id, "keyboard_detail" | "keyboard_detail_key")
+                {
+                    return true;
+                }
                 if modal {
                     id == "panel_heading"
                         || id == "reset_heading"
@@ -2465,10 +2605,14 @@ impl Ui {
                 }
             });
             self.accessibility.page_notice = notices.join("，");
-            if modal && previous_notice != self.accessibility.page_notice {
+            if (modal || self.inputs.edit.is_some())
+                && previous_notice != self.accessibility.page_notice
+            {
                 self.accessibility.notice_pending = true;
             }
-            if self.view != View::History && self.view != View::Timeline {
+            if (self.view != View::History || history_language_picker)
+                && self.view != View::Timeline
+            {
                 let list_top = self
                     .buttons
                     .iter()
@@ -2492,20 +2636,28 @@ impl Ui {
                 targets.sort_by_key(|target| Self::accessibility_timeline_region(&target.id));
             }
         }
+        let mut binding_capture_focus = None;
         if self.view == View::Settings && self.settings_tab == 4 && !self.controller.system_pad {
             // Retain the screen order above, including footer controls. Moving
             // entire ID families after unrelated controls can put the footer
             // before the binding rows that are visibly above it.
             if let Some(edit) = &self.inputs.edit {
-                let capture_focus = edit.focused_tool.map(|i| format!("binding/tool/{i}"));
-                targets.retain(|t| {
-                    t.id.starts_with("binding/tool/")
-                        || t.id.starts_with("binding/diagram/")
-                        || t.id.contains("keyboard_detail")
+                let capture_focus = edit.focused_tool.and_then(|index| {
+                    let action = self.binding_tool_action(index)?;
+                    action_semantic(&Action::Binding(action)).map(|(id, _)| id)
                 });
-                if capture_focus.is_some() {
-                    self.accessibility.focus = capture_focus;
-                }
+                targets.retain(|t| {
+                    matches!(
+                        t.action,
+                        Action::Binding(
+                            BindingAction::Input(_)
+                                | BindingAction::Cancel
+                                | BindingAction::Remove
+                                | BindingAction::Confirm
+                        )
+                    ) || t.id.contains("keyboard_detail")
+                });
+                binding_capture_focus = capture_focus;
             }
         }
         let a = &mut self.accessibility;
@@ -2564,6 +2716,9 @@ impl Ui {
         }
         let previous = a.focus.clone();
         a.targets = targets;
+        if let Some(id) = binding_capture_focus {
+            a.focus = Some(id);
+        }
         if let Some(id) = &a.pending_focus {
             if a.targets.iter().any(|target| &target.id == id) {
                 a.focus = a.pending_focus.take();
@@ -2647,6 +2802,14 @@ impl Ui {
     }
     fn accessibility_scope(&self) -> String {
         let mut scope = format!("{:?}", self.view);
+        if self.view == View::History
+            && self
+                .buttons
+                .iter()
+                .any(|button| matches!(button.action, Action::HistoryLanguage(_)))
+        {
+            scope.push_str("/languages");
+        }
         if let Some(kind) = self.font_color_picker {
             scope.push_str(&format!("/font-color/{kind:?}"));
         }
@@ -2790,6 +2953,14 @@ impl Ui {
         }
         if changed && id == "play/body" {
             self.accessibility.body_read = false;
+        }
+        if self.inputs.edit.is_some() {
+            let tool = (0..2).find(|&index| {
+                self.binding_tool_action(index)
+                    .and_then(|action| action_semantic(&Action::Binding(action)))
+                    .is_some_and(|(tool_id, _)| tool_id == id)
+            });
+            self.inputs.edit.as_mut().unwrap().focused_tool = tool;
         }
         self.accessibility.focus = Some(id);
         if changed {
@@ -3363,6 +3534,34 @@ impl Ui {
     }
     pub(super) fn accessibility_gesture(&mut self, action: gesture::Action) -> Signal {
         use gesture::Action as G;
+        if self.inputs.edit.is_some() {
+            match action {
+                G::Up | G::Down => {
+                    self.accessibility_move(if action == G::Up { -1 } else { 1 });
+                    return Signal::None;
+                }
+                G::Confirm => {
+                    let target = self.accessibility.current().cloned();
+                    if let Some(target) = target {
+                        if matches!(target.action, Action::Binding(_)) {
+                            self.accessibility_feedback(0);
+                            let signal = self.perform(target.action);
+                            self.frame();
+                            return signal;
+                        }
+                        self.accessibility_announce();
+                    }
+                    return Signal::None;
+                }
+                G::Cancel => {
+                    self.accessibility_feedback(1);
+                    let signal = self.perform(Action::Binding(BindingAction::Cancel));
+                    self.frame();
+                    return signal;
+                }
+                _ => {}
+            }
+        }
         match action {
             G::Copy => self.accessibility_copy(false),
             G::AppendCopy => self.accessibility_copy(true),
@@ -3404,6 +3603,13 @@ impl Ui {
                     .map(|target| target.id.clone());
                 if let Some(id) = target {
                     self.accessibility_select(id, true);
+                } else {
+                    self.accessibility_feedback(1);
+                    if self.accessibility.current().is_some() {
+                        self.accessibility_announce();
+                    } else {
+                        self.accessibility_notify("当前位置没有可浏览的内容");
+                    }
                 }
             }
             G::Left | G::Right => {
@@ -3437,6 +3643,13 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::Binding(BindingAction::Edit(group, slot)) => {
+                if *slot == self.settings.bindings.get(*group).len() {
+                    format!("{}，添加绑定", group.title())
+                } else {
+                    format!("{}，第{}个绑定，{name}", group.title(), slot + 1)
+                }
+            }
             Action::Gallery(control) => self.accessibility_gallery_state_name(control, name),
             Action::SelectFont(target, family) => format!(
                 "{name}，{}",

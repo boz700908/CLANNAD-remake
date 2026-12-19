@@ -4,11 +4,11 @@ mod background;
 mod import;
 pub use background::BackgroundImport;
 mod index;
-mod startup;
 mod record;
-pub use record::{Saved, remember, remembered};
+mod startup;
 use super::{music, original::OriginalAudio, sources};
 use index::{Index, Stamp};
+pub use record::{remember, remembered};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -135,7 +135,13 @@ pub fn startup_check(directory: Option<PathBuf>, force: bool, copy: bool, config
     begin_check(directory, force, copy, Some(config), !force && !copy)
 }
 
-fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Option<&Path>, automatic: bool) -> Job {
+fn begin_check(
+    directory: Option<PathBuf>,
+    force: bool,
+    copy: bool,
+    config: Option<&Path>,
+    automatic: bool,
+) -> Job {
     let (sender, receiver) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancellation = Arc::clone(&cancel);
@@ -158,12 +164,17 @@ fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Opti
             if let Some(store) = &store {
                 import::cleanup(store);
             }
-            let root = directory.ok_or_else(|| Progress {
-                message: "请选择原版游戏安装目录。".into(), ..Default::default()
-            })?.canonicalize().map_err(|e|failure("原版游戏位置无法访问，请重新选择。",e))?;
+            let root = directory
+                .ok_or_else(|| Progress {
+                    message: "请选择原版游戏安装目录。".into(),
+                    ..Default::default()
+                })?
+                .canonicalize()
+                .map_err(|e| failure("原版游戏位置无法访问，请重新选择。", e))?;
             let roots = sources::local_roots();
             let receipt = (!force).then(|| startup::capture(&root, &roots)).flatten();
-            let mut validation = startup::Validation::new(cache.as_deref(), &root, automatic, receipt);
+            let mut validation =
+                startup::Validation::new(cache.as_deref(), &root, automatic, receipt);
             let cancelled = || cancellation.load(Ordering::Relaxed);
             let fast = automatic && validation.hit(&cancellation);
             if cancelled() {
@@ -180,24 +191,41 @@ fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Opti
             } else {
                 clannad_remake::local_content::load(&root, cancelled)
             }
-            .map_err(|e| failure("无法读取原版双语文本，请选择包含 dat 的官方中文版目录。", format!("{e:#}")))?;
+            .map_err(|e| {
+                failure(
+                    "无法读取原版双语文本，请选择包含 dat 的官方中文版目录。",
+                    format!("{e:#}"),
+                )
+            })?;
             if fast {
                 // Prepare bindings here so the first voice does not scan directories on the UI thread.
                 let provider = if validation.prior.original.is_empty() {
                     None
                 } else {
-                    Some(OriginalAudio::open_cancellable(&root, &cancellation)
-                        .map_err(|e| failure("无法识别所选目录中的原版资源。", e))?)
+                    Some(
+                        OriginalAudio::open_cancellable(&root, &cancellation)
+                            .map_err(|e| failure("无法识别所选目录中的原版资源。", e))?,
+                    )
                 };
-                let sources = sources::Sources::verified(roots, Some(root.clone()), false, provider);
+                let sources =
+                    sources::Sources::verified(roots, Some(root.clone()), false, provider);
                 #[cfg(debug_assertions)]
                 eprintln!("Original resources: verified metadata unchanged");
-                return Ok(Verified { text: Some(text), sources, root: Some(root), plan: None });
+                return Ok(Verified {
+                    text: Some(text),
+                    sources,
+                    root: Some(root),
+                    plan: None,
+                });
             }
             crate::render::original_art::required::verify(&root)
-                .map_err(|e|failure("请检查原版游戏的 g00 目录。",format!("{e:#}")))?;
-            crate::movie_stream::verify(&root,&cancellation)
-                .map_err(|e|failure("无法读取原版影片，请检查 mov 目录和 FFmpeg。",format!("{e:#}")))?;
+                .map_err(|e| failure("请检查原版游戏的 g00 目录。", format!("{e:#}")))?;
+            crate::movie_stream::verify(&root, &cancellation).map_err(|e| {
+                failure(
+                    "无法读取原版影片，请检查 mov 目录和 FFmpeg。",
+                    format!("{e:#}"),
+                )
+            })?;
             let mut verified = run_check(
                 roots,
                 Some(root.clone()),
@@ -212,11 +240,11 @@ fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Opti
             )?;
             verified.text = Some(text);
             verified.root = Some(root);
-            if let Some(plan)=&mut verified.plan {
-                plan.add_local_content().map_err(|e|failure("无法准备原版资源加速",e))?;
+            if let Some(plan) = &mut verified.plan {
+                plan.add_local_content()
+                    .map_err(|e| failure("无法准备原版资源加速", e))?;
             }
             Ok(verified)
-
         })();
         if !cancellation.load(Ordering::Relaxed) {
             let _ = sender.send(Event::Finished(outcome));
@@ -276,7 +304,11 @@ fn run_check(
     required: &[Required],
 ) -> Result<Verified, Progress> {
     let local = sources::Sources::verified(roots.clone(), None, false, None);
-    let startup::Validation { path: cache_path, prior: cache, mut next } = validation.unwrap_or_default();
+    let startup::Validation {
+        path: cache_path,
+        prior: cache,
+        mut next,
+    } = validation.unwrap_or_default();
     let mut progress = Progress {
         message: "正在检查本地音频…".into(),
         ..Default::default()
@@ -619,7 +651,9 @@ pub fn check_headless(directory: Option<PathBuf>, force: bool) -> anyhow::Result
         match job.receiver.recv_timeout(Duration::from_secs(60))? {
             Event::Finished(Ok(verified)) => {
                 install(verified);
-                println!("audio_setup result=passed embedded_original_fallback=disabled text=external movies=external");
+                println!(
+                    "audio_setup result=passed embedded_original_fallback=disabled text=external movies=external"
+                );
                 return Ok(());
             }
             Event::Finished(Err(progress)) => {

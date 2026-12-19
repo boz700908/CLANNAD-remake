@@ -1933,7 +1933,6 @@ impl Ui {
                 let body_top = blocks[0].rect[1];
                 let band_top = body_top - 16.;
                 let mut reading_top = band_top;
-                let mut reading_top = band_top;
                 f.vertical_gradient(
                     [0., band_top - 36., 1280., 36.],
                     [0.025, 0.065, 0.14, 0.],
