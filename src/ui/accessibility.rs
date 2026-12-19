@@ -798,6 +798,16 @@ mod tests {
         )));
         ui.frame();
         let before = ui.director.snapshot();
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "timeline/graph/status")
+        );
+        assert!(!ui.accessibility.targets.iter().any(|target| matches!(
+            target.id.as_str(),
+            "screen/text/tl-count" | "screen/text/tl-node-word" | "screen/text/tl-visited"
+        )));
         // Every actual named control has one stop, including top-level toolbar,
         // disabled zoom/page controls and the complete detail action row.
         for button in &ui.buttons {
@@ -2331,6 +2341,26 @@ impl Ui {
                 action: Action::Ignore,
             });
         }
+        if self.view == View::Timeline {
+            let mut status = Target {
+                id: "timeline/graph/status".into(),
+                name: String::new(),
+                rect: [0.; 4],
+                action: Action::Ignore,
+            };
+            for text in frame.text.iter().filter(|text| {
+                text.color[3] > 0
+                    && matches!(text.id.as_str(), "tl-count" | "tl-node-word" | "tl-visited")
+            }) {
+                if status.name.is_empty() {
+                    status.rect = text.rect;
+                }
+                layout::merge_text(&mut status, text);
+            }
+            if !status.name.is_empty() {
+                targets.push(status);
+            }
+        }
         if self.view == View::Settings && self.settings_tab == 3 && self.panel.reset.is_none() {
             for (i, character) in crate::audio::VOICE_CHARACTERS.iter().enumerate() {
                 if !targets
@@ -2937,6 +2967,7 @@ impl Ui {
         if id.starts_with("timeline/details/") || id.starts_with("tl-detail-") {
             2
         } else if id == "timeline/tree"
+            || id == "screen/text/tl-title"
             || id == "tl-results-back"
             || id.starts_with("timeline/result/")
             || id.starts_with("timeline/list/")
