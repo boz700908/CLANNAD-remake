@@ -1727,12 +1727,7 @@ impl Ui {
         // 40 px strip above it (between the dialogue and the bar's rule).
         #[cfg(target_os = "horizon")]
         let rect = [x, y - 40., width, height + 40.];
-        self.buttons.push(Button {
-            enabled: true,
-            semantic: None,
-            rect,
-            action,
-        });
+        self.buttons.push(Button::named(id, label, rect, action));
     }
 
     fn draw_direction_layers(&self, f: &mut Frame, state: &StageState, now: u64, text_fade: f32) {

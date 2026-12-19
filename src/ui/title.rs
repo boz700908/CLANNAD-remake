@@ -863,12 +863,12 @@ impl Ui {
                         clannad_remake::startup_flush();
                     });
                 }
-                self.buttons.push(Button {
-                    enabled: true,
-                    semantic: None,
+                self.buttons.push(Button::named(
+                    format!("title/{index}"),
+                    word.label(),
                     rect,
-                    action: Action::TitleSelect(index),
-                });
+                    Action::TitleSelect(index),
+                ));
             }
         }
     }
