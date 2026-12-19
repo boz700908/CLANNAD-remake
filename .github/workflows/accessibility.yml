@@ -106,6 +106,8 @@ jobs:
           archive = next(pathlib.Path("dist").glob("clannad-remake-v*-windows-x64-accessibility.zip"))
           with zipfile.ZipFile(archive) as bundle:
               assert any(name.endswith("README-Accessibility.txt") for name in bundle.namelist())
+              for config in ('byctrl.conf', 'ZDSRAPI.ini'):
+                  assert bundle.read('clannad-remake-windows-x64/tolk/' + config) == pathlib.Path('vendor/tolk/x64', config).read_bytes()
               bundle.extractall(root)
           binary = root / "clannad-remake-windows-x64" / "clannad-remake.exe"
           subprocess.run([binary, "--verify-resources"], cwd=root, check=True, timeout=300)

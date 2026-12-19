@@ -74,6 +74,12 @@ if system == 'windows' or args.target:
         (source_archive, 'licenses/ffmpeg/' + source_archive.name),
         (recipe, 'licenses/ffmpeg/build-audio-helper.sh'),
     ]
+    if args.accessibility:
+        # DLLs remain embedded; editable reader files are ordinary ZIP entries.
+        for config in ('byctrl.conf', 'ZDSRAPI.ini'):
+            helper_files.append((base / 'vendor/tolk/x64' / config, 'tolk/' + config))
+        for notice in ('LICENSE.txt', 'LICENSE-NVDA.txt', 'NOTICE.txt'):
+            helper_files.append((base / 'vendor/tolk' / notice, 'licenses/tolk/' + notice))
     folder = 'clannad-remake-windows-x64'
     archive = base / 'dist' / f'clannad-remake-v{release.version}-windows-x64.zip'
     if args.accessibility:
