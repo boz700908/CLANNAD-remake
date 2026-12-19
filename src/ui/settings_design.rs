@@ -833,12 +833,12 @@ impl Ui {
                     ..Default::default()
                 },
             );
-            self.buttons.push(Button {
-                enabled: true,
-                semantic: None,
-                rect: Self::settings_tab_hit_rect(index),
-                action: Action::SettingsTab(index),
-            });
+            self.buttons.push(Button::named(
+                format!("settings/tab/{index}"),
+                title,
+                Self::settings_tab_hit_rect(index),
+                Action::SettingsTab(index),
+            ));
         }
     }
 
