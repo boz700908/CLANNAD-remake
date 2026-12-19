@@ -32,8 +32,10 @@ def sign_application(app, identity):
             # Import the same key and certificate through its PEM interface;
             # retain the encrypted publisher store and pinned public identity.
             private = Path(temporary) / "private.pem"
+            native_private = Path(temporary) / "native-private.pem"
             public_path = Path(temporary) / "publisher.pem"
             private.touch(mode=0o600)
+            native_private.touch(mode=0o600)
             public_path.write_bytes(public)
             env = dict(os.environ, CLANNAD_PKCS12_PASSWORD=password)
             result = subprocess.run(["openssl", "pkcs12", "-in", str(identity.keystore),
@@ -42,11 +44,15 @@ def sign_application(app, identity):
             if result.returncode:
                 raise RuntimeError("Could not prepare the private key for the temporary macOS keychain")
             try:
+                # The native 'openssl' importer expects the RSA PEM envelope,
+                # rather than a PKCS#8 envelope or PKCS#12 bag attributes.
+                run("openssl", "pkey", "-in", private, "-traditional", "-out", native_private)
                 run("security", "import", public_path, "-k", keychain, "-t", "cert")
-                run("security", "import", private, "-k", keychain, "-t", "priv",
+                run("security", "import", native_private, "-k", keychain, "-t", "priv",
                     "-f", "openssl", "-T", "/usr/bin/codesign")
             finally:
                 private.unlink(missing_ok=True)
+                native_private.unlink(missing_ok=True)
             run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                 "-s", "-k", temporary_password, keychain)
             run("codesign", "--force", "--deep", "--timestamp=none", "--keychain", keychain,
