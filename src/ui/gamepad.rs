@@ -22,6 +22,21 @@ impl Ui {
         let key = |ui: &mut Self, key: NamedKey| ui.key_pressed(&Key::Named(key));
         self.accessibility_note_input();
         if cfg!(feature = "accessibility") {
+            if self.inputs.edit.is_some() {
+                use clannad_remake::accessibility::gesture::Action as Gesture;
+                return match event {
+                    Event::Down(Pad::Up | Pad::Left) | Event::Repeat(Pad::Up | Pad::Left) => {
+                        self.accessibility_gesture(Gesture::Up)
+                    }
+                    Event::Down(Pad::Down | Pad::Right) | Event::Repeat(Pad::Down | Pad::Right) => {
+                        self.accessibility_gesture(Gesture::Down)
+                    }
+                    Event::Down(Pad::Confirm) => self.accessibility_gesture(Gesture::Confirm),
+                    Event::Down(Pad::Back) => self.accessibility_gesture(Gesture::Cancel),
+                    _ => Signal::None,
+                };
+            }
+
             let semantic_key = match event {
                 Event::Down(Pad::Up) | Event::Repeat(Pad::Up) => Some(NamedKey::ArrowUp),
                 Event::Down(Pad::Down) | Event::Repeat(Pad::Down) => Some(NamedKey::ArrowDown),

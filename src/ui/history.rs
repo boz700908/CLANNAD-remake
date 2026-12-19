@@ -221,10 +221,17 @@ impl Ui {
         self.history.focus = Some(index);
     }
     pub(super) fn accessibility_history_targets(&self) -> Vec<accessibility::Target> {
-        self.history.rows.iter().enumerate().map(|(i,row)| accessibility::Target {
-            id: format!("history/{i}/text"), name: history_speech(row, self.history.mode),
-            rect: [100., row.start, 1000., row.height.max(30.)], action: Action::HistoryRead(i),
-        }).collect()
+        self.history
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| accessibility::Target {
+                id: format!("history/{i}/text"),
+                name: history_speech(row, self.history.mode),
+                rect: [100., row.start, 1000., row.height.max(30.)],
+                action: Action::HistoryRead(i),
+            })
+            .collect()
     }
     pub(super) fn toggle_history_favorite(&mut self, _index: usize) {}
     pub(super) fn open_history(&mut self) {
@@ -679,7 +686,15 @@ impl Ui {
                 );
                 self.buttons.push(Button::named(
                     format!("history/language/{i}"),
-                    mode.label(),
+                    format!(
+                        "{}，{}",
+                        mode.label(),
+                        if h.mode == mode {
+                            "已选中"
+                        } else {
+                            "未选中"
+                        }
+                    ),
                     rect,
                     Action::HistoryLanguage(mode),
                 ));

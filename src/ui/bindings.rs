@@ -40,6 +40,18 @@ pub(super) struct InputState {
 }
 
 impl Ui {
+    pub(super) fn binding_tool_action(&self, index: usize) -> Option<BindingAction> {
+        let edit = self.inputs.edit.as_ref()?;
+        match index {
+            0 => Some(BindingAction::Cancel),
+            1 if edit.conflict.is_some() => Some(BindingAction::Confirm),
+            1 if edit.slot < self.settings.bindings.get(edit.group).len() => {
+                Some(BindingAction::Remove)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn edit_binding(&mut self, action: BindingAction) {
         if self.view != View::Settings || self.settings_tab != 4 || self.panel.reset.is_some() {
             return;
@@ -81,7 +93,11 @@ impl Ui {
                         .is_some_and(|(other, _)| other != edit.group)
                     {
                         edit.conflict = Some(input);
-                        edit.focused_tool = Some(1);
+                        edit.focused_tool = Some(if cfg!(feature = "accessibility") {
+                            0
+                        } else {
+                            1
+                        });
                         return;
                     }
                     self.settings
@@ -122,14 +138,13 @@ impl Ui {
                     1
                 };
                 edit.focused_tool = Some(edit.focused_tool.map_or(0, |i| (i + 1) % count));
+                self.frame();
                 return true;
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) if edit.focused_tool.is_some() => {
-                match edit.focused_tool {
-                    Some(1) if edit.conflict.is_some() => BindingAction::Confirm,
-                    Some(1) => BindingAction::Remove,
-                    _ => BindingAction::Cancel,
-                }
+                let index = edit.focused_tool.unwrap();
+                self.binding_tool_action(index)
+                    .unwrap_or(BindingAction::Cancel)
             }
             Key::Named(NamedKey::Enter) if edit.conflict.is_some() => BindingAction::Confirm,
             _ if edit.conflict.is_some() => return true,
@@ -142,6 +157,7 @@ impl Ui {
             },
         };
         self.edit_binding(action);
+        self.frame();
         true
     }
     pub fn release_input(&mut self, input: HeldInput) {
