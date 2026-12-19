@@ -1592,24 +1592,32 @@ mod tests {
         ui.perform(Action::Jump("hill.question".into()));
         ui.frame();
         spoken(&mut ui);
-
         for mode in 0..4 {
-            ui.accessibility_note_input();
+            if mode != 3 {
+                ui.accessibility_note_input();
+            }
             ui.take_accessibility_vibration();
             match mode {
                 0 | 1 => {
                     ui.perform(Action::Auto);
                 }
-                2 => ui.set_skip_held(true),
-                _ => ui.set_skip_held(false),
+                2 => {
+                    ui.gamepad(clannad_remake::gamepad::Event::Down(
+                        clannad_remake::gamepad::Action::FastForward,
+                    ));
+                }
+                _ => {
+                    ui.gamepad(clannad_remake::gamepad::Event::Up(
+                        clannad_remake::gamepad::Action::FastForward,
+                    ));
+                }
             }
-            if cfg!(target_os = "horizon") {
-                assert_eq!(
-                    ui.take_accessibility_vibration(),
-                    Some(60),
-                    "missing state feedback at transition {mode}"
-                );
-            }
+            #[cfg(target_os = "horizon")]
+            assert_eq!(
+                ui.take_accessibility_vibration(),
+                Some(60),
+                "missing state feedback at transition {mode}"
+            );
             ui.frame();
             assert_eq!(
                 ui.take_accessibility_vibration(),
@@ -1630,6 +1638,26 @@ mod tests {
                 1
             );
         }
+        ui.gamepad(clannad_remake::gamepad::Event::Down(
+            clannad_remake::gamepad::Action::FastForward,
+        ));
+        ui.take_accessibility_vibration();
+        // Observe the live start announcement without finishing it. A physical
+        // release must immediately replace it with the current off state.
+        ui.accessibility.output.take_recorded();
+        ui.gamepad(clannad_remake::gamepad::Event::Up(
+            clannad_remake::gamepad::Action::FastForward,
+        ));
+        let released = ui.accessibility.output.take_recorded();
+        assert!(
+            released.iter().any(|effect| matches!(
+                effect,
+                clannad_remake::accessibility::speech::Effect::Stop
+            ))
+        );
+        assert!(released.iter().any(|effect| matches!(effect, clannad_remake::accessibility::speech::Effect::Speak(text) if text == "快进已关闭")));
+        #[cfg(target_os = "horizon")]
+        assert_eq!(ui.take_accessibility_vibration(), Some(60));
         std::fs::remove_dir_all(path).ok();
     }
     fn spoken(ui: &mut Ui) -> Vec<String> {
