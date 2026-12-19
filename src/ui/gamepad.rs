@@ -8,13 +8,6 @@ use clannad_remake::gamepad::{Action as Pad, Event};
 use winit::keyboard::{Key, NamedKey};
 
 impl Ui {
-    pub(super) fn controller_swap_pending(&self) -> bool {
-        false
-    }
-    pub(super) fn accessibility_capturing(&self) -> bool {
-        self.inputs.edit.is_some()
-    }
-
     /// True while the story waits on a choice (for the rumble cue).
     pub fn has_choices(&self) -> bool {
         self.view == View::Play && !self.director.choice_options().is_empty()

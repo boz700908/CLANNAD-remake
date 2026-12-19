@@ -885,11 +885,9 @@ mod tests {
 }
 
 impl Ui {
-    #[cfg(target_os = "horizon")]
     pub(super) fn controller_swap_pending(&self) -> bool {
         false
     }
-    #[cfg(target_os = "horizon")]
     pub(super) fn accessibility_capturing(&self) -> bool {
         false
     }
