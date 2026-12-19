@@ -1381,6 +1381,7 @@ mod tests {
         fs::remove_dir_all(path).unwrap();
     }
 
+    #[cfg(not(target_os = "horizon"))]
     #[test]
     fn last_tab_scrolls_without_new_tabs_or_stale_clicks_and_loads_sparse_ids() {
         use clannad_remake::gamepad::{Direction, Event};

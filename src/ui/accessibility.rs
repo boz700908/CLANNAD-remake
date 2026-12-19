@@ -885,6 +885,14 @@ mod tests {
 }
 
 impl Ui {
+    #[cfg(target_os = "horizon")]
+    pub(super) fn controller_swap_pending(&self) -> bool {
+        false
+    }
+    #[cfg(target_os = "horizon")]
+    pub(super) fn accessibility_capturing(&self) -> bool {
+        false
+    }
     pub fn accessibility_finish_setup(&mut self, speech: Output, origin: Instant, focused: bool) {
         self.accessibility.output = speech;
         self.accessibility.origin = origin;
