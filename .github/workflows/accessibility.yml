@@ -21,6 +21,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Test native verification output decoding
+        run: python -m unittest discover -s tools -p test_verify_audio_policy.py
       - name: Install host build dependencies
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev
       - name: Apply Cargo fixes for this branch
