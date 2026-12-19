@@ -1273,6 +1273,15 @@ mod tests {
         }
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_native_setup_keeps_feedback_for_each_separate_action() {
+        let (mut ui, path) = temporary_ui("a11y-native-setup-feedback");
+        for _ in 0..2 {
+            ui.accessibility_setup_feedback(0, true);
+            assert_eq!(ui.take_accessibility_vibration(), Some(60));
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2078,6 +2087,7 @@ impl Ui {
         self.accessibility.vibration.take()
     }
     pub(crate) fn accessibility_setup_feedback(&mut self, kind: u8, gamepad: bool) {
+        self.accessibility_note_input();
         if !cfg!(feature = "accessibility") {
             return;
         }
