@@ -54,6 +54,33 @@ jobs:
         env:
           CARGO_INCREMENTAL: "0"
         run: python3 packaging/ios/build.py --accessibility --prune-sources --build-number "$GITHUB_RUN_NUMBER"
+      - name: Prepare package-integrity signing
+        if: github.event_name != 'pull_request'
+        id: signing
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: |
+          brew install openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+          python3 tools/prepare_signing.py
+      - name: Sign the sideload IPA and matching resources
+        if: github.event_name != 'pull_request'
+        run: python3 tools/sign_platform_artifacts.py --signing-config "${{ steps.signing.outputs.config }}" dist/*.ipa dist/standard.pak
+      - name: Upload publisher integrity signatures
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: clannad-remake-ipad-publisher-signatures
+          path: |
+            dist/*.sig
+            dist/*.sha256
+            dist/publisher-certificate.pem
+          if-no-files-found: error
+      - name: Remove temporary package signing files
+        if: always() && steps.signing.outputs.config != ''
+        run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"
       - name: Upload app
         uses: actions/upload-artifact@v4
         with:
@@ -98,5 +125,5 @@ jobs:
               --notes '为 IPA 签名并安装。下载全部资源分卷，解压 .001 得到 standard.pak，与自己的《CLANNAD》原版游戏目录一起放进「文件」App 的「我的 iPad / CLANNAD」；首次启动的向导会逐项检查这两部分，都就绪后即可进入游戏。'
           fi
           test "$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
-          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" *.ipa *.7z.0* *.sha256 SHA256SUMS.txt --clobber
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" *.ipa *.7z.0* *.sha256 *.sig publisher-certificate.pem SHA256SUMS.txt --clobber
           gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest=false

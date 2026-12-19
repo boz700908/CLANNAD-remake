@@ -1,0 +1,48 @@
+name: Fork signing identity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, windows_platform, android_platform, macos_platform, ios_platform, switch_platform]
+    paths:
+      - '.github/signing/**'
+      - '.github/workflows/signing.yml'
+      - 'tools/release_metadata.py'
+      - 'tools/prepare_signing.py'
+      - 'tools/sign_platform_artifacts.py'
+permissions:
+  contents: read
+concurrency:
+  group: signing-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/signing
+            tools
+      - name: Test publisher metadata
+        run: python3 -m unittest discover -s tools -p test_release_identity.py
+      - name: Prepare the pinned fork identity
+        id: signing
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python3 tools/prepare_signing.py
+      - name: Verify a complete signing round trip
+        shell: python
+        env:
+          SIGNING_CONFIG: ${{ steps.signing.outputs.config }}
+        run: |
+          import os, pathlib, subprocess, sys
+          public = pathlib.Path(os.environ["RUNNER_TEMP"]) / "signing-verification.txt"
+          public.write_text("CLANNAD-remake fork publisher verification\n")
+          subprocess.run([sys.executable, "tools/sign_platform_artifacts.py", "--signing-config", os.environ["SIGNING_CONFIG"], public], check=True)
+          subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-in", str(public)+".sig", "-content", public,
+                          "-CAfile", ".github/signing/publisher-certificate.pem", "-purpose", "any", "-out", os.devnull], check=True)
+      - name: Remove temporary signing files
+        if: always() && steps.signing.outputs.config != ''
+        run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"
