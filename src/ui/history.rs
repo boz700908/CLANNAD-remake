@@ -306,9 +306,15 @@ impl Ui {
         })
     }
     pub(super) fn toggle_history_favorite(&mut self, index: usize) {
-        if self.view != View::History || self.history.languages_open {return;}
-        let Some(row) = self.history.rows.get(index) else {return};
-        let Some(snapshot) = self.history_snapshot(index) else {return};
+        if self.view != View::History || self.history.languages_open {
+            return;
+        }
+        let Some(row) = self.history.rows.get(index) else {
+            return;
+        };
+        let Some(snapshot) = self.history_snapshot(index) else {
+            return;
+        };
         if snapshot.state.message.as_ref() == Some(&row.id) {
             self.favorite_dialogue(snapshot.clone(), row.voice.clone());
         }
