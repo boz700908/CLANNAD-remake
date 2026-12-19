@@ -46,6 +46,25 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 }
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    if target.id.starts_with("timeline/graph/") {
+        let option_text = ["tl-answer-", "tl-dest-", "tl-picked-"]
+            .iter()
+            .any(|prefix| text.id.starts_with(prefix));
+        // Option rows have their own actions inside a scene card. Keep their
+        // text with that row instead of also appending it to the parent card.
+        return (!option_text || target.id.contains("/answer/"))
+            && contains(
+                target.rect,
+                (
+                    text.rect[0] + text.rect[2] * 0.5,
+                    text.rect[1] + text.rect[3] * 0.5,
+                ),
+            );
+    }
+    if let Action::SettingsShortcut(index) = target.action {
+        return text.id == format!("shortcut_title{index}")
+            || text.id == format!("shortcut_empty{index}");
+    }
     if let Some(slot) = target.id.strip_prefix("archive/slot/") {
         // Slot numbers, dates, previews and timestamps belong to that one card.
         return text.id.starts_with(&format!("slot_{slot}_"));

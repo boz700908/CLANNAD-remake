@@ -1034,6 +1034,8 @@ fn draw_preview(
     cursor: (f32, f32),
     preview: &Preview,
     show_hint: bool,
+    global: bool,
+    read: bool,
 ) {
     label(
         f,
@@ -1048,6 +1050,7 @@ fn draw_preview(
         INK,
         true,
     );
+    management::selectors(f, buttons, cursor, preview, global, read);
     for (index, (name, count)) in [
         ("存档位", preview.selected.len()),
         ("成就", preview.plan.progress.achievements.len()),
@@ -1055,7 +1058,7 @@ fn draw_preview(
         ("音乐", preview.plan.progress.music.len()),
     ]
     .into_iter()
-    .take(if preview.retry { 1 } else { 4 })
+    .take(if preview.retry || !global { 1 } else { 4 })
     .enumerate()
     {
         let x = 267. + 187. * index as f32;
@@ -1152,7 +1155,9 @@ fn draw_preview(
             "—".to_owned()
         };
         let status = if !available || (selected && !slot.importable()) {
-            if slot.scene.is_empty() {
+            if slot.blocked.as_deref() == Some("已有相同存档") {
+                "已有相同存档"
+            } else if slot.scene.is_empty() {
                 "无法读取存档"
             } else if slot.node_id.is_some() {
                 "无法分配档位"
@@ -1211,7 +1216,7 @@ fn draw_preview(
         label(
             f,
             "import.conflict_hint",
-            "按原存档顺序依次填入空位，保留已有存档。",
+            "优先保留编号，冲突时另排空位，已有存档不会被覆盖。",
             [267., 496., 746., 28.],
             14.,
             MUTED,
