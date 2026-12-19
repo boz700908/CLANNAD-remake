@@ -15,8 +15,10 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 VOLUME_MIB = 2000
-PUBLISHER = "Murongxin"
-CERTIFICATE_SHA256 = "05e14ea8c2cf252bf78ff75c6233909116418cf8d743ea4dcd7af89fc46950cd"
+SIGNING_POLICY = json.loads((Path(__file__).resolve().parents[1] / "signing/publisher.json").read_text(encoding="utf-8"))
+PUBLISHER = SIGNING_POLICY["publisher"]
+SOURCE_AUTHOR = "Murongxin"
+CERTIFICATE_SHA256 = SIGNING_POLICY["certificate_sha256"]
 SOURCES_MARKER = "<!-- clannad-release-sources:"
 PLATFORMS = {
     "linux-x86_64": ("main", "ubuntu-24.04"),
@@ -79,8 +81,8 @@ def make_sources(tag, macos=False, test_build=False):
             continue
         commit = tag_commit if branch == "main" else api("commits/" + branch)["sha"]
         package = source_metadata(commit)
-        if package["version"] != version or package["authors"][0] != PUBLISHER:
-            raise ValueError(f"{branch}: expected version {version} and publisher {PUBLISHER}; "
+        if package["version"] != version or package["authors"][0] != SOURCE_AUTHOR:
+            raise ValueError(f"{branch}: expected version {version} and source author {SOURCE_AUTHOR}; "
                              "synchronize platform versions before releasing")
         sources.append(dict(platform=platform, branch=branch, runner=runner, sha=commit))
     return sources
@@ -95,12 +97,16 @@ def prepare_signing():
     password = os.environ.get("CLANNAD_RELEASE_PASSWORD", "")
     if not encoded or not password:
         raise ValueError("Configure repository Actions secrets CLANNAD_RELEASE_P12_BASE64 "
-                         "and CLANNAD_RELEASE_PASSWORD using the existing Murongxin key")
+                         "and CLANNAD_RELEASE_PASSWORD using the pinned repository signing identity")
     if "\n" in password or "\r" in password:
         raise ValueError("Signing password must contain exactly one line")
     folder = signing_folder()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder.chmod(0o700)
+    if os.name == "nt":
+        sid = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip().split(",")[-1].strip('"')
+        subprocess.run(["icacls", str(folder), "/inheritance:r", "/grant:r", "*" + sid + ":(OI)(CI)F"],
+                       check=True, capture_output=True)
     for name, data in [("publisher.p12", base64.b64decode(encoded, validate=True)),
                        ("password.txt", (password + "\n").encode())]:
         path = folder / name
@@ -114,10 +120,10 @@ def prepare_signing():
     der = run("openssl", "x509", "-outform", "DER", input=certificate,
               stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
     if sha256(der).hexdigest() != CERTIFICATE_SHA256:
-        raise ValueError("Signing certificate differs from the published Murongxin identity")
+        raise ValueError("Signing certificate differs from the pinned repository identity")
     config = folder / "signing.json"
     config.write_text(json.dumps(dict(keystore="publisher.p12", password_file="password.txt",
-                                     alias="murongxin")), encoding="utf-8")
+                                       alias=SIGNING_POLICY["alias"])), encoding="utf-8")
     config.chmod(0o600)
     return config
 
@@ -144,7 +150,7 @@ def release_body(tag, sources):
              "- **Linux / Windows**　在标题画面点击「选择文件夹」，指定原版游戏的位置。也可粘贴路径后点「检查目录」。",
              "- **Android**　把电脑上的整个原版游戏目录复制到手机，再点「选择文件夹」选中它，并允许访问。", "",
              "核验通过后自动进入游戏。默认直接读取原版目录。想在游玩时后台复制所需资源，可在选择目录前勾选「游戏资源加速」。", "",
-             "Windows 和 Android 沿用 Murongxin 自签名证书。",
+             f"Windows 和 Android 使用 {PUBLISHER} 的自签名证书。",
              "macOS 如有提供，为实验性 Apple Silicon 版，未使用 Apple Developer 签名或公证。", "",
              "### 构建源码", "", "| 平台 | 分支 | 提交 |", "| --- | --- | --- |"]
     if tag.startswith("build-test-"):
@@ -318,14 +324,16 @@ def build(source, output):
         else:
             run("cargo", "build", "--release", "--locked", cwd=source)
             binary = source / "target/release/clannad-remake"
-            run("codesign", "--force", "--sign", "-", binary)
-            run("codesign", "--verify", "--strict", binary)
         run("python3", "tools/package.py", "--profile", "release", "--signing-config",
             config, cwd=source)
     archive = source / "dist" / expected_original(tag, platform)
     if not archive.is_file():
         raise ValueError("Missing expected release package: " + archive.name)
     split_archive(archive, output, tag, platform)
+    for public in [Path(str(archive) + ".sig"), Path(str(archive) + ".sha256"), archive.parent / "publisher-certificate.pem"]:
+        if not public.is_file():
+            raise ValueError("Missing verified publisher signature: " + public.name)
+        shutil.copy2(public, output / public.name)
 
 
 def upload(output):
@@ -340,7 +348,9 @@ def upload(output):
         raise ValueError("No release package files to upload")
     for path in files:
         if not (re.fullmatch(re.escape(prefix) + r"\d{3}", path.name) or path.name in
-                (f"SHA256SUMS-{platform}.txt", f"ORIGINAL-SHA256SUMS-{platform}.txt")):
+                (f"SHA256SUMS-{platform}.txt", f"ORIGINAL-SHA256SUMS-{platform}.txt",
+                 expected_original(tag, platform) + ".sig", expected_original(tag, platform) + ".sha256",
+                 "publisher-certificate.pem")):
             raise ValueError("Unexpected release output: " + path.name)
         if path.stat().st_size >= 2 * 1024**3:
             raise ValueError("Release asset exceeds GitHub's per-file limit")

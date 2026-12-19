@@ -15,6 +15,16 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def signing_policy(root=ROOT):
+    path = Path(root) / ".github/signing/publisher.json"
+    if not path.is_file():
+        return None
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if value.get("schema") != 1 or not re.fullmatch(r"[0-9a-f]{64}", value.get("certificate_sha256", "")):
+        raise ValueError("Invalid public signing identity configuration")
+    return value
+
+
 @dataclass(frozen=True)
 class Release:
     version: str
@@ -32,7 +42,8 @@ def metadata(root=ROOT):
     build = major * 10000 + minor * 100 + patch
     if minor >= 100 or patch >= 100 or not 0 < build <= 2100000000:
         raise ValueError("Release version exceeds the supported build-number range")
-    return Release(version, package["authors"][0], build)
+    policy = signing_policy(root)
+    return Release(version, policy["publisher"] if policy else package["authors"][0], build)
 
 
 @dataclass(frozen=True)
@@ -43,7 +54,8 @@ class SigningIdentity:
 
 
 def signing_identity(config=None):
-    config = Path(config or Path.home() / ".android/clannad-remake-signing/signing.json")
+    default = ".android/clannad-remake-boz700908-signing/signing.json" if signing_policy() else ".android/clannad-remake-signing/signing.json"
+    config = Path(config or Path.home() / default)
     values = json.loads(config.read_text())
     identity = SigningIdentity(
         (config.parent / values["keystore"]).resolve(),
@@ -54,14 +66,19 @@ def signing_identity(config=None):
 
 
 def certificate(identity):
+    env = dict(os.environ, CLANNAD_PKCS12_PASSWORD=identity.password_file.read_text(encoding="utf-8").rstrip("\r\n"))
     data = subprocess.check_output([
         "openssl", "pkcs12", "-in", str(identity.keystore), "-passin",
-        "file:" + str(identity.password_file), "-clcerts", "-nokeys"])
+        "env:CLANNAD_PKCS12_PASSWORD", "-clcerts", "-nokeys"], env=env)
     subject = subprocess.check_output([
         "openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"],
         input=data, text=False).decode().strip()
     if subject != "subject=CN=" + metadata().publisher:
         raise ValueError("Signing certificate does not match the release publisher")
+    if policy := signing_policy():
+        der = subprocess.check_output(["openssl", "x509", "-outform", "DER"], input=data)
+        if sha256(der).hexdigest() != policy["certificate_sha256"]:
+            raise ValueError("Signing certificate differs from the pinned repository identity")
     return data
 
 
@@ -92,10 +109,11 @@ def pem_identity(identity):
         cert, key = Path(temp) / "publisher.pem", Path(temp) / "private.pem"
         cert.write_bytes(certificate(identity))
         key.touch(mode=0o600)
-        env = dict(os.environ, CLANNAD_TEMP_KEY_PASSWORD=secrets.token_hex(32))
+        env = dict(os.environ, CLANNAD_TEMP_KEY_PASSWORD=secrets.token_hex(32),
+                   CLANNAD_PKCS12_PASSWORD=identity.password_file.read_text(encoding="utf-8").rstrip("\r\n"))
         subprocess.run([
             "openssl", "pkcs12", "-in", str(identity.keystore), "-passin",
-            "file:" + str(identity.password_file), "-nocerts", "-out", str(key),
+            "env:CLANNAD_PKCS12_PASSWORD", "-nocerts", "-out", str(key),
             "-passout", "env:CLANNAD_TEMP_KEY_PASSWORD"], check=True, env=env)
         yield cert, key, env
 
@@ -115,8 +133,8 @@ def sign_archive(archive, identity):
             subprocess.run([
                 "openssl", "cms", "-verify", "-binary", "-inform", "DER",
                 "-in", str(temporary), "-content", str(archive), "-noverify",
-                "-out", os.devnull], check=True)
-            (archive.parent / "Murongxin-signing-certificate.pem").write_bytes(cert.read_bytes())
+                "-out", "-"], check=True, stdout=subprocess.DEVNULL)
+            (archive.parent / "publisher-certificate.pem").write_bytes(cert.read_bytes())
         temporary.replace(signature)
         digest = sha256()
         with archive.open("rb") as stream:

@@ -71,12 +71,21 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          install: make curl tar xz diffutils mingw-w64-x86_64-gcc
+          install: make curl tar xz diffutils mingw-w64-x86_64-gcc mingw-w64-x86_64-osslsigncode mingw-w64-x86_64-openssl
       - name: Build the portable audio helper
         shell: msys2 {0}
-        run: bash packaging/windows/build-audio-helper.sh
+        run: |
+          bash packaging/windows/build-audio-helper.sh
+          echo "OSSLSIGNCODE=$(cygpath -w "$(command -v osslsigncode)")" >> "$GITHUB_ENV"
+          cygpath -w /mingw64/bin >> "$GITHUB_PATH"
+      - name: Prepare the fork release signature
+        id: signing
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python tools/prepare_signing.py
       - name: Build the accessibility edition
-        run: python tools/package.py --accessibility --profile debug --target x86_64-pc-windows-msvc
+        run: python tools/package.py --accessibility --profile release --target x86_64-pc-windows-msvc --signing-config "${{ steps.signing.outputs.config }}"
       - name: Verify the accessibility package
         shell: python
         run: |
@@ -95,3 +104,14 @@ jobs:
           path: dist/clannad-remake-v*-windows-x64-accessibility.zip
           compression-level: 0
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clannad-remake-windows-x64-accessibility-signatures
+          path: |
+            dist/*.sig
+            dist/*.sha256
+            dist/publisher-certificate.pem
+          if-no-files-found: error
+      - name: Remove temporary release signing files
+        if: always() && steps.signing.outputs.config != ''
+        run: python tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"

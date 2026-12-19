@@ -93,7 +93,7 @@ class ReleaseTests(unittest.TestCase):
     def test_missing_identity_cannot_generate_a_replacement(self):
         with patch.dict(os.environ, {"CLANNAD_RELEASE_P12_BASE64": "",
                                      "CLANNAD_RELEASE_PASSWORD": ""}):
-            with self.assertRaisesRegex(ValueError, "existing Murongxin key"):
+            with self.assertRaisesRegex(ValueError, "pinned repository signing identity"):
                 release.prepare_signing()
 
     def test_wrong_certificate_is_rejected(self):
@@ -103,7 +103,12 @@ class ReleaseTests(unittest.TestCase):
         }), patch.object(release, "run", return_value=subprocess.CompletedProcess([], 0, b"wrong")):
             with self.assertRaisesRegex(ValueError, "differs"):
                 release.prepare_signing()
-            self.assertEqual((release.signing_folder() / "publisher.p12").stat().st_mode & 0o777, 0o600)
+            if os.name == "nt":
+                acl = subprocess.check_output(["icacls", str(release.signing_folder())], text=True)
+                self.assertNotIn("(I)", acl, "Signing folder must not inherit access grants")
+                self.assertNotIn("Everyone", acl)
+            else:
+                self.assertEqual((release.signing_folder() / "publisher.p12").stat().st_mode & 0o777, 0o600)
 
     def test_only_volumes_and_checksums_are_uploadable(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {
