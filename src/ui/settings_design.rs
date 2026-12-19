@@ -1010,7 +1010,7 @@ impl Ui {
         let displayed = displayed.clamp(min, max);
         let ratio = (displayed - min) / (max - min);
         let center_y = y + height * 0.5;
-        let compact = matches!(target,);
+        let compact = false;
         let end_width = if compact { 24. } else { 34. };
         let value_width = if compact {
             44.
