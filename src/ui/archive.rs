@@ -546,6 +546,9 @@ impl Ui {
     pub(super) fn accessibility_archive_selection(&mut self, slot: usize) {
         if matches!(self.view, View::Save | View::Load)
             && self.archive.visible_slots().contains(&slot)
+            // Scrolling the thumb clears the native selection. A frame refresh
+            // must not select a different row under the pointer during a drag.
+            && self.archive.drag.is_none()
         {
             self.archive.selection = self
                 .archive
