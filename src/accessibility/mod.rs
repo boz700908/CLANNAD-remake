@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod feedback;
 pub mod gesture;
 pub mod navigation;
+pub mod runtime_config;
 pub mod speech;
 
 pub use speech::{Completion, Effect, Speech};

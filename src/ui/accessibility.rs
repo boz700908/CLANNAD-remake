@@ -239,6 +239,7 @@ pub(super) struct ChoiceGroup {
     pub activate: Action,
 }
 pub(super) struct State {
+    explored: Option<String>,
     pub(super) body_rect: Option<Rect>,
     pub output: Output,
     origin: Instant,
@@ -278,6 +279,7 @@ pub(super) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            explored: None,
             body_rect: None,
             output: if cfg!(test) {
                 Output::silent()
@@ -1794,6 +1796,60 @@ mod tests {
         );
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_continuous_exploration_reads_a_target_only_once_per_contact() {
+        let (mut ui, path) = temporary_ui("a11y-exploration-speech");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.frame();
+        spoken(&mut ui);
+        let target = ui
+            .accessibility
+            .targets
+            .iter()
+            .find(|target| target.id == "settings/tab/0")
+            .unwrap()
+            .clone();
+        let x = target.rect[0] + target.rect[2] * 0.5;
+        let y = target.rect[1] + target.rect[3] * 0.5;
+        use gesture::Phase;
+        ui.accessibility.gestures.update(99, Phase::Start, x, y, 0);
+        let actions = ui
+            .accessibility
+            .gestures
+            .update(99, Phase::Move, x + 17., y, 300);
+        for action in actions {
+            ui.accessibility_gesture(action);
+        }
+        let first = ui.accessibility.output.take_recorded();
+        assert!(
+            first
+                .iter()
+                .any(|effect| matches!(effect, clannad_remake::accessibility::Effect::Speak(_)))
+        );
+        for action in ui
+            .accessibility
+            .gestures
+            .update(99, Phase::Move, x + 18., y, 320)
+        {
+            ui.accessibility_gesture(action);
+        }
+        assert!(
+            ui.accessibility.output.take_recorded().is_empty(),
+            "small exploration motion restarted speech"
+        );
+        ui.accessibility.gestures.cancel();
+        ui.accessibility_gesture(gesture::Action::Explore(x, y));
+        assert!(
+            ui.accessibility
+                .output
+                .take_recorded()
+                .iter()
+                .any(|effect| matches!(effect, clannad_remake::accessibility::Effect::Speak(_))),
+            "a new tap must repeat the focused item"
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2496,6 +2552,17 @@ impl Ui {
             .filter(|target| {
                 target.rect[2] > 0. && target.rect[3] > 0. && contains(target.rect, (x, y))
             })
+            .filter(|target| {
+                // Virtual history targets remain in keyboard order while
+                // outside the viewport. Touch exploration only hits the list.
+                !(self.view == View::History
+                    && target
+                        .id
+                        .strip_prefix("history/")
+                        .and_then(|tail| tail.split('/').next())
+                        .is_some_and(|index| index.parse::<usize>().is_ok()))
+                    || self.accessibility_history_contains(x, y)
+            })
             .min_by(|a, b| (a.rect[2] * a.rect[3]).total_cmp(&(b.rect[2] * b.rect[3])))
             .map(|target| target.id.clone())
     }
@@ -2647,6 +2714,7 @@ impl Ui {
     ) -> Signal {
         let now = self.accessibility.now();
         if matches!(phase, gesture::Phase::Start) {
+            self.accessibility.explored = None;
             self.controller.presentation.keyboard_mouse();
             self.accessibility.touch_target = None;
             self.accessibility_note_input();
@@ -3235,12 +3303,7 @@ impl Ui {
                             &Action::SelectVoice(i),
                             character.name.into(),
                         ),
-                        rect: [
-                            489. + (i % 4) as f32 * 167.,
-                            281. + (i / 4) as f32 * 38.,
-                            155.,
-                            32.,
-                        ],
+                        rect: [0.; 4],
                         action: Action::SelectVoice(i),
                     });
                 }
@@ -3788,15 +3851,23 @@ impl Ui {
         if let Action::TitleSelect(index) = target.action {
             self.accessibility_title_focus(index);
         }
-        if let Action::HistoryRead(index)
+        let history_scrolled = if let Action::HistoryRead(index)
         | Action::HistoryJump(index)
         | Action::FavoriteLine(index) = target.action
         {
-            self.accessibility_history_reveal(index);
+            self.accessibility_history_reveal(index)
         } else if target.id.starts_with("history/")
             && let Some(index) = target.id.split('/').nth(1).and_then(|s| s.parse().ok())
         {
-            self.accessibility_history_reveal(index);
+            self.accessibility_history_reveal(index)
+        } else {
+            false
+        };
+        if history_scrolled {
+            self.accessibility_refresh();
+            if let Some(current) = self.accessibility.current() {
+                target = current.clone();
+            }
         }
         if let Action::Music(music_room::Control::Track(index)) = target.action {
             self.accessibility_music_reveal(index);
@@ -3809,6 +3880,10 @@ impl Ui {
         }
         if let Action::SelectVoice(index) = target.action {
             self.settings_design.scroll_voice_to(index);
+            self.accessibility_refresh();
+            if let Some(current) = self.accessibility.current() {
+                target = current.clone();
+            }
         }
         if self.view == View::Timeline {
             if let Some(index) = target
@@ -4421,6 +4496,9 @@ impl Ui {
                     .map(|target| target.id.clone())
             });
         if let Some(id) = id {
+            if !self.accessibility_explore_changed(&id) {
+                return true;
+            }
             self.accessibility.region_notice = true;
             self.accessibility_select(id, true);
         } else {
@@ -4499,6 +4577,9 @@ impl Ui {
             G::SkipHoldEnd => self.set_skip_held(false),
             G::Explore(x, y) => {
                 if let Some(id) = self.accessibility.touch_target.take() {
+                    if !self.accessibility_explore_changed(&id) {
+                        return Signal::None;
+                    }
                     self.accessibility_select(id, true);
                     return Signal::None;
                 }
@@ -4507,6 +4588,9 @@ impl Ui {
                 }
                 let target = self.accessibility_hit(x, y);
                 if let Some(id) = target {
+                    if !self.accessibility_explore_changed(&id) {
+                        return Signal::None;
+                    }
                     self.accessibility_select(id, true);
                 } else {
                     self.accessibility_feedback(1);
@@ -4527,6 +4611,16 @@ impl Ui {
             }
         }
         Signal::None
+    }
+    fn accessibility_explore_changed(&mut self, id: &str) -> bool {
+        if !self.accessibility.gestures.exploring() {
+            return true;
+        }
+        if self.accessibility.explored.as_deref() == Some(id) {
+            return false;
+        }
+        self.accessibility.explored = Some(id.to_owned());
+        true
     }
     pub(super) fn accessibility_copy(&mut self, append: bool) {
         let text = self.accessibility.output.speech.last_content().to_owned();
