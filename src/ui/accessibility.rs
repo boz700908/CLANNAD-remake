@@ -1342,6 +1342,251 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_resource_verification_and_native_windows_keep_underlying_pages_silent() {
+        let (mut ui, path) = temporary_ui("a11y-resource-output-owner");
+        ui.settings.no_window_animation = true;
+        ui.accessibility_context(true, false);
+        ui.title.finish();
+        for view in [
+            View::Title,
+            View::Settings,
+            View::Save,
+            View::Load,
+            View::Timeline,
+            View::LegacyImport,
+        ] {
+            ui.perform(Action::Open(view));
+            ui.frame();
+            ui.accessibility_notify("游戏底层状态");
+            let before = (ui.view, ui.director.snapshot());
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+            ui.accessibility_gesture(gesture::Action::Confirm);
+            assert_eq!((ui.view, ui.director.snapshot()), before);
+            assert!(
+                spoken(&mut ui).is_empty(),
+                "game content escaped the resource owner on {view:?}"
+            );
+        }
+        ui.perform(Action::Open(View::Title));
+        ui.title.finish();
+        ui.frame();
+        ui.accessibility_context(false, true);
+        assert!(
+            spoken(&mut ui).is_empty(),
+            "verified resources alone must not resume a background page"
+        );
+        ui.accessibility_context(true, true);
+        let first = spoken(&mut ui);
+        assert_eq!(
+            first.len(),
+            1,
+            "verified foreground title should announce once"
+        );
+        ui.accessibility_context(true, true);
+        ui.frame();
+        assert!(spoken(&mut ui).is_empty());
+        ui.accessibility_context(true, false);
+        ui.frame();
+        assert!(
+            spoken(&mut ui).is_empty(),
+            "a recovered resource error must suspend the game again"
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_explanatory_text_is_not_a_heading_merely_because_of_its_id() {
+        let (mut ui, path) = temporary_ui("a11y-explicit-heading-roles");
+        ui.view = View::Save;
+        ui.buttons = vec![Button::named(
+            "save-action",
+            "保存",
+            [100., 160., 100., 40.],
+            Action::Save(1),
+        )];
+        let mut frame = Frame::default();
+        frame.text(
+            "panel_heading",
+            "保存故事",
+            [100., 50., 300., 45.],
+            28.,
+            [255; 4],
+        );
+        for (index, id) in [
+            "story_tagline_subtitle",
+            "scene.preview.heading",
+            "explanatory.subtitle",
+        ]
+        .iter()
+        .enumerate()
+        {
+            frame.text(
+                *id,
+                format!("普通说明 {index}"),
+                [100., 230. + index as f32 * 45., 500., 35.],
+                18.,
+                [255; 4],
+            );
+        }
+        ui.accessibility_frame(&mut frame);
+        assert_eq!(ui.accessibility.page_notice, "保存故事");
+        for id in [
+            "story_tagline_subtitle",
+            "scene.preview.heading",
+            "explanatory.subtitle",
+        ] {
+            assert!(
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .any(|target| target.id == format!("screen/text/{id}")),
+                "ordinary visible text lost its focus: {id}"
+            );
+        }
+        ui.accessibility_select("save-action".into(), true);
+        spoken(&mut ui);
+        ui.accessibility_select("screen/text/story_tagline_subtitle".into(), false);
+        assert!(
+            !spoken(&mut ui).iter().any(|text| text.contains("保存故事")),
+            "page heading was repeated during same-page browsing"
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_timeline_tree_only_reports_its_region_on_entry_and_rumbles_on_toggle() {
+        let (mut ui, path) = temporary_ui("a11y-tree-status-feedback");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Timeline));
+        ui.frame();
+        ui.accessibility_timeline_explore(60., 300.);
+        spoken(&mut ui);
+        ui.key_pressed(&Key::Named(NamedKey::Home));
+        spoken(&mut ui);
+        ui.key_pressed(&Key::Named(NamedKey::ArrowLeft));
+        spoken(&mut ui);
+        ui.controller.presentation.pad();
+        ui.take_accessibility_vibration();
+        ui.key_pressed(&Key::Named(NamedKey::ArrowRight));
+        assert_eq!(
+            ui.take_accessibility_vibration(),
+            Some(60),
+            "expanding a parent did not issue activation haptics"
+        );
+        let expand = spoken(&mut ui);
+        assert!(expand.iter().any(|text| text.contains("已展开")));
+        assert!(!expand.iter().any(|text| text.contains("左侧，剧情目录")));
+        ui.key_pressed(&Key::Named(NamedKey::ArrowLeft));
+        assert_eq!(
+            ui.take_accessibility_vibration(),
+            Some(60),
+            "collapsing a parent did not issue activation haptics"
+        );
+        let collapse = spoken(&mut ui);
+        assert!(collapse.iter().any(|text| text.contains("已折叠")));
+        assert!(!collapse.iter().any(|text| text.contains("左侧，剧情目录")));
+        ui.accessibility_timeline_explore(60., 550.);
+        let reenter = spoken(&mut ui);
+        assert_eq!(
+            reenter
+                .iter()
+                .filter(|text| text.contains("左侧，剧情目录"))
+                .count(),
+            1
+        );
+        assert!(
+            reenter
+                .iter()
+                .all(|text| !text.contains("剧情目录，剧情目录"))
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_suspension_releases_held_gestures_and_discards_pending_feedback() {
+        let (mut ui, path) = temporary_ui("a11y-suspend-cleanup");
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.frame();
+        spoken(&mut ui);
+        let g = &mut ui.accessibility.gestures;
+        use gesture::Phase::{End, Start};
+        g.update(1, Start, 0., 0., 0);
+        g.update(2, Start, 20., 0., 10);
+        g.update(1, End, 0., 0., 50);
+        g.update(2, End, 20., 0., 60);
+        g.update(3, Start, 0., 0., 100);
+        g.update(4, Start, 20., 0., 110);
+        let held = g.tick(350);
+        assert_eq!(held, vec![gesture::Action::SkipHoldStart]);
+        for action in held {
+            ui.accessibility_gesture(action);
+        }
+        assert!(ui.skip_held);
+        ui.accessibility.vibration = Some(60);
+        ui.accessibility.pending_controls.push("play/skip".into());
+        ui.accessibility.touch_target = Some("play/history".into());
+        ui.accessibility_context(true, false);
+        assert!(
+            !ui.skip_held,
+            "native-window handoff left a touch hold running"
+        );
+        assert_eq!(ui.take_accessibility_vibration(), None);
+        assert!(ui.accessibility.pending_controls.is_empty());
+        assert!(ui.accessibility.touch_target.is_none());
+        assert!(ui.accessibility.gestures.tick(1000).is_empty());
+        assert!(spoken(&mut ui).is_empty());
+        ui.accessibility_context(true, true);
+        assert!(!ui.skip_held);
+        assert_eq!(ui.take_accessibility_vibration(), None);
+        assert!(
+            !spoken(&mut ui)
+                .iter()
+                .any(|text| text.contains("快进已开启"))
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_play_state_shortcuts_and_hold_release_share_single_feedback() {
+        let (mut ui, path) = temporary_ui("a11y-shortcut-feedback");
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.frame();
+        spoken(&mut ui);
+        ui.controller.presentation.pad();
+        for mode in 0..4 {
+            ui.accessibility_note_input();
+            ui.take_accessibility_vibration();
+            match mode {
+                0 | 1 => {
+                    ui.perform(Action::Auto);
+                }
+                2 => ui.set_skip_held(true),
+                _ => ui.set_skip_held(false),
+            }
+            assert_eq!(
+                ui.take_accessibility_vibration(),
+                Some(60),
+                "missing state feedback at transition {mode}"
+            );
+            ui.frame();
+            assert_eq!(
+                ui.take_accessibility_vibration(),
+                None,
+                "repeated feedback without another transition"
+            );
+            let expected = match mode {
+                0 => "自动阅读已开启",
+                1 => "自动阅读已关闭",
+                2 => "快进已开启",
+                _ => "快进已关闭",
+            };
+            assert_eq!(
+                spoken(&mut ui)
+                    .iter()
+                    .filter(|text| text.as_str() == expected)
+                    .count(),
+                1
+            );
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -1997,6 +2242,10 @@ mod tests {
 }
 
 impl Ui {
+    pub(crate) fn accessibility_context(&mut self, active: bool, resources_ready: bool) {
+        self.accessibility_suspend(!active || !resources_ready);
+    }
+
     pub(super) fn accessibility_control_replaced(&mut self, old: &str, id: String) {
         self.accessibility
             .pending_controls
@@ -2046,11 +2295,9 @@ impl Ui {
 
     fn accessibility_set_focus(&mut self, id: String, repeat: bool, announce: bool) {
         if self.view == View::Timeline
-            && (repeat
-                || self.accessibility.focus.as_ref().is_none_or(|old| {
-                    Self::accessibility_timeline_region(old)
-                        != Self::accessibility_timeline_region(&id)
-                }))
+            && (self.accessibility.focus.as_ref().is_none_or(|old| {
+                Self::accessibility_timeline_region(old) != Self::accessibility_timeline_region(&id)
+            }))
         {
             self.accessibility.region_notice = true;
         }
@@ -2402,6 +2649,11 @@ impl Ui {
         if self.view != View::Play {
             return;
         }
+        if previous != state {
+            // Shortcuts and hold/release share the same transition as buttons.
+            // The per-input guard prevents a second activation pulse.
+            self.accessibility_feedback(0);
+        }
         if previous.0 != state.0 {
             self.accessibility_notify(if state.0 {
                 "自动阅读已开启"
@@ -2492,12 +2744,15 @@ impl Ui {
         a.output.clear();
         a.content_clock = None;
         a.body_read = false;
+        a.vibration = None;
+        a.pending_signal = None;
+        a.pending_controls.clear();
+        a.touch_target = None;
         let releases = a.gestures.cancel();
-        for action in releases {
-            self.accessibility_gesture(action);
-        }
-        if suspended {
-            self.accessibility.vibration = Some(0);
+        // Cancellation is cleanup, not new input: the suspended input gate
+        // deliberately rejects gestures, including the recognizer's release.
+        if releases.contains(&gesture::Action::SkipHoldEnd) {
+            self.set_skip_held(false);
         }
         if !suspended {
             self.accessibility_announce();
@@ -2936,19 +3191,7 @@ impl Ui {
                 targets = content;
             }
             let modal = scope.ends_with("/confirm");
-            let is_page_title = |id: &str| {
-                matches!(
-                    id,
-                    "album.header"
-                        | "album.en"
-                        | "album.name"
-                        | "ach.title"
-                        | "ach.title.english"
-                        | "staff_Staff"
-                        | "staff_制作人员"
-                        | "tl-title"
-                )
-            };
+            let is_page_title = |id: &str| layout::heading_level(self.view, id) == Some(0);
             let is_notice = |id: &str| {
                 if self.inputs.edit.is_some()
                     && matches!(id, "keyboard_detail" | "keyboard_detail_key")
@@ -2962,12 +3205,7 @@ impl Ui {
                         || (self.controller_swap_pending()
                             && matches!(id, "pc_pad_hint" | "pc_capture_tip"))
                 } else {
-                    id.ends_with("_heading")
-                        || id.ends_with("_subtitle")
-                        || id.ends_with(".heading")
-                        || id.ends_with(".subtitle")
-                        || is_page_title(id)
-                        || matches!(id, "staff_原作主创" | "staff_简体中文翻译")
+                    layout::heading_level(self.view, id).is_some()
                 }
             };
             let mut notice_text: Vec<_> = frame
@@ -3013,8 +3251,8 @@ impl Ui {
                 }
             });
             self.accessibility.page_notice = notices.join("，");
-            if (modal || self.inputs.edit.is_some())
-                && previous_notice != self.accessibility.page_notice
+            if previous_notice != self.accessibility.page_notice
+                && !self.accessibility.page_notice.is_empty()
             {
                 self.accessibility.notice_pending = true;
             }
@@ -3583,6 +3821,9 @@ impl Ui {
         Some(result)
     }
     pub(super) fn accessibility_key(&mut self, key: &Key) -> Option<Signal> {
+        if cfg!(feature = "accessibility") && self.accessibility.suspended {
+            return Some(Signal::None);
+        }
         if self.view == View::Play
             && matches!(key, Key::Named(NamedKey::Space))
             && matches!(self.mapped_action("Space"), Some(Action::ToggleDialogue))
@@ -3964,6 +4205,7 @@ impl Ui {
                     .map(|target| target.id.clone())
             });
         if let Some(id) = id {
+            self.accessibility.region_notice = true;
             self.accessibility_select(id, true);
         } else {
             self.accessibility_feedback(1);
@@ -3976,6 +4218,9 @@ impl Ui {
     }
     pub(super) fn accessibility_gesture(&mut self, action: gesture::Action) -> Signal {
         use gesture::Action as G;
+        if self.accessibility.suspended {
+            return Signal::None;
+        }
         // Every resolved gesture is one real user action, including controller
         // navigation of a binding capture. Its response must be immediate.
         self.accessibility_note_input();

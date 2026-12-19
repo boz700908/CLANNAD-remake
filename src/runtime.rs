@@ -451,11 +451,21 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
+                #[cfg(target_os = "ios")]
+                self.ui
+                    .accessibility_context(self.active && !value, crate::ios_resources::ready());
+                #[cfg(not(target_os = "ios"))]
                 self.ui.accessibility_suspend(value);
                 self.next_frame = Instant::now();
             }
             WindowEvent::Focused(focused) => {
                 self.ui.audio.set_focused(focused);
+                #[cfg(target_os = "ios")]
+                self.ui.accessibility_context(
+                    focused && !self.occluded,
+                    crate::ios_resources::ready(),
+                );
+                #[cfg(not(target_os = "ios"))]
                 self.ui.accessibility_suspend(!focused || self.occluded);
                 #[cfg(any(target_os = "android", target_os = "ios"))]
                 if self.renderer.is_some() {
@@ -781,11 +791,16 @@ impl App {
     }
 
     fn set_active(&mut self, active: bool) {
+        #[cfg(target_os = "ios")]
+        self.ui
+            .accessibility_context(active && !self.occluded, crate::ios_resources::ready());
+        #[cfg(not(target_os = "ios"))]
+        self.ui.accessibility_suspend(!active || self.occluded);
         if self.active == active {
             return;
         }
         self.active = active;
-        self.ui.accessibility_suspend(!active || self.occluded);
+
         #[cfg(target_os = "ios")]
         if !active {
             self.pad.suspend();
@@ -1055,7 +1070,8 @@ impl ApplicationHandler for Startup {
         };
         let loaded = result.and_then(|story| Ui::from_story(self.saves.clone(), story));
         match loaded {
-            Ok(ui) => {
+            Ok(mut ui) => {
+                ui.accessibility_context(false, false);
                 let mut game = App::new(ui, false);
                 if self.surface_ready {
                     game.resumed(events);
