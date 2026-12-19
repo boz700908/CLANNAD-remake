@@ -116,6 +116,20 @@ pub(crate) struct TrackDiagnostics<'a> {
     pub volume: f32,
 }
 impl Audio {
+    #[cfg(test)]
+    pub(crate) fn test_voice_playback(&mut self, id: &str, playing: bool) {
+        if playing {
+            let (player, _) = Player::new();
+            player.append(rodio::source::SineWave::new(440.));
+            self.voice_id = Some(id.into());
+            self.voice = Some(player);
+        } else {
+            if let Some(player) = self.voice.take() {
+                player.stop();
+            }
+        }
+    }
+
     pub fn speaking_clip(&self, id: &str) -> bool {
         self.voice_id.as_deref() == Some(id) && self.speaking()
     }
