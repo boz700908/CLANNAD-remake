@@ -122,6 +122,11 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 }
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    if target.id == "play/body" {
+        // The speaker badge is the first line of the same正文 control. Keep it
+        // out of generic screen-text sorting during touch exploration.
+        return text.id == "speaker" || text.id.starts_with("dialogue");
+    }
     if let Some(index) = target.id.strip_prefix("timeline/result/") {
         return text.id == format!("tl-meta-{index}") || text.id == format!("tl-result-{index}");
     }
