@@ -1,0 +1,41 @@
+name: Accessibility contracts
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, windows_platform, android_platform, macos_platform, ios_platform, switch_platform]
+    paths-ignore: ['**.[mM][dD]']
+permissions:
+  contents: read
+concurrency:
+  group: accessibility-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shared:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install host build dependencies
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev
+      - name: Apply Cargo fixes for this branch
+        run: bash tools/build.sh fix --bin clannad-remake -p clannad-remake --lib --locked --features accessibility --allow-dirty
+      - name: Preserve any suggested source changes
+        if: always()
+        run: git diff --binary > cargo-fix.diff
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cargo-fix-${{ github.ref_name }}
+          path: cargo-fix.diff
+      - name: Verify fixes have been applied in the repository
+        run: git diff --exit-code -- src
+      - name: Compile every accessibility UI test
+        run: bash tools/build.sh check --locked --tests --features accessibility
+      - name: Run shared speech, gesture and navigation tests
+        run: bash tools/build.sh test --locked --lib --features accessibility accessibility:: -- --test-threads=1

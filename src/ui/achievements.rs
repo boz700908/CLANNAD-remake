@@ -333,33 +333,18 @@ impl Ui {
                     }
                 ),
                 rect: [
-                    290.,
-                    209. + (position as f32 - s.browser.top as f32) * 66.,
-                    558.,
-                    66.,
+                    layout::LIST[0],
+                    layout::LIST[1] + (position as f32 - s.browser.top as f32) * layout::ROW,
+                    layout::LIST[2] - 12.,
+                    layout::ROW,
                 ],
                 action: Action::Achievement(Control::Pick(item.id)),
             })
             .collect();
-        if let Some(item) = s.selected() {
-            let description = if s.secret(item) {
-                "这个故事还没有揭晓。继续游玩，等待一次意外的相遇。"
-            } else if s.is_unlocked(item.id) {
-                &item.description
-            } else {
-                "这一段故事，正等待你亲自走过。"
-            };
-            let condition = if s.secret(item) { "" } else { &item.condition };
+        if s.selected().is_some() {
             targets.push(accessibility::Target {
                 id: "achievement/details".into(),
-                name: format!(
-                    "{}，{description}，{condition}",
-                    if s.secret(item) {
-                        "隐藏成就"
-                    } else {
-                        &item.title
-                    }
-                ),
+                name: String::new(),
                 rect: [900., 337., 350., 275.],
                 action: Action::Ignore,
             });
