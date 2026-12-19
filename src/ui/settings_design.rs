@@ -1034,7 +1034,7 @@ impl Ui {
         let interactive = enabled
             && self.settings_design.page.elapsed >= 400
             && self.menu.pointer_ready()
-            && !self.panel.overlay_open()
+            && self.panel.reset.is_none()
             && self.panel.dragging.is_none();
         let dragging = enabled && self.panel.dragging.is_some_and(|hit| hit.target == target);
         let active = dragging || (interactive && contains(track, pointer));
