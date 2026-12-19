@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import secrets
+import shlex
 import subprocess
 import tempfile
 
@@ -22,18 +23,23 @@ def sign_application(app, identity):
             for secret in (password, temporary_password):
                 detail = detail.replace(secret, "[redacted]")
             raise RuntimeError(f"{args[0]} failed while signing the macOS application: {detail}")
+        return result.stdout.decode("utf-8", errors="replace")
 
     with tempfile.TemporaryDirectory(prefix="clannad-codesign-") as temporary:
         keychain = Path(temporary) / "publisher.keychain-db"
+        search_list = shlex.split(run("security", "list-keychains", "-d", "user"))
+        public_path = Path(temporary) / "publisher.pem"
+        public_path.write_bytes(public)
+        trusted = False
         run("security", "create-keychain", "-p", temporary_password, keychain)
         try:
+            run("security", "list-keychains", "-d", "user", "-s", keychain, *search_list)
             run("security", "unlock-keychain", "-p", temporary_password, keychain)
             # Security.framework does not accept all modern PKCS#12 encodings.
             # Import the same key and certificate through its PEM interface;
             # retain the encrypted publisher store and pinned public identity.
             private = Path(temporary) / "private.pem"
             native_private = Path(temporary) / "native-private.pem"
-            public_path = Path(temporary) / "publisher.pem"
             private.touch(mode=0o600)
             native_private.touch(mode=0o600)
             public_path.write_bytes(public)
@@ -55,8 +61,16 @@ def sign_application(app, identity):
                 native_private.unlink(missing_ok=True)
             run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                 "-s", "-k", temporary_password, keychain)
+            run("security", "add-trusted-cert", "-r", "trustRoot", "-p", "codeSign", "-k", keychain, public_path)
+            trusted = True
+            identities = run("security", "find-identity", "-v", "-p", "codesigning", keychain)
+            if fingerprint.lower() not in identities.lower():
+                raise RuntimeError("Pinned publisher is unavailable for native code signing: " + identities.strip())
             run("codesign", "--force", "--deep", "--timestamp=none", "--keychain", keychain,
                 "--sign", fingerprint, Path(app))
             run("codesign", "--verify", "--deep", "--strict", Path(app))
         finally:
+            if trusted:
+                run("security", "remove-trusted-cert", public_path)
+            run("security", "list-keychains", "-d", "user", "-s", *search_list)
             run("security", "delete-keychain", keychain)
