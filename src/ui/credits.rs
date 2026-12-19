@@ -80,6 +80,39 @@ fn label<'a>(
     text
 }
 
+fn group(frame: &Frame, buttons: &mut Vec<Button>, id: &str, start: usize) {
+    let words = &frame.text[start..];
+    if words.is_empty() {
+        return;
+    }
+    let left = words
+        .iter()
+        .map(|text| text.rect[0])
+        .fold(f32::INFINITY, f32::min);
+    let top = words
+        .iter()
+        .map(|text| text.rect[1])
+        .fold(f32::INFINITY, f32::min);
+    let right = words
+        .iter()
+        .map(|text| text.rect[0] + text.rect[2])
+        .fold(0., f32::max);
+    let bottom = words
+        .iter()
+        .map(|text| text.rect[1] + text.rect[3])
+        .fold(0., f32::max);
+    buttons.push(Button::named(
+        format!("credits/group/{id}"),
+        words
+            .iter()
+            .map(|text| text.value.as_str())
+            .collect::<Vec<_>>()
+            .join("，"),
+        [left, top, right - left, bottom - top],
+        Action::Ignore,
+    ));
+}
+
 // Crop an ornament to the cover field and adjust its atlas coordinates together.
 fn cover_circle(f: &mut Frame, center: [f32; 2], diameter: f32, atlas_x: f32, alpha: f32) {
     let left = center[0] - diameter / 2.;
@@ -217,6 +250,7 @@ impl Ui {
             ("音乐", "折戸伸治、戸越まごめ、麻枝 准", 303.),
             ("翻译指导", "toku（澄空）", 588.),
         ] {
+            let start = f.text.len();
             label(
                 f,
                 role,
@@ -227,7 +261,9 @@ impl Ui {
                 [111, 97, 79, 255],
             );
             label(f, people, 845., y, STAFF_NAME_SIZE, SERIF, INK);
+            group(f, &mut self.buttons, role, start);
         }
+        let translators_start = f.text.len();
         label(
             f,
             "翻译",
@@ -248,6 +284,7 @@ impl Ui {
         ] {
             label(f, name, x, y, STAFF_NAME_SIZE, SERIF, INK);
         }
+        group(f, &mut self.buttons, "translation", translators_start);
 
         let rule = entrance(ms, 90, 680.);
         f.horizontal_gradient(
@@ -321,6 +358,11 @@ impl Ui {
                 color([173, 144, 98], hover),
             );
         }
-        self.buttons.push(Button::named("credits/back", "返回特别收录", BACK, Action::Back));
+        self.buttons.push(Button::named(
+            "credits/back",
+            "返回特别收录",
+            BACK,
+            Action::Back,
+        ));
     }
 }

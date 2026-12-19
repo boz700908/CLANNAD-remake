@@ -164,11 +164,17 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 }
 
 impl Ui {
-    pub(super) fn accessibility_legacy_editing(&self)->bool {
-        self.view==View::LegacyImport && self.legacy_import.input_focused
-            && matches!(self.legacy_import.stage,Stage::Editing | Stage::Installation | Stage::Export(_))
+    pub(super) fn accessibility_legacy_editing(&self) -> bool {
+        self.view == View::LegacyImport
+            && self.legacy_import.input_focused
+            && matches!(
+                self.legacy_import.stage,
+                Stage::Editing | Stage::Installation | Stage::Export(_)
+            )
     }
-    pub(super) fn accessibility_legacy_blur(&mut self){self.legacy_import.input_focused=false;}
+    pub(super) fn accessibility_legacy_blur(&mut self) {
+        self.legacy_import.input_focused = false;
+    }
     pub(crate) fn legacy_import_source(&mut self, root: &Path) {
         if root.join(legacy::ENGINE_EXE).is_file() {
             self.legacy_import.original_root = Some(root.to_path_buf());
@@ -818,7 +824,12 @@ impl Ui {
                 f.rect(field, [0.973, 0.980, 0.965, 1.]);
                 outline(f, field, if state.input_focused { ACCENT } else { BORDER });
                 let input = [299., 221., 573., 54.];
-                buttons.push(Button::named("import/source",format!("原存档位置，{}",state.root),input,Action::LegacyImport(Control::Focus)));
+                buttons.push(Button::named(
+                    "import/source",
+                    format!("原存档位置，{}", state.root),
+                    input,
+                    Action::LegacyImport(Control::Focus),
+                ));
                 let placeholder = state.root.is_empty();
                 let path = if placeholder {
                     "输入或粘贴原版安装目录或存档文件夹".to_owned()
@@ -1023,8 +1034,6 @@ fn draw_preview(
     cursor: (f32, f32),
     preview: &Preview,
     show_hint: bool,
-    global: bool,
-    read: bool,
 ) {
     label(
         f,
@@ -1039,7 +1048,6 @@ fn draw_preview(
         INK,
         true,
     );
-    management::selectors(f, buttons, cursor, preview, global, read);
     for (index, (name, count)) in [
         ("存档位", preview.selected.len()),
         ("成就", preview.plan.progress.achievements.len()),
@@ -1047,7 +1055,7 @@ fn draw_preview(
         ("音乐", preview.plan.progress.music.len()),
     ]
     .into_iter()
-    .take(if preview.retry || !global { 1 } else { 4 })
+    .take(if preview.retry { 1 } else { 4 })
     .enumerate()
     {
         let x = 267. + 187. * index as f32;
@@ -1144,9 +1152,7 @@ fn draw_preview(
             "—".to_owned()
         };
         let status = if !available || (selected && !slot.importable()) {
-            if slot.blocked.as_deref() == Some("已有相同存档") {
-                "已有相同存档"
-            } else if slot.scene.is_empty() {
+            if slot.scene.is_empty() {
                 "无法读取存档"
             } else if slot.node_id.is_some() {
                 "无法分配档位"
@@ -1158,7 +1164,21 @@ fn draw_preview(
         } else {
             "跳过"
         };
-        if available {buttons.push(Button::named(format!("import/slot/{}",slot.source_index),format!("{description}，目标档位{target}，{status}"),rect,Action::LegacyImport(Control::Toggle(index))));}
+        let id = format!("import/slot/{}", slot.source_index);
+        let name = format!(
+            "{description}，目标档位{target}，{status}，{}",
+            if selected { "已选中" } else { "未选中" }
+        );
+        if available {
+            buttons.push(Button::named(
+                id,
+                name,
+                rect,
+                Action::LegacyImport(Control::Toggle(index)),
+            ));
+        } else if cfg!(feature = "accessibility") {
+            buttons.push(Button::disabled(id, name, rect));
+        }
         for (column, value, rect, right) in [
             (
                 "source",
@@ -1191,7 +1211,7 @@ fn draw_preview(
         label(
             f,
             "import.conflict_hint",
-            "优先保留编号，冲突时另排空位，已有存档不会被覆盖。",
+            "按原存档顺序依次填入空位，保留已有存档。",
             [267., 496., 746., 28.],
             14.,
             MUTED,
@@ -1279,7 +1299,7 @@ fn import_button(
         false,
     );
     f.text.last_mut().unwrap().style.centered = true;
-    buttons.push(Button::named(id,caption,rect,action));
+    buttons.push(Button::named(id, caption, rect, action));
 }
 
 fn field_tail(value: &str) -> String {

@@ -507,8 +507,17 @@ impl Ui {
             } else {
                 id.into()
             };
+            let name = match kind {
+                Kind::Tab(selected) => {
+                    format!("{label}，{}", if selected { "已选中" } else { "未选中" })
+                }
+                Kind::Text(Some(key)) => format!("{label}，{key}"),
+                _ => label.into(),
+            };
             self.buttons
-                .push(Button::named(semantic_id, label, rect, action));
+                .push(Button::named(semantic_id, name, rect, action));
+        } else if cfg!(feature = "accessibility") {
+            self.buttons.push(Button::disabled(id, label, rect));
         }
     }
 

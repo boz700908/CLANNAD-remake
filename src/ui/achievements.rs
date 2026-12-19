@@ -308,25 +308,57 @@ impl State {
 }
 
 impl Ui {
-    pub(super) fn accessibility_achievement_targets(&self)->Vec<accessibility::Target>{
-        let s=&self.achievements;
-        if s.browser.memory{return vec![];}
-        let mut targets:Vec<_>=s.visible().iter().enumerate().map(|(position,item)|accessibility::Target {
-            id:format!("achievement/{}",item.id),name:format!("{}，{}",if s.secret(item){"隐藏成就"}else{&item.title},if s.is_unlocked(item.id){"已解锁"}else{"未解锁"}),
-            rect:[290.,209.+(position as f32-s.browser.top as f32)*66.,558.,66.],action:Action::Achievement(Control::Pick(item.id)),
-        }).collect();
-        if let Some(item)=s.selected(){
-            let description=if s.secret(item){"这个故事还没有揭晓。继续游玩，等待一次意外的相遇。"}
-                else if s.is_unlocked(item.id){&item.description}else{"这一段故事，正等待你亲自走过。"};
-            let condition=if s.secret(item){""}else{&item.condition};
-            targets.push(accessibility::Target {id:"achievement/details".into(),name:format!("{}，{description}，{condition}",if s.secret(item){"隐藏成就"}else{&item.title}),
-                rect:[900.,337.,350.,275.],action:Action::Ignore});
+    pub(super) fn accessibility_achievement_targets(&self) -> Vec<accessibility::Target> {
+        let s = &self.achievements;
+        if s.browser.memory {
+            return vec![];
+        }
+        let mut targets: Vec<_> = s
+            .visible()
+            .iter()
+            .enumerate()
+            .map(|(position, item)| accessibility::Target {
+                id: format!("achievement/{}", item.id),
+                name: format!(
+                    "{}，{}",
+                    if s.secret(item) {
+                        "隐藏成就"
+                    } else {
+                        &item.title
+                    },
+                    if s.is_unlocked(item.id) {
+                        "已解锁"
+                    } else {
+                        "未解锁"
+                    }
+                ),
+                rect: [
+                    layout::LIST[0],
+                    layout::LIST[1] + (position as f32 - s.browser.top as f32) * layout::ROW,
+                    layout::LIST[2] - 12.,
+                    layout::ROW,
+                ],
+                action: Action::Achievement(Control::Pick(item.id)),
+            })
+            .collect();
+        if s.selected().is_some() {
+            targets.push(accessibility::Target {
+                id: "achievement/details".into(),
+                name: String::new(),
+                rect: [900., 337., 350., 275.],
+                action: Action::Ignore,
+            });
         }
         targets
     }
-    pub(super) fn accessibility_achievement_reveal(&mut self,id:u8){
-        let s=&mut self.achievements;
-        if let Some(pos)=s.visible().iter().position(|i|i.id==id){s.browser.top=s.browser.top.clamp(pos.saturating_sub(VISIBLE_ROWS-1),pos);}
+    pub(super) fn accessibility_achievement_reveal(&mut self, id: u8) {
+        let s = &mut self.achievements;
+        if let Some(pos) = s.visible().iter().position(|i| i.id == id) {
+            s.browser.top = s
+                .browser
+                .top
+                .clamp(pos.saturating_sub(VISIBLE_ROWS - 1), pos);
+        }
     }
     pub(super) fn save_achievements(&mut self) {
         let state = &mut self.achievements;

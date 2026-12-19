@@ -13,7 +13,7 @@ const LEAF: [u8; 3] = [70, 115, 91];
 const LIGHT: [u8; 3] = [245, 246, 195];
 const DIARY: Rect = [35., 99., 234., 558.];
 pub(super) const LIST: Rect = [290., 242., 566., 384.];
-const ROW: f32 = 64.;
+pub(super) const ROW: f32 = 64.;
 const NOTICE_WIDTH: f32 = 100.;
 const NOTICE_HEIGHT: f32 = 40.;
 const NOTICE_DISTANCE: f32 = 244.;
@@ -226,7 +226,7 @@ fn control(
         15.,
         INK,
     );
-    buttons.push(Button::named(id,caption,rect,action));
+    buttons.push(Button::named(id, caption, rect, action));
 }
 
 fn list(
@@ -280,7 +280,12 @@ fn list(
             16.,
             if selected { INK } else { MUTED },
         );
-        buttons.push(Button::named(format!("achievement/category/{index}"),name,target,Action::Achievement(Control::Category(category))));
+        buttons.push(Button::named(
+            format!("achievement/category/{index}"),
+            name,
+            target,
+            Action::Achievement(Control::Category(category)),
+        ));
         x += width;
     }
     for (index, (filter, label)) in [
@@ -420,7 +425,10 @@ fn list(
             MUTED,
         );
         status_icon(f, unlocked, [808., y + 22., 20., 20.]);
-        buttons.push(Button::new(rect, Action::Achievement(Control::Pick(item.id))));
+        buttons.push(Button::new(
+            rect,
+            Action::Achievement(Control::Pick(item.id)),
+        ));
     }
     if rows.len() > VISIBLE_ROWS {
         let track = LIST[3] - 8.;
@@ -480,7 +488,12 @@ fn details(
                 [248, 251, 243],
             );
         }
-        buttons.push(Button::named("achievement/memory","查看纪念画面",print,Action::Achievement(Control::Memory)));
+        buttons.push(Button::named(
+            "achievement/memory",
+            "查看纪念画面",
+            print,
+            Action::Achievement(Control::Memory),
+        ));
     } else {
         cover(f, "grove", inside, 0.5, 1.);
         f.vertical_gradient(inside, color([53, 84, 66], 0.50), color([56, 81, 59], 0.73));
