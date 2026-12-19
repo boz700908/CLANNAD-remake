@@ -1,12 +1,10 @@
 //! Native counterpart of the approved bookmark-card preview.
+use super::setup_card::{outline, paper_card, text};
 use crate::{
     audio::setup::{self, Event, Job, LABELS, Progress, Verified},
     render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE, TextStyle},
 };
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, time::Instant};
 use unicode_segmentation::UnicodeSegmentation;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
@@ -26,16 +24,13 @@ enum Control {
     Check,
     Cancel,
     Candidate(usize),
-    Status,
-    Text(u64),
 }
 
-const FOCUS: [Control; 9] = [
+const FOCUS: [Control; 8] = [
     Control::Input,
     Control::Choose,
     Control::Auto,
     Control::Import,
-    Control::Status,
     Control::Help,
     Control::Details,
     Control::Quit,
@@ -44,15 +39,6 @@ const FOCUS: [Control; 9] = [
 const CARD_HEIGHT: f32 = 452.;
 
 pub struct State {
-    speech: clannad_remake::accessibility::Output,
-    spoken_focus: Option<Control>,
-    accessible_focus: Option<Control>,
-    spoken_status: String,
-    spoken_stage: String,
-    progress_spoken_at: Option<Instant>,
-    page_text: Vec<(u64, String, Rect)>,
-    control_names: Vec<(Control, String)>,
-    accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
     caret: usize,
     anchor: Option<usize>,
@@ -71,9 +57,6 @@ pub struct State {
     started: Instant,
     tick: Instant,
     progress: Progress,
-    interactive_check: bool,
-    opening_notice_until: Option<Instant>,
-    silent: bool,
     busy: bool,
     searching: bool,
     worker: Option<Job>,
@@ -85,6 +68,8 @@ pub struct State {
     candidates: Vec<PathBuf>,
     candidate_scroll: usize,
     pub warning: Option<String>,
+    #[cfg(target_os = "linux")]
+    clipboard: Option<arboard::Clipboard>,
 }
 impl State {
     pub fn recover(config: PathBuf, force: bool, error: String) -> Self {
@@ -119,19 +104,6 @@ impl State {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut state = Self {
-            speech: if cfg!(test) {
-                clannad_remake::accessibility::Output::silent()
-            } else {
-                Default::default()
-            },
-            spoken_focus: None,
-            accessible_focus: None,
-            spoken_status: String::new(),
-            spoken_stage: String::new(),
-            progress_spoken_at: None,
-            page_text: Vec::new(),
-            control_names: Vec::new(),
-            accessible_clipboard: Default::default(),
             caret: path.len(),
             path,
             anchor: None,
@@ -150,9 +122,6 @@ impl State {
             started: Instant::now(),
             tick: Instant::now(),
             progress: Progress::default(),
-            interactive_check: false,
-            opening_notice_until: None,
-            silent: false,
             busy: false,
             searching: false,
             worker: None,
@@ -164,23 +133,23 @@ impl State {
             candidates: Vec::new(),
             candidate_scroll: 0,
             warning,
+            #[cfg(target_os = "linux")]
+            clipboard: None,
         };
         if show {
             setup::clean_interrupted_import();
         } else {
-            state.start(directory, false);
+            state.start(directory);
         }
         state
     }
-    fn start(&mut self, root: Option<PathBuf>, interactive: bool) {
-        self.interactive_check = interactive;
-        self.opening_notice_until = None;
-        self.silent = !interactive && root.is_some() && !self.force && !self.import_audio;
-        self.worker = Some(if self.silent {
-            setup::startup_check(root, self.force, self.import_audio, &self.config)
-        } else {
-            setup::check(root, self.force, self.import_audio, Some(&self.config))
-        });
+    fn start(&mut self, root: Option<PathBuf>) {
+        self.worker = Some(setup::check(
+            root,
+            self.force,
+            self.import_audio,
+            Some(&self.config),
+        ));
         self.busy = true;
         self.searching = false;
         self.progress = Progress {
@@ -201,17 +170,13 @@ impl State {
         self.details = false;
         self.candidates.clear();
     }
-    pub(crate) fn selected_directory(&self) -> Option<&std::path::Path> {
-        (!self.path.is_empty()).then(|| std::path::Path::new(&self.path))
-    }
-
     pub fn check_path(&mut self) {
         match setup::normalize_path(&self.path) {
             Ok(root) => {
                 self.path = root.to_string_lossy().into_owned();
                 self.caret = self.path.len();
                 self.anchor = None;
-                self.start(Some(root), true);
+                self.start(Some(root));
             }
             Err(error) => {
                 self.progress.message = error;
@@ -221,9 +186,6 @@ impl State {
     }
     pub fn set_window(&mut self, window: std::sync::Arc<winit::window::Window>) {
         self.window = Some(window);
-    }
-    pub fn silent(&self) -> bool {
-        self.silent && self.busy
     }
     pub fn checking(&self) -> bool {
         self.busy
@@ -243,45 +205,14 @@ impl State {
         self.tick = Instant::now();
         let target = if self.help { 1. } else { 0. };
         self.help_amount += (target - self.help_amount).clamp(-dt / 0.24, dt / 0.24);
-        // Keep the result readable on manual import only. Leave Finished queued
-        // so changing the directory or cancelling still discards the old job.
-        if self.progress.opening_failed
-            && self
-                .opening_notice_until
-                .is_some_and(|until| self.tick < until)
-        {
-            return None;
-        }
-        while let Some(worker) = &self.worker {
-            let event = match worker.receiver.try_recv() {
-                Ok(event) => event,
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.worker = None;
-                    self.busy = false;
-                    self.searching = false;
-                    self.silent = false;
-                    self.progress = Progress {
-                        message: "资源检查已中断，请重试。".into(),
-                        ..Default::default()
-                    };
-                    break;
-                }
-            };
+        let events: Vec<_> = self
+            .worker
+            .as_ref()
+            .map(|j| j.receiver.try_iter().collect())
+            .unwrap_or_default();
+        for event in events {
             match event {
-                Event::Progress(progress) => {
-                    self.silent = false;
-                    self.progress = progress;
-                    if self.interactive_check
-                        && self.progress.opening_failed
-                        && self.progress.errors.is_empty()
-                        && self.opening_notice_until.is_none()
-                    {
-                        self.progress.message = "片头将静音播放，不影响进入游戏。".into();
-                        self.opening_notice_until = Some(self.tick + Duration::from_secs(2));
-                        return None;
-                    }
-                }
+                Event::Progress(progress) => self.progress = progress,
                 Event::Finished(result) => {
                     self.worker = None;
                     self.busy = false;
@@ -296,15 +227,13 @@ impl State {
                                     ));
                                 }
                             }
-                            self.progress.message = "原版资源核验通过，正在进入游戏。".into();
-                            self.accessible_tick();
                             return Some(verified);
                         }
                         Err(progress) => {
                             if let Some(previous) = self.previous_import.take() {
                                 self.set_input(previous.to_string_lossy().into_owned());
                                 self.import_audio = false;
-                                self.start(Some(previous), false);
+                                self.start(Some(previous));
                                 continue;
                             }
                             self.progress = progress;
@@ -320,7 +249,7 @@ impl State {
                         Ok(mut paths) if paths.len() == 1 => {
                             let root = paths.remove(0);
                             self.set_input(root.to_string_lossy().into_owned());
-                            self.start(Some(root), true);
+                            self.start(Some(root));
                         }
                         Ok(paths) if paths.is_empty() => {
                             self.progress.message =
@@ -351,7 +280,7 @@ impl State {
                 match result {
                     Ok(Some(root)) => {
                         self.set_input(root.to_string_lossy().into_owned());
-                        self.start(Some(root), true);
+                        self.start(Some(root));
                     }
                     Ok(None) => {}
                     Err(error) => self.progress.message = error,
@@ -361,30 +290,17 @@ impl State {
         None
     }
     pub fn focused(&mut self, focused: bool) {
-        if !focused {
-            self.speech.clear();
-            self.spoken_focus = None;
-        }
         self.window_focused = focused;
         if !focused {
             self.preedit.clear();
             self.modifiers = ModifiersState::empty();
         }
     }
-    pub fn take_speech(&mut self) -> (clannad_remake::accessibility::Output, Instant) {
-        (
-            std::mem::replace(
-                &mut self.speech,
-                clannad_remake::accessibility::Output::silent(),
-            ),
-            self.started,
-        )
-    }
     pub fn modifiers(&mut self, modifiers: ModifiersState) {
         self.modifiers = modifiers;
     }
     pub fn text_rect(&self) -> Option<Rect> {
-        (self.editing_input() && self.window_focused).then_some([
+        (self.focus == 0 && self.window_focused).then_some([
             INPUT[0],
             INPUT[1] - self.scroll,
             INPUT[2],
@@ -392,9 +308,7 @@ impl State {
         ])
     }
     pub fn preedit(&mut self, text: String) {
-        if self.editing_input() {
-            self.preedit = text;
-        }
+        self.preedit = text;
     }
     pub fn pointer(&mut self, point: (f32, f32)) {
         self.pointer = point;
@@ -467,7 +381,6 @@ impl State {
                     .unwrap();
                 self.import_audio = !self.import_audio;
             }
-            Control::Status | Control::Text(_) => {}
             Control::Help => self.help = !self.help,
             Control::Details => {
                 self.details = !self.details;
@@ -491,7 +404,7 @@ impl State {
             Control::Candidate(index) => {
                 if let Some(root) = self.candidates.get(index).cloned() {
                     self.set_input(root.to_string_lossy().into_owned());
-                    self.start(Some(root), true);
+                    self.start(Some(root));
                 }
             }
             _ => {}
@@ -515,7 +428,7 @@ impl State {
         }
     }
     pub fn insert(&mut self, text: &str) {
-        if !self.editing_input() {
+        if self.focus != 0 {
             return;
         }
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -530,25 +443,24 @@ impl State {
         self.preedit.clear();
         self.changed();
     }
-    fn editing_input(&self) -> bool {
-        self.focus == 0
-            && (!cfg!(feature = "accessibility")
-                || self
-                    .accessible_focus
-                    .is_none_or(|focus| focus == Control::Input))
-    }
+    #[cfg(target_os = "linux")]
     fn clipboard(&mut self, write: Option<String>) -> Result<String, String> {
+        if self.clipboard.is_none() {
+            self.clipboard = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+        }
+        let clipboard = self.clipboard.as_mut().unwrap();
         if let Some(text) = write {
-            self.accessible_clipboard.write(&text)?;
+            clipboard.set_text(text).map_err(|e| e.to_string())?;
             Ok(String::new())
         } else {
-            self.accessible_clipboard.read()
+            clipboard.get_text().map_err(|e| e.to_string())
         }
     }
+    #[cfg(not(target_os = "linux"))]
+    fn clipboard(&mut self, _write: Option<String>) -> Result<String, String> {
+        Err("当前平台的剪贴板尚未接入。".into())
+    }
     pub fn key(&mut self, key: &Key) -> bool {
-        if let Some(result) = self.accessible_key(key) {
-            return result;
-        }
         if matches!(key, Key::Named(NamedKey::Tab)) {
             self.focus = (self.focus
                 + if self.modifiers.shift_key() {
@@ -584,7 +496,7 @@ impl State {
         {
             return self.activate(Control::Import);
         }
-        if !self.editing_input() {
+        if self.focus != 0 {
             return false;
         }
         let shortcut = self.modifiers.control_key() || self.modifiers.super_key();
@@ -671,211 +583,6 @@ impl State {
         }
         false
     }
-    fn accessible_name(&self, control: Control) -> String {
-        if let Control::Text(id) = control {
-            return self
-                .page_text
-                .iter()
-                .find(|(key, _, _)| *key == id)
-                .map(|(_, text, _)| text.clone())
-                .unwrap_or_default();
-        }
-        if let Some((_, label)) = self.control_names.iter().find(|(item, _)| *item == control) {
-            return if control == Control::Import {
-                format!(
-                    "{label}，{}",
-                    if self.import_audio {
-                        "开启"
-                    } else {
-                        "关闭"
-                    }
-                )
-            } else {
-                label.clone()
-            };
-        }
-        match control {
-            Control::Input => format!(
-                "原版游戏位置，{}",
-                if self.path.is_empty() {
-                    "未填写"
-                } else {
-                    &self.path
-                }
-            ),
-            Control::Choose => "选择文件夹".into(),
-            Control::Auto => "自动查找 Steam 安装位置".into(),
-            Control::Import => format!(
-                "游戏资源加速，{}",
-                if self.import_audio {
-                    "开启"
-                } else {
-                    "关闭"
-                }
-            ),
-            Control::Help => if self.help {
-                "收起目录查找帮助"
-            } else {
-                "目录查找帮助"
-            }
-            .into(),
-            Control::Details => format!(
-                "{}，{}项问题",
-                if self.details {
-                    "收起检测详情"
-                } else {
-                    "查看检测详情"
-                },
-                self.progress.errors.len()
-            ),
-            Control::Quit => "退出游戏".into(),
-            Control::Check => "检查目录".into(),
-            Control::Cancel => "取消检查".into(),
-            Control::Candidate(index) => self
-                .candidates
-                .get(index)
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            Control::Status => self.progress_description(),
-            Control::Text(_) => String::new(),
-        }
-    }
-    fn progress_row(&self, index: usize) -> String {
-        if index == 3 && self.progress.opening_failed {
-            return "解析失败".into();
-        }
-        let done = self.progress.done[index];
-        let total = self.progress.total[index];
-        if total > 0 && done == total {
-            "通过".into()
-        } else if self.progress.active == Some(index) && self.busy {
-            format!("正在检查 {done}/{total}")
-        } else if !self.busy && total > done {
-            format!("尚缺 {} 项", total - done)
-        } else {
-            "等待检查".into()
-        }
-    }
-    fn progress_description(&self) -> String {
-        let mut parts = vec![self.progress.message.clone()];
-        if self.directory_check_total() > 0 {
-            for (i, label) in LABELS.iter().enumerate() {
-                parts.push(format!("{label}，{}", self.progress_row(i)));
-            }
-        }
-        if !self.progress.errors.is_empty() {
-            parts.push(format!(
-                "{}项问题。{}",
-                self.progress.errors.len(),
-                self.progress.errors.join("。")
-            ));
-        }
-        if let Some(warning) = &self.warning {
-            parts.push(warning.clone());
-        }
-        parts.join("。")
-    }
-    fn accessible_tick(&mut self) {
-        if !cfg!(feature = "accessibility") || !self.window_focused || self.picker.is_some() {
-            return;
-        }
-        let now = self.started.elapsed().as_millis() as u64;
-        self.speech.tick(now);
-        if self.speech.take_failure() {
-            self.warning = Some("无障碍朗读不可用，请检查读屏或系统语音服务。".into());
-        }
-        let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
-        if self.spoken_focus != Some(current) {
-            let name = self.accessible_name(current);
-            self.speech.answer(name, now);
-            self.spoken_focus = Some(current);
-        }
-        let description = self.progress_description();
-        let stage = format!(
-            "{:?}/{:?}/{}/{}",
-            self.progress.active,
-            std::array::from_fn::<_, 4, _>(
-                |i| self.progress.total[i] > 0 && self.progress.done[i] == self.progress.total[i]
-            ),
-            self.busy,
-            self.progress.errors.join("。")
-        );
-        if !self.progress.message.is_empty()
-            && self.spoken_status != description
-            && (self.spoken_stage != stage
-                || self
-                    .progress_spoken_at
-                    .is_none_or(|at| at.elapsed().as_millis() >= 1500))
-        {
-            self.spoken_status = description.clone();
-            self.spoken_stage = stage;
-            self.progress_spoken_at = Some(Instant::now());
-            self.speech.automatic(description, now);
-        }
-    }
-    fn accessible_key(&mut self, key: &Key) -> Option<bool> {
-        if !cfg!(feature = "accessibility") {
-            return None;
-        }
-        let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
-        let delta = match key {
-            Key::Named(NamedKey::Tab) => Some(if self.modifiers.shift_key() { -1 } else { 1 }),
-            Key::Named(NamedKey::ArrowUp) => Some(-1),
-            Key::Named(NamedKey::ArrowDown) => Some(1),
-            _ => None,
-        };
-        if let Some(delta) = delta {
-            // Enabled controls and candidates, in the page's declared order.
-            let mut controls: Vec<_> = FOCUS
-                .into_iter()
-                .filter(|c| self.buttons.iter().any(|(b, _)| b == c))
-                .collect();
-            let mut text_controls: Vec<_> = self
-                .page_text
-                .iter()
-                .map(|(id, _, _)| Control::Text(*id))
-                .collect();
-            text_controls.append(&mut controls);
-            controls = text_controls;
-            controls.extend((0..self.candidates.len()).map(Control::Candidate));
-            if self.buttons.iter().any(|(c, _)| *c == Control::Cancel) {
-                controls.push(Control::Cancel);
-            }
-            if controls.is_empty() {
-                return Some(false);
-            }
-            let at = controls.iter().position(|c| *c == current).unwrap_or(0);
-            let next = controls[(at as i32 + delta).rem_euclid(controls.len() as i32) as usize];
-            self.accessible_focus = Some(next);
-            if let Control::Candidate(index) = next {
-                if index < self.candidate_scroll {
-                    self.candidate_scroll = index;
-                } else if index >= self.candidate_scroll + 4 {
-                    self.candidate_scroll = index.saturating_sub(3);
-                }
-            }
-            if let Some(index) = FOCUS.iter().position(|c| *c == next) {
-                self.focus = index;
-            }
-            if let Some((_, rect)) = self.buttons.iter().find(|(c, _)| *c == next) {
-                if rect[1] < 80. {
-                    self.scroll = (self.scroll + rect[1] - 80.).max(0.);
-                } else if rect[1] + rect[3] > 680. {
-                    self.scroll = (self.scroll + rect[1] + rect[3] - 680.).min(self.max_scroll());
-                }
-            }
-            self.accessible_tick();
-            return Some(false);
-        }
-        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && current != Control::Input
-        {
-            let result = self.activate(current);
-            self.spoken_focus = None;
-            self.accessible_tick();
-            return Some(result);
-        }
-        None
-    }
     pub fn wheel(&mut self, delta: f32) {
         if !self.candidates.is_empty() {
             self.candidate_scroll = (self.candidate_scroll as i32 - delta.signum() as i32)
@@ -923,11 +630,6 @@ impl State {
         (64. + CARD_HEIGHT + self.extra_height() - 690.).max(0.)
     }
     pub fn frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
-        let frame = self.visual_frame(hd, title);
-        self.accessible_tick();
-        frame
-    }
-    fn visual_frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
         self.scroll = self.scroll.min(self.max_scroll());
         let offset = self.scroll;
         let y = 64. - offset;
@@ -958,7 +660,6 @@ impl State {
             MUTED,
         );
         self.buttons.clear();
-        self.control_names.clear();
         frame.text(
             "audio-setup-label",
             "原版游戏位置",
@@ -1069,29 +770,34 @@ impl State {
                     14.,
                     MUTED,
                 );
-                let opening_failed = index == 3 && self.progress.opening_failed;
-                let value = self.progress_row(index);
+                let value = if self.progress.total[index] > 0
+                    && self.progress.done[index] == self.progress.total[index]
+                {
+                    "通过".into()
+                } else if self.progress.active == Some(index) && self.busy {
+                    format!(
+                        "正在检查 {}/{}",
+                        self.progress.done[index], self.progress.total[index]
+                    )
+                } else if !self.busy && self.progress.total[index] > self.progress.done[index] {
+                    format!(
+                        "尚缺 {} 项",
+                        self.progress.total[index] - self.progress.done[index]
+                    )
+                } else {
+                    "等待检查".into()
+                };
                 text(
                     &mut frame,
                     &format!("audio-setup-result-{index}"),
                     &value,
                     [722., row, 290., 24.],
                     14.,
-                    if opening_failed {
-                        [128, 85, 46, 255]
-                    } else {
-                        MUTED
-                    },
+                    MUTED,
                     false,
                 );
                 frame.text.last_mut().unwrap().style.right_aligned = true;
             }
-        }
-        if cfg!(feature = "accessibility") && !self.progress.message.is_empty() {
-            self.buttons.push((
-                Control::Status,
-                [298., section_y, 714., self.feedback_height().max(45.)],
-            ));
         }
         section_y += self.feedback_height();
         if !self.progress.errors.is_empty() {
@@ -1209,11 +915,7 @@ impl State {
                 &mut frame,
                 Control::Check,
                 [884., footer, 128., 44.],
-                if self.progress.opening_failed && self.progress.errors.is_empty() {
-                    "正在进入…"
-                } else {
-                    "正在检查…"
-                },
+                "正在检查…",
                 true,
                 false,
             );
@@ -1235,35 +937,6 @@ impl State {
                 !self.path.trim().is_empty() && self.picker.is_none(),
             );
         }
-        self.page_text = frame
-            .text
-            .iter()
-            .filter(|text| {
-                text.id.starts_with("audio-setup-")
-                    && !text.id.starts_with("audio-setup-button-")
-                    && text.id != "audio-setup-input"
-                    && text.color[3] > 0
-                    && text
-                        .clip
-                        .is_none_or(|[_, y, _, h]| h > 0. && text.rect[1] < y + h)
-            })
-            .map(|text| {
-                let id = text.id.bytes().fold(14695981039346656037u64, |h, b| {
-                    (h ^ u64::from(b)).wrapping_mul(1099511628211)
-                });
-                (id, text.value.clone(), text.rect)
-            })
-            .collect();
-        if cfg!(feature = "accessibility") {
-            for (id, _, rect) in &self.page_text {
-                self.buttons.push((Control::Text(*id), *rect));
-            }
-            if let Some(Control::Text(id)) = self.accessible_focus {
-                if let Some((_, _, rect)) = self.page_text.iter().find(|(key, _, _)| *key == id) {
-                    outline(&mut frame, *rect, ACCENT);
-                }
-            }
-        }
         frame
     }
     fn button(
@@ -1278,7 +951,6 @@ impl State {
         if enabled {
             self.buttons.push((control, rect));
         }
-        self.control_names.push((control, label.into()));
         let hover = enabled && contains(rect, self.pointer);
         if solid {
             frame.rect(
@@ -1397,73 +1069,6 @@ fn estimate(text: &str) -> f32 {
 fn contains(rect: Rect, p: (f32, f32)) -> bool {
     p.0 >= rect[0] && p.1 >= rect[1] && p.0 < rect[0] + rect[2] && p.1 < rect[1] + rect[3]
 }
-pub(super) fn paper_card(frame: &mut Frame, y: f32, height: f32) {
-    frame.begin_overlay();
-    frame.rect([0., 0., 1280., 720.], [0.07, 0.20, 0.16, 0.06]);
-    // A few translucent expanded rectangles give the card its quiet paper shadow.
-    for (spread, alpha) in [(18., 0.018), (12., 0.025), (7., 0.035), (3., 0.045)] {
-        frame.rect(
-            [
-                230. - spread,
-                y + 8. - spread,
-                820. + spread * 2.,
-                height + spread * 2.,
-            ],
-            [0.12, 0.22, 0.17, alpha],
-        );
-        frame.quads.last_mut().unwrap().rounding = [3. + spread, 0.];
-    }
-    frame.rect([230., y, 820., height], [1., 1., 1., 1.]);
-    frame.quads.last_mut().unwrap().rounding = [3., 0.];
-    // The notch is drawn in the card's white, with no image or duplicated asset.
-    frame.rect([256., y - 9., 22., 65.], [0.247, 0.424, 0.318, 1.]);
-    frame.rect([259.2, y + 49., 15.6, 15.6], [1., 1., 1., 1.]);
-    let notch = frame.quads.last_mut().unwrap();
-    notch.rotation = std::f32::consts::FRAC_PI_4;
-    notch.pivot = [267., y + 56.8];
-}
-pub(super) fn outline(frame: &mut Frame, r: Rect, c: [u8; 4]) {
-    let c = c.map(|v| v as f32 / 255.);
-    for rect in [
-        [r[0], r[1], r[2], 1.],
-        [r[0], r[1] + r[3] - 1., r[2], 1.],
-        [r[0], r[1], 1., r[3]],
-        [r[0] + r[2] - 1., r[1], 1., r[3]],
-    ] {
-        frame.rect(rect, c);
-    }
-}
-pub(super) fn text(
-    frame: &mut Frame,
-    id: &str,
-    value: &str,
-    rect: Rect,
-    size: f32,
-    color: [u8; 4],
-    heading: bool,
-) {
-    frame.styled_text(
-        id,
-        value,
-        rect,
-        size,
-        color,
-        TextStyle {
-            weight: if heading {
-                glyphon::Weight::SEMIBOLD
-            } else {
-                glyphon::Weight::NORMAL
-            },
-            ..Default::default()
-        },
-    );
-    frame.text.last_mut().unwrap().set_fixed_font(if heading {
-        "Noto Serif CJK SC"
-    } else {
-        "Noto Sans CJK SC"
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1595,47 +1200,6 @@ mod tests {
         assert!(!state.import_audio);
     }
     #[test]
-    fn opening_failure_is_visible_before_automatic_entry() {
-        let root = std::env::temp_dir().join(format!("clannad-op-ui-{}", std::process::id()));
-        let config = root.join("config.json");
-        let mut state = State::new(config.clone(), None, false, true);
-        state.set_input(root.to_string_lossy().into_owned());
-        state.busy = true;
-        state.interactive_check = true;
-        let (sender, receiver) = std::sync::mpsc::channel();
-        state.worker = Some(Job {
-            receiver,
-            cancel: Default::default(),
-        });
-        sender
-            .send(Event::Progress(Progress {
-                total: [1; 4],
-                done: [1; 4],
-                opening_failed: true,
-                ..Default::default()
-            }))
-            .ok()
-            .unwrap();
-        sender
-            .send(Event::Finished(Ok(setup::test_verified(root.clone()))))
-            .ok()
-            .unwrap();
-        assert!(state.poll().is_none());
-        let frame = state.frame(false, None);
-        assert!(
-            frame
-                .text
-                .iter()
-                .any(|t| t.id == "audio-setup-result-3" && t.value == "解析失败")
-        );
-        assert!(!state.failed() && !config.exists());
-        state.opening_notice_until = Some(Instant::now());
-        assert!(state.poll().is_some());
-        assert!(config.exists());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn successful_check_saves_and_completes_without_a_second_click() {
         let directory =
             std::env::temp_dir().join(format!("clannad-audio-setup-auto-{}", std::process::id()));
@@ -1660,34 +1224,6 @@ mod tests {
         );
         std::fs::remove_dir_all(directory).unwrap();
     }
-    #[test]
-    fn automatic_startup_keeps_a_fast_result_off_screen_until_a_full_check_is_required() {
-        let config = std::env::temp_dir()
-            .join(format!("clannad-gate-{}", std::process::id()))
-            .join("config.json");
-        let mut state = State::new(config, None, false, true);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        state.worker = Some(Job {
-            receiver,
-            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        });
-        state.silent = true;
-        state.busy = true;
-        assert!(state.poll().is_none());
-        assert!(state.silent());
-        sender
-            .send(Event::Progress(Progress::default()))
-            .ok()
-            .unwrap();
-        assert!(state.poll().is_none());
-        assert!(!state.silent());
-        drop(sender);
-        state.silent = true;
-        assert!(state.poll().is_none());
-        assert!(!state.silent() && !state.checking());
-        assert!(state.progress.message.contains("中断"));
-    }
-
     #[test]
     fn changed_path_discards_an_old_success_and_never_saves_it() {
         let directory =

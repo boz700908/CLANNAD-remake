@@ -453,6 +453,21 @@ pub(super) fn scene_picture(
 }
 
 impl Ui {
+    pub(super) fn wait_for_archive_preview(&mut self) {
+        let started = Instant::now();
+        while self.archive.opening
+            || self.archive.pending.is_some()
+            || self.archive.prompt_loading()
+        {
+            self.poll_archive();
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "archive preview did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     pub(super) fn accessibility_archive_key(&mut self, key: &Key) -> Option<Signal> {
         let result = self.archive_key(key);
         if self.archive.is_list() && matches!(key, Key::Named(NamedKey::Home | NamedKey::End)) {

@@ -700,23 +700,6 @@ impl Ui {
     pub fn timeline_pinch_allowed(&self, p: (f32, f32)) -> bool {
         let s = &self.timeline;
         let p = s.local(p);
-        self.view == View::Timeline && !s.library
-            && p.0 >= s.left() && p.0 < s.right() && p.1 >= 104. && p.1 < s.bottom()
-            && !(s.mini_visible() && contains(s.mini_panel(), p))
-    }
-
-    pub fn timeline_pinch_allowed(&self, p: (f32, f32)) -> bool {
-        let s = &self.timeline;
-        let p = s.local(p);
-        self.view == View::Timeline && !s.library
-            && p.0 >= s.left() && p.0 < s.right() && p.1 >= 104. && p.1 < s.bottom()
-            && !(s.mini_visible() && contains(s.mini_panel(), p))
-    }
-
-    #[cfg(any(target_os = "android", test))]
-    pub fn timeline_pinch_allowed(&self, p: (f32, f32)) -> bool {
-        let s = &self.timeline;
-        let p = s.local(p);
         self.view == View::Timeline
             && !s.library
             && p.0 >= s.left()
@@ -726,7 +709,7 @@ impl Ui {
             && !(s.mini_visible() && contains(s.mini_panel(), p))
     }
 
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub fn timeline_pinch(&mut self, pinch: crate::touch::Pinch) {
         if self.view != View::Timeline {
             return;

@@ -109,7 +109,6 @@ impl Ui {
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
-        self.accessibility_note_input();
         if self.is_fast_forwarding() {
             self.stop_skipping();
             self.inputs.skip_clicks.insert(button);
@@ -936,33 +935,9 @@ mod tests {
         );
         assert!(text.contains("cg=FGNG01A") && text.contains("assets/art/opening-v3/nagisa-a.png"));
         assert!(text.contains("seen0414.ss:") && text.contains("text_id=360"));
-        let clip = ui
-            .director
-            .state
-            .effects
-            .message_voice
-            .as_deref()
-            .or(ui.engine.node().voice.as_deref())
-            .unwrap();
-        let asset = ui
-            .audio
-            .diagnostics()
-            .into_iter()
-            .find(|track| track.channel == "voice" && track.id == clip)
-            .expect("actual current voice track")
-            .asset;
-        assert!(
-            text.contains("voice_id=041400020") && text.contains(&asset),
-            "{text}"
-        );
+        assert!(text.contains("voice_id=041400020") && text.contains("assets/audio/voice-020.ogg"));
         assert!(text.contains("result=text_revealed"));
-        let original = ui
-            .diagnostics
-            .audio_sources
-            .get(&asset)
-            .map(String::as_str)
-            .unwrap_or("unknown");
-        assert!(text.contains(&format!("original={original} state=unavailable")));
+        assert!(text.contains("original=koe/z0414.ovk state=unavailable"));
         assert!(text.ends_with("\n\n") && !text.ends_with("\n\n\n"));
     }
     #[test]
