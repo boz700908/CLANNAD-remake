@@ -116,6 +116,18 @@ pub(crate) struct TrackDiagnostics<'a> {
     pub volume: f32,
 }
 impl Audio {
+    })
+}
+
+pub(crate) fn voice_available(id: &str) -> std::io::Result<bool> {
+    sources::current().contains(
+        "voice",
+        &[format!("assets/audio/voice-{id}.ogg")],
+        false,
+        |provider| provider.contains_voice(id),
+    )
+}
+
     #[cfg(test)]
     pub(crate) fn test_voice_playback(&mut self, id: &str, playing: bool) {
         if playing {

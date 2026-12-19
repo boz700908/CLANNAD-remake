@@ -30,6 +30,7 @@ pub(super) fn action_semantic(action: &Action) -> Option<(String, String)> {
                 View::Credits => "制作人员",
                 View::Fonts => "文本与字体",
                 View::TitleConfirm => "返回标题",
+                View::AfterStoryConfirm => "返回标题",
                 View::QuitConfirm => "退出游戏",
                 View::Pause => "菜单",
                 View::Continue => "续读目录",
