@@ -209,14 +209,23 @@ impl Ui {
         );
         f.text.last_mut().unwrap().style.scale = scale;
         if let Some(action) = action {
-            let heading = Self::settings_control_heading(f, id, rect).unwrap_or_else(|| {
-                if let Action::Setting(change) = &action {
-                    Self::accessibility_setting_name(change)
-                } else {
-                    id.into()
-                }
-            });
-            let name = format!("{heading}，{label}");
+            let inline = matches!(action, Action::FontStyle(..) | Action::FontShadow(_));
+            let heading = if inline {
+                label.into()
+            } else {
+                Self::settings_control_heading(f, id, rect).unwrap_or_else(|| {
+                    if let Action::Setting(change) = &action {
+                        Self::accessibility_setting_name(change)
+                    } else {
+                        id.into()
+                    }
+                })
+            };
+            let name = if inline {
+                format!("{heading}，{}", if value { "开启" } else { "关闭" })
+            } else {
+                format!("{heading}，{label}")
+            };
             self.accessibility
                 .choice_groups
                 .push(super::accessibility::ChoiceGroup {
@@ -225,8 +234,14 @@ impl Ui {
                     rect,
                     selected: usize::from(value),
                     choices: vec![
-                        (if !value { label } else { "关闭" }.into(), action.clone()),
-                        (if value { label } else { "开启" }.into(), action.clone()),
+                        (
+                            if !inline && !value { label } else { "关闭" }.into(),
+                            action.clone(),
+                        ),
+                        (
+                            if !inline && value { label } else { "开启" }.into(),
+                            action.clone(),
+                        ),
                     ],
                     activate: action.clone(),
                 });

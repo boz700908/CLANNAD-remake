@@ -195,7 +195,12 @@ impl Ui {
             rect: hit,
             target: SliderTarget::FontSize(target),
         });
-        self.buttons.push(Button::new(
+        self.buttons.push(Button::named(
+            "fonts/size/slider",
+            format!(
+                "{label}，{value} px，范围 {MIN_FONT_SIZE}–{MAX_FONT_SIZE}，默认 {}",
+                target.default_size()
+            ),
             hit,
             Action::Slider(SliderTarget::FontSize(target)),
         ));
@@ -228,20 +233,21 @@ impl Ui {
             10.,
             MUTED,
         );
-        self.buttons.push(Button::new(field, Action::FontSizeInput));
+        self.buttons.push(Button::named(
+            "fonts/size/input",
+            format!(
+                "输入{label}，{} px",
+                f.text
+                    .iter()
+                    .find(|text| text.id == "font_size_input")
+                    .unwrap()
+                    .value
+            ),
+            field,
+            Action::FontSizeInput,
+        ));
         let reset = [1139., y, 25., 29.];
-        // U+21B6 is absent from the console font; a short label fits the same button.
-        if cfg!(target_os = "horizon") {
-            f.text(
-                "font_size_reset",
-                "重置",
-                [1139., y + 7., 25., 20.],
-                12.,
-                INK,
-            );
-        } else {
-            f.text("font_size_reset", "↶", [1141., y + 3., 23., 27.], 19., INK);
-        }
+        f.text("font_size_reset", "↶", [1141., y + 3., 23., 27.], 19., INK);
         self.buttons
             .push(Button::new(reset, Action::FontSizeReset(target)));
     }
