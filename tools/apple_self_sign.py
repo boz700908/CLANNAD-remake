@@ -35,7 +35,8 @@ def sign_application(app, identity):
         public_path = Path(temporary) / "publisher.pem"
         public_path.write_bytes(public)
         trusted = False
-        trust_command = ("sudo", "-n", "security") if os.environ.get("GITHUB_ACTIONS") == "true" else ("security",)
+        isolated_runner = os.environ.get("GITHUB_ACTIONS") == "true"
+        trust_command = ("sudo", "-n", "security") if isolated_runner else ("security",)
         trust_domain = ("-d",) if len(trust_command) > 1 else ()
         run("security", "create-keychain", "-p", temporary_password, keychain)
         try:
@@ -76,7 +77,14 @@ def sign_application(app, identity):
                 "--sign", fingerprint, Path(app))
             run("codesign", "--verify", "--deep", "--strict", Path(app))
         finally:
-            if trusted:
-                run(*trust_command, "remove-trusted-cert", *trust_domain, public_path)
-            run("security", "list-keychains", "-d", "user", "-s", *search_list)
-            run("security", "delete-keychain", keychain)
+            try:
+                # Hosted runner admin trust is scoped to its disposable VM;
+                # removing it interactively can block headless SecurityAgent.
+                # Always remove the private identity and restore search paths.
+                if trusted and not isolated_runner:
+                    run(*trust_command, "remove-trusted-cert", *trust_domain, public_path)
+            finally:
+                try:
+                    run("security", "list-keychains", "-d", "user", "-s", *search_list)
+                finally:
+                    run("security", "delete-keychain", keychain)
