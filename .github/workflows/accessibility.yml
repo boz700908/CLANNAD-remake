@@ -38,4 +38,5 @@ jobs:
       - name: Compile every accessibility UI test
         run: bash tools/build.sh check --locked --tests --features accessibility
       - name: Run shared speech, gesture and navigation tests
-        run: bash tools/build.sh test --locked --lib --features accessibility accessibility:: -- --test-threads=1
+        run: |
+          bash tools/build.sh test --locked --lib --features accessibility accessibility:: -- --test-threads=1
