@@ -24,5 +24,5 @@ fi
 . switch/scripts/env.sh
 rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rust-src
 rustc +"$RUST_TOOLCHAIN" -V
-switch/scripts/build.sh
+switch/scripts/build.sh --features accessibility
 switch/scripts/make-nsp-kit.sh
