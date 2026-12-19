@@ -757,6 +757,53 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn accessibility_history_rows_keep_text_voice_jump_favorite_order_for_keyboard_and_gamepad() {
+        let (mut ui, path) = temporary_ui("a11y-history-subcontrol-order");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.perform(Action::Open(View::History));
+        ui.frame();
+        let first = ui
+            .accessibility
+            .targets()
+            .iter()
+            .filter(|target| target.id.starts_with("history/0/") && !target.id.contains("page"))
+            .map(|target| target.id.rsplit('/').next().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert!(first.first().is_some_and(|value| value == "text"));
+        assert!(first.last().is_some_and(|value| value == "favorite"));
+        if first.contains(&"voice".to_owned()) {
+            assert_eq!(first, ["text", "voice", "jump", "favorite"]);
+        } else {
+            assert_eq!(first, ["text", "jump", "favorite"]);
+        }
+        let ids = ui
+            .accessibility
+            .targets()
+            .iter()
+            .filter(|target| {
+                target.id.starts_with("history/0/") && target.id.ends_with("/text")
+                    || target.id.starts_with("history/0/") && target.id.ends_with("/voice")
+                    || target.id.starts_with("history/0/") && target.id.ends_with("/jump")
+                    || target.id.starts_with("history/0/") && target.id.ends_with("/favorite")
+            })
+            .map(|target| target.id.clone())
+            .collect::<Vec<_>>();
+        for (index, id) in ids.iter().enumerate() {
+            ui.accessibility_select(id.clone(), true);
+            if index + 1 < ids.len() {
+                ui.gamepad(clannad_remake::gamepad::Event::Navigate(
+                    clannad_remake::gamepad::Direction::Down,
+                ));
+                assert_eq!(
+                    ui.accessibility.focus.as_deref(),
+                    Some(ids[index + 1].as_str())
+                );
+            }
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn accessibility_controller_conflict_uses_the_dialog_scope_and_safe_default() {
         use super::super::gamepad::Control;
         use clannad_remake::gamepad::{Action as Shortcut, Button, Event};

@@ -392,6 +392,16 @@ impl Ui {
                 if self.view == View::History
                     && matches!(direction, Direction::Up | Direction::Down)
                 {
+                    if cfg!(feature = "accessibility") {
+                        let key = if direction == Direction::Up {
+                            NamedKey::ArrowUp
+                        } else {
+                            NamedKey::ArrowDown
+                        };
+                        return self
+                            .accessibility_key(&Key::Named(key))
+                            .unwrap_or(Signal::None);
+                    }
                     self.controller_history_move(if direction == Direction::Up { -1 } else { 1 });
                     return Signal::None;
                 }

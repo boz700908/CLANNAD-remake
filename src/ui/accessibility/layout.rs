@@ -36,11 +36,24 @@ pub(super) fn heading_level(view: View, id: &str) -> Option<u8> {
 pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>) {
     // Virtual lists keep their model order while scrolling. Sorting their
     // offscreen rows among unrelated controls would move headings between rows.
+    let history_row = |target: &Target| {
+        let mut pieces = target.id.split('/');
+        (pieces.next() == Some("history"))
+            .then(|| pieces.next()?.parse::<usize>().ok())
+            .flatten()
+            .filter(|_| {
+                target.id.ends_with("/text")
+                    || target.id.ends_with("/voice")
+                    || target.id.ends_with("/jump")
+                    || target.id.ends_with("/favorite")
+            })
+    };
     let list = |target: &Target| match &target.action {
         Action::Gallery(cg_gallery::Control::Group(_)) => Some(0u8),
         Action::Music(music_room::Control::Track(_)) => Some(1),
         Action::Achievement(achievements::Control::Pick(_)) => Some(2),
         Action::SelectVoice(_) => Some(3),
+        _ if history_row(target).is_some() => Some(4u8),
         _ => None,
     };
     let mut blocks: Vec<(Option<u8>, Rect, Vec<Target>)> = Vec::new();
@@ -69,6 +82,25 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
                 } else {
                     usize::MAX
                 }
+            });
+        }
+        if *kind == Some(4) {
+            items.sort_by_key(|target| {
+                let mut pieces = target.id.split('/');
+                let index = pieces
+                    .nth(1)
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(usize::MAX);
+                let rank = if target.id.ends_with("/text") {
+                    0
+                } else if target.id.ends_with("/voice") {
+                    1
+                } else if target.id.ends_with("/jump") {
+                    2
+                } else {
+                    3
+                };
+                (index, rank)
             });
         }
     }
