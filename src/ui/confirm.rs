@@ -611,12 +611,12 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            self.buttons.push(Button {
-                enabled: true,
-                semantic: None,
+            self.buttons.push(Button::named(
+                format!("confirm/{accept}"),
+                label,
                 rect,
                 action,
-            });
+            ));
         }
     }
 }
