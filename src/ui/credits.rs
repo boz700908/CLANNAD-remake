@@ -298,6 +298,8 @@ impl Ui {
             .tracking = 0.12;
         // Garamond's lowercase letters need a larger size to match the other staff names.
         let name = label(f, "Murongxin", 718., 390., 26., GARAMOND, INK);
+        label(f, "无障碍适配与测试", 628., 464., 14., DEFAULT_FAMILY, GOLD);
+        label(f, "boz700908", 790., 464., 17., GARAMOND, INK);
         name.style.italic = true;
         name.style.tracking = -0.025;
         let reveal = entrance(ms, 260, 610.);
