@@ -945,6 +945,7 @@ impl Ui {
         }
     }
     pub(super) fn timeline_control(&mut self, c: Control) {
+        if self.native_input_action(&Action::Timeline(c.clone())) {return;}
         let report = matches!(
             c,
             Control::Unfinished | Control::Favorites | Control::Shield | Control::DetailPage(_)
@@ -1158,6 +1159,8 @@ impl Ui {
             self.accessibility_timeline_state(&control);
         }
     }
+    pub(super) fn native_timeline_query(&self)->String {self.timeline.explore.query.clone()}
+    pub(super) fn apply_native_timeline_query(&mut self,value:&str) {self.timeline.explore.select_all=true;self.timeline_insert(value);self.timeline_blur();}
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
         if (key == &Key::Character("/".into()) && !self.timeline_search_active())
             || (self.settings_ctrl()

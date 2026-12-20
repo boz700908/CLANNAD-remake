@@ -360,6 +360,8 @@ impl Ui {
         self.review_browser.query.clear();
         self.review_query_changed();
     }
+    pub(super) fn native_review_query(&self)->String {self.review_browser.query.clone()}
+    pub(super) fn apply_native_review_query(&mut self,value:String) {self.review_browser.query=value;self.review_browser.preedit.clear();self.review_query_changed();self.blur_review_search();}
 
     fn review_search_active(&self) -> bool {
         self.view == View::Continue
@@ -368,6 +370,7 @@ impl Ui {
     }
 
     pub fn text_search_active(&self) -> bool {
+        if self.native_input.active() {return;}
         self.timeline_search_active()
             || self.review_search_active()
             || self.font_search_active()
@@ -404,6 +407,7 @@ impl Ui {
     }
 
     pub fn search_preedit(&mut self, text: String) {
+        if self.native_input.active() {return;}
         if self.timeline_search_active() {
             self.timeline_preedit(text);
             return;
@@ -416,6 +420,7 @@ impl Ui {
     }
 
     pub fn type_search_query(&mut self, text: &str) {
+        if self.native_input.active() {return;}
         if self.timeline_search_active() {
             self.timeline_insert(text);
             return;
@@ -435,6 +440,7 @@ impl Ui {
     }
 
     pub(super) fn focus_review_search(&mut self) {
+        if self.native_input_action(&Action::ReviewSearch) {return;}
         self.review_browser.focused = true;
     }
 
