@@ -439,10 +439,11 @@ impl Ui {
             MUTED_GREEN,
             1.,
         );
+        let back_caption = "←  返回特别收录";
         label(
             f,
             "album.back",
-            "←  返回特别收录",
+            back_caption,
             [1080., 43., 174., 42.],
             16.,
             SERIF,
@@ -450,7 +451,7 @@ impl Ui {
             1.,
         );
         self.buttons
-            .push(Button::new([1065., 29., 162., 52.], Action::Back));
+            .push(Button::named("back", back_caption, [1065., 29., 162., 52.], Action::Back));
         cover(f, "grove", [62., 96., 593., 561.], 0.45, 1.);
         f.vertical_gradient(
             [62., 96., 593., 561.],

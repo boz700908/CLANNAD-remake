@@ -2407,6 +2407,18 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn accessibility_icon_names_do_not_absorb_unrelated_text_inside_their_bounds() {
+        let (mut ui, path) = temporary_ui("a11y-no-geometric-button-names");
+        ui.view = View::Scenes;
+        ui.buttons = vec![Button::new([100., 100., 200., 80.], Action::Back)];
+        let mut frame = Frame::default();
+        frame.text("independent_note", "独立说明文字", [110., 110., 150., 25.], 18., INK);
+        ui.accessibility_frame(&mut frame);
+        assert_eq!(ui.accessibility.targets.iter().find(|target| target.id == "back").unwrap().name, "返回");
+        assert!(ui.accessibility.targets.iter().any(|target| target.id == "screen/text/independent_note" && target.name == "独立说明文字"));
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn timeline_tab_changes_regions_and_arrows_stay_inside_details() {
         let (mut ui, path) = temporary_ui("a11y-timeline-regions");
         ui.settings.no_window_animation = true;
@@ -3204,38 +3216,11 @@ impl Ui {
                 continue;
             }
             let semantic = b.semantic.clone().or_else(|| {
-                let fallback = if let Action::Gallery(control) = &b.action {
+                if let Action::Gallery(control) = &b.action {
                     self.accessibility_gallery_control(control)
                 } else {
                     action_semantic(&b.action)
-                };
-                fallback.map(|(id, fallback)| {
-                    let [x, y, w, h] = b.rect;
-                    let labels = frame
-                        .text
-                        .iter()
-                        .skip(foreground_start)
-                        .filter(|t| {
-                            let cx = t.rect[0] + t.rect[2] * 0.5;
-                            let cy = t.rect[1] + t.rect[3] * 0.5;
-                            t.color[3] > 0
-                                && cx >= x
-                                && cx <= x + w
-                                && cy >= y
-                                && cy <= y + h
-                                && t.value.chars().any(char::is_alphanumeric)
-                        })
-                        .map(|t| t.value.as_str())
-                        .collect::<Vec<_>>();
-                    (
-                        id,
-                        if labels.is_empty() {
-                            fallback
-                        } else {
-                            labels.join("，")
-                        },
-                    )
-                })
+                }
             });
             if let Some((mut id, name)) = semantic {
                 if matches!(
