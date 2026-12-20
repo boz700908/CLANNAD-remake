@@ -38,7 +38,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
-      ios_sha: ${{ steps.plan.outputs.ios_sha }}
       sources: ${{ steps.plan.outputs.sources }}
       tag: ${{ steps.plan.outputs.tag }}
       coordinator: ${{ steps.coordinator.outputs.sha }}
@@ -181,64 +180,8 @@ jobs:
         if: always()
         run: python3 coordinator/.github/ci/release.py clean-signing
 
-  ios:
-    needs: [plan, draft]
-    runs-on: macos-15
-    timeout-minutes: 180
-    permissions:
-      contents: write
-    env:
-      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-      RELEASE_SOURCES: ${{ needs.plan.outputs.sources }}
-      RELEASE_PLATFORM: ios-arm64
-      RELEASE_ID: ${{ needs.draft.outputs.id }}
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.plan.outputs.coordinator }}
-          path: coordinator
-          persist-credentials: false
-          sparse-checkout: |
-            .github
-            tools
-      - name: Verify the release draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 coordinator/.github/ci/release.py check-draft
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.plan.outputs.ios_sha }}
-          path: game
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/assets/story/opening-*complete-v5.json
-            !/assets/direction/opening-*-complete-v5.json
-      - name: Install iOS build tools
-        working-directory: game
-        run: |
-          rustup target add aarch64-apple-ios
-          brew install sevenzip
-          tools_dir="$RUNNER_TEMP/ios-media-tools"
-          mkdir -p "$tools_dir/bin"
-          cd "$tools_dir"
-          npm install --no-save --no-audit --no-fund ffmpeg-static@5.3.0 ffprobe-static@3.1.0
-          ln -s "$(node -p "require('ffmpeg-static')")" bin/ffmpeg
-          ln -s "$(node -p "require('ffprobe-static').path")" bin/ffprobe
-          bin/ffprobe -version >/dev/null
-          bin/ffmpeg -v error -f lavfi -i anullsrc -t 0.1 -c:a libvorbis -f ogg -y /dev/null
-          echo "$tools_dir/bin" >> "$GITHUB_PATH"
-      - name: Build unsigned IPA and matching resource volumes
-        run: python3 coordinator/.github/ci/release.py build --source game --output packages
-      - name: Stage iPad app and resources in the unpublished draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 coordinator/.github/ci/release.py stage --output packages
-
   finish:
-    needs: [plan, draft, package, ios]
+    needs: [plan, draft, package]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
