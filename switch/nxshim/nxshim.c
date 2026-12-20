@@ -660,3 +660,14 @@ void nxshim_audio_close(void) {
     }
     g_aud_open = false;
 }
+
+
+int nxshim_text_input(const char *title,const char *prompt,const char *initial,const char *confirm,u32 limit,bool numeric,char *output,size_t capacity) {
+    SwkbdConfig keyboard; if(R_FAILED(swkbdCreate(&keyboard,0)))return -1;
+    swkbdConfigMakePresetDefault(&keyboard); swkbdConfigSetType(&keyboard,numeric?SwkbdType_NumPad:SwkbdType_Normal);
+    swkbdConfigSetHeaderText(&keyboard,title); swkbdConfigSetSubText(&keyboard,prompt); swkbdConfigSetGuideText(&keyboard,prompt);
+    swkbdConfigSetOkButtonText(&keyboard,confirm); swkbdConfigSetStringLenMax(&keyboard,limit); swkbdConfigSetStringLenMin(&keyboard,0);
+    swkbdConfigSetInitialText(&keyboard,initial); Result result=swkbdShow(&keyboard,output,capacity); swkbdClose(&keyboard);
+    return R_SUCCEEDED(result)?1:0;
+}
+
