@@ -91,6 +91,14 @@ fn primary_index(mode: TextMode) -> usize {
     usize::from(mode.primary() == FontTarget::Japanese)
 }
 
+fn row_speaker(row: &Row, language: usize) -> &str {
+    if row.names[language].is_empty() {
+        if language == 1 { "地の文" } else { "旁白" }
+    } else {
+        &row.names[language]
+    }
+}
+
 fn line_height(text: &str, width: f32, size: f32) -> f32 {
     text::lines(text, width, size) as f32 * size * 1.5
 }
@@ -532,11 +540,7 @@ impl Ui {
             let text_start = f.text.len();
             let name = &row.names[primary];
             let narration = name.is_empty();
-            let who = if narration {
-                if primary == 1 { "地の文" } else { "旁白" }
-            } else {
-                name
-            };
+            let who = row_speaker(row, primary);
             let name_color = if narration {
                 QUIET
             } else if row.names[0] == "朋也" {
@@ -805,10 +809,9 @@ fn history_speech(row: &Row, mode: TextMode) -> String {
             let text = &row.lines[i];
             if text.trim().is_empty() {
                 None
-            } else if row.names[i].is_empty() {
-                Some(text.clone())
             } else {
-                Some(format!("{}，{text}", row.names[i]))
+                let speaker = row_speaker(row, i);
+                Some(format!("{speaker}，{text}"))
             }
         })
         .collect::<Vec<_>>()
@@ -949,6 +952,49 @@ mod accessibility_tests {
             assert_eq!(ui.director.snapshot(), before);
             assert!(!ui.history.rewinding());
         }
+        std::fs::remove_dir_all(path).ok();
+    }
+
+    #[test]
+    fn accessibility_history_speaks_visible_speaker_before_body_and_keeps_row_action_order() {
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-history-order");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.perform(Action::Open(View::History));
+        ui.history.rows = vec![Row {
+            id: "order-row".into(),
+            size: 1.,
+            names: ["渚".into(), "Nagisa".into()],
+            lines: ["正文先出现。".into(), "本文が続く。".into()],
+            voice: Some("missing-order-voice".into()),
+            start: 0.,
+            height: 0.,
+        }];
+        ui.history.layout();
+        ui.frame();
+        assert!(history_speech(&ui.history.rows[0], TextMode::Chinese).starts_with("渚，正文"));
+        assert_eq!(history_speech(&ui.history.rows[0], TextMode::BilingualJapanese),
+            "Nagisa，本文が続く。，渚，正文先出现。");
+        let mut narration = Row {
+            id: "narration".into(), size: 1., names: Default::default(),
+            lines: ["中文旁白。".into(), "日本語の地の文。".into()],
+            voice: None, start: 0., height: 0.,
+        };
+        for mode in TextMode::ALL {
+            let speech = history_speech(&narration, mode);
+            let primary = primary_index(mode);
+            assert!(speech.starts_with(row_speaker(&narration, primary)));
+        }
+        narration.names[0] = "渚".into();
+        assert_eq!(row_speaker(&narration, 0), "渚");
+        let ids: Vec<_> = ui
+            .accessibility
+            .targets()
+            .iter()
+            .filter(|target| target.id.starts_with("history/0/order-row/"))
+            .map(|target| target.id.rsplit('/').next().unwrap().to_owned())
+            .collect();
+        assert_eq!(ids, ["text", "voice", "jump", "favorite"]);
         std::fs::remove_dir_all(path).ok();
     }
 }

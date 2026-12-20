@@ -571,22 +571,29 @@ impl State {
 }
 
 impl Ui {
-    pub(super) fn settings_control_heading(f: &Frame, id: &str, rect: Rect) -> Option<String> {
-        let exact = format!("{id}_label");
+    pub(super) fn settings_control_label_id(id: &str) -> String {
+        for prefix in ["audio_volume", "audio_enabled"] {
+            if let Some(index) = id.strip_prefix(prefix)
+                && !index.is_empty()
+                && index.chars().all(|ch| ch.is_ascii_digit())
+            {
+                return format!("audio_label{index}");
+            }
+        }
+        match id {
+            "bgm_ducking" => "ducking_label".into(),
+            "character_enabled" => "voice_enable_label".into(),
+            "character_volume" => "voice_volume_label".into(),
+            "pc_deadzone" | "pc_scroll" => format!("{id}_heading"),
+            _ => format!("{id}_label"),
+        }
+    }
+    pub(super) fn settings_control_heading(f: &Frame, id: &str) -> Option<String> {
+        let exact = Self::settings_control_label_id(id);
         f.text
             .iter()
             .rev()
             .find(|text| text.id == exact)
-            .or_else(|| {
-                f.text
-                    .iter()
-                    .filter(|text| {
-                        text.rect[0] < rect[0]
-                            && (text.rect[1] - rect[1]).abs() < 25.
-                            && text.value.chars().any(char::is_alphabetic)
-                    })
-                    .max_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))
-            })
             .map(|text| text.value.clone())
     }
 
@@ -1158,6 +1165,14 @@ impl Ui {
                 ..Default::default()
             },
         );
+        let caption = if target == SliderTarget::Duck {
+            // The feature toggle shares this row, but the percentage controls
+            // the retained level rather than the toggle's enabled state.
+            Self::accessibility_slider_name(target)
+        } else {
+            Self::settings_control_heading(f, id)
+                .unwrap_or_else(|| Self::accessibility_slider_name(target))
+        };
         if enabled {
             self.panel.sliders.push(SliderHit {
                 rect: track,
@@ -1165,22 +1180,14 @@ impl Ui {
             });
             self.buttons.push(Button::named(
                 id,
-                format!(
-                    "{}，{label}",
-                    Self::settings_control_heading(f, id, rect)
-                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
-                ),
+                format!("{caption}，{label}"),
                 track,
                 Action::Slider(target),
             ));
         } else if cfg!(feature = "accessibility") {
             self.buttons.push(Button::disabled(
                 id,
-                format!(
-                    "{}，{label}",
-                    Self::settings_control_heading(f, id, rect)
-                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
-                ),
+                format!("{caption}，{label}"),
                 rect,
             ));
         }
@@ -1222,7 +1229,7 @@ impl Ui {
             line(f, tip, bottom, tint);
             line(f, bottom, top, tint);
         }
-        let text_width = (width - 31.).min(152.);
+        let text_width = (width - 31.).min(172.);
         f.styled_text(
             id,
             name,
@@ -1232,7 +1239,7 @@ impl Ui {
                 text_width,
                 30.,
             ],
-            19.,
+            if width > 200. { 17. } else { 19. },
             ink,
             TextStyle {
                 weight: if playing {
@@ -1272,10 +1279,15 @@ impl Ui {
             let [x, y, width, height] = [850., 276. + index as f32 * 42., 295., 40.];
             let rect = [x, y, width, height];
             let playing = current == Some(mode);
+            let caption = if playing {
+                format!("停止试听{name}")
+            } else {
+                format!("试听{name}")
+            };
             self.draw_audition_row(
                 f,
                 &format!("audio_preview{index}"),
-                name,
+                &caption,
                 rect,
                 playing,
                 Some(Action::AudioPreview(mode)),
@@ -2618,7 +2630,8 @@ mod tests {
         let saved = std::fs::read(&ui.settings_path).unwrap();
         ui.perform(Action::SelectVoice(1));
         let switched = ui.frame();
-        assert_eq!(value(&switched), "40%");
+        assert_eq!(value(&switched), "160%");
+        assert!((ui.settings_design.volume.value - 0.4).abs() < 0.001);
         for (id, rect) in controls.iter().zip(&positions) {
             let text = switched.text.iter().find(|t| t.id == *id).unwrap();
             assert_eq!(&text.rect, rect);
@@ -2632,15 +2645,19 @@ mod tests {
         );
         ui.settings_design.tick(60, true);
         let early = ui.frame();
-        assert_eq!(value(&early), "59%");
+        assert_eq!(value(&early), "160%");
+        assert!(ui.settings_design.volume.value > 0.4 && ui.settings_design.volume.value < 1.);
         ui.settings_design.tick(60, true);
-        assert_eq!(value(&ui.frame()), "100%");
+        assert_eq!(value(&ui.frame()), "160%");
+        assert!((ui.settings_design.volume.value - 1.).abs() < 0.001);
         assert!((ui.settings.audio.character_volumes[1] - 1.6).abs() < 0.001);
         assert_eq!(std::fs::read(&ui.settings_path).unwrap(), saved);
         ui.perform(Action::SelectVoice(2)); // Reverse from the value currently on screen.
-        assert_eq!(value(&ui.frame()), "100%");
+        assert_eq!(value(&ui.frame()), "90%");
+        assert!((ui.settings_design.volume.value - 1.).abs() < 0.001);
         ui.settings_design.tick(120, true);
-        assert_eq!(value(&ui.frame()), "95%");
+        assert_eq!(value(&ui.frame()), "90%");
+        assert!((ui.settings_design.volume.value - 0.95).abs() < 0.001);
         assert_eq!(std::fs::read(&ui.settings_path).unwrap(), saved);
         let slider = *ui
             .panel
