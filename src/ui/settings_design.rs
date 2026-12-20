@@ -583,6 +583,9 @@ impl Ui {
             }
         }
         match id {
+            _ if id.starts_with("color_channel") && id.ends_with("_slider") => {
+                id.trim_end_matches("_slider").into()
+            }
             "bgm_ducking" => "ducking_label".into(),
             "character_enabled" => "voice_enable_label".into(),
             "character_volume" => "voice_volume_label".into(),
@@ -1199,11 +1202,8 @@ impl Ui {
                 Action::Slider(target),
             ));
         } else if cfg!(feature = "accessibility") {
-            self.buttons.push(Button::disabled(
-                id,
-                format!("{caption}，{label}"),
-                rect,
-            ));
+            self.buttons
+                .push(Button::disabled(id, format!("{caption}，{label}"), rect));
         }
     }
 
@@ -1396,8 +1396,12 @@ impl Ui {
                     MUTED
                 },
             );
-            self.buttons
-                .push(Button::new(rect, Action::RequestReset(scope)));
+            self.buttons.push(Button::named(
+                format!("settings/reset/{scope:?}"),
+                caption,
+                rect,
+                Action::RequestReset(scope),
+            ));
         }
         let rect = [1006., 620., 154., 44.];
         let [x, y, width, height] = rect;
@@ -1471,8 +1475,12 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons
-            .push(Button::new(rect, Action::ReturnFromSettings));
+        self.buttons.push(Button::named(
+            "settings/return",
+            title,
+            rect,
+            Action::ReturnFromSettings,
+        ));
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
@@ -1636,9 +1644,10 @@ impl Ui {
         );
         let restore_rect = [977., 482., 168., 40.];
         let (ink, scale, lift) = self.settings_hover_style(restore_rect);
+        let restore_caption = "↶  恢复该角色默认";
         f.styled_text(
             "voice_restore",
-            "↶  恢复该角色默认",
+            restore_caption,
             [
                 restore_rect[0],
                 restore_rect[1] + 8. - lift,
@@ -1654,7 +1663,9 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button::new(
+        self.buttons.push(Button::named(
+            format!("settings/reset/{:?}", ResetScope::Character(i)),
+            restore_caption,
             restore_rect,
             Action::RequestReset(ResetScope::Character(i)),
         ));
@@ -1808,7 +1819,9 @@ impl Ui {
             if contains(reset, self.menu.local_point(false, self.cursor)) {
                 f.rect([1040., 262., 86., 1.], color(INPUT_SELECTED, 0.8));
             }
-            self.buttons.push(Button::new(
+            self.buttons.push(Button::named(
+                format!("settings/reset/{:?}", ResetScope::Bindings),
+                "恢复默认键位",
                 reset,
                 Action::RequestReset(ResetScope::Bindings),
             ));
