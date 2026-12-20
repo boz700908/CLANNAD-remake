@@ -248,7 +248,9 @@ def check_draft():
     if not require_draft(tag, sources):
         raise ValueError("Cannot access the release draft")
     platform = os.environ["RELEASE_PLATFORM"]
-    if platform not in PLATFORMS:
+    # iOS has a dedicated native job in release.yml; it still uses this
+    # permission probe before building its unsigned sideload package.
+    if platform != "ios-arm64" and platform not in PLATFORMS:
         raise ValueError("Invalid release platform")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
