@@ -1821,6 +1821,28 @@ mod tests {
         );
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_combined_auto_and_skip_changes_are_one_complete_response() {
+        let (mut ui, path) = temporary_ui("a11y-combined-state-response");
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.frame();
+        ui.automatic = true;
+        ui.accessibility_report_play_state();
+        ui.accessibility.output.take_recorded();
+        ui.set_skip_held(true);
+        let spoken: Vec<_> = ui
+            .accessibility
+            .output
+            .take_recorded()
+            .into_iter()
+            .filter_map(|effect| match effect {
+                clannad_remake::accessibility::Effect::Speak(text) => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spoken, vec!["自动阅读已关闭，快进已开启"]);
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2389,7 +2411,11 @@ mod tests {
                 }
             })
             .collect::<Vec<_>>();
-        assert!(spoken.iter().any(|text| text == "快进已开启"));
+        assert!(
+            spoken
+                .iter()
+                .any(|text| text == "自动阅读已关闭，快进已开启")
+        );
         assert!(!ui.automatic);
         ui.set_skip_held(false);
         ui.accessibility_test_complete_speech();
@@ -2908,19 +2934,23 @@ impl Ui {
             // The per-input guard prevents a second activation pulse.
             self.accessibility_feedback(if self.skip_held { 3 } else { 0 });
         }
+        let mut changes = Vec::new();
         if previous.0 != state.0 {
-            self.accessibility_notify(if state.0 {
+            changes.push(if state.0 {
                 "自动阅读已开启"
             } else {
                 "自动阅读已关闭"
             });
         }
         if previous.1 != state.1 {
-            self.accessibility_notify(if state.1 {
+            changes.push(if state.1 {
                 "快进已开启"
             } else {
                 "快进已关闭"
             });
+        }
+        if !changes.is_empty() {
+            self.accessibility_notify(&changes.join("，"));
         }
     }
     #[cfg(test)]
