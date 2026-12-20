@@ -47,6 +47,7 @@ mod settings_input;
 mod stage;
 mod text;
 mod timeline;
+pub(crate) mod native_input;
 mod title;
 mod toast;
 mod true_credits;
@@ -204,6 +205,7 @@ impl Button {
     }
 }
 pub struct Ui {
+    native_input: native_input::State,
     accessibility: accessibility::State,
     pub engine: Engine,
     pub audio: Audio,
@@ -370,6 +372,7 @@ impl Ui {
         let archive = archive::Archive::new(&engine)?;
         let music_room = music_room::State::load(&save_dir);
         let mut ui = Self {
+            native_input: Default::default(),
             accessibility: Default::default(),
             cg_gallery: cg_gallery::State::load(&save_dir),
             achievements: achievements::State::load(&save_dir, &story_progress),
@@ -736,6 +739,9 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
+        if self.native_input.active() && !matches!(action, Action::Quit) { return Signal::None; }
+        self.accessibility_before_action(&action);
+        if self.native_input_action(&action) { return Signal::None; }
         self.accessibility_before_action(&action);
         if self.loader.busy() {
             match action {
@@ -1347,6 +1353,7 @@ impl Ui {
         }
     }
     pub fn update(&mut self) {
+        self.poll_native_input();
         self.accessibility_tick();
         self.poll_timeline_import();
         self.poll_timeline_entry();
