@@ -614,8 +614,12 @@ impl Ui {
                 if contains(rect, self.menu.local_point(false, self.cursor)) {
                     rounded_all_corners(f, rect, color(LEAF, 0.10), 6., 0.);
                 }
-                self.buttons
-                    .push(Button::new(rect, Action::ReviewGroup(group)));
+                self.buttons.push(Button::named(
+                    format!("review/month/{}", if direction < 0. { "previous" } else { "next" }),
+                    if direction < 0. { "上个月" } else { "下个月" },
+                    rect,
+                    Action::ReviewGroup(group),
+                ));
             }
             let ink = color(LEAF, if group.is_some() { 1. } else { 0.27 });
             let tip = [x + 18. + 3. * direction, 230.];
@@ -763,7 +767,9 @@ impl Ui {
             13.,
             if empty { QUIET } else { DARK },
         );
-        self.buttons.push(Button::new(search, Action::ReviewSearch));
+        self.buttons.push(Button::named("review/search",
+            if empty { "搜索章节 / 片段 / CG".into() } else { format!("搜索章节，{}{}", self.review_browser.query, self.review_browser.preedit) },
+            search, Action::ReviewSearch));
         if !self.review_browser.query.is_empty() {
             centered(f, "review_clear", "×", [283., 219., 25., 29.], 20., QUIET);
             self.buttons.push(Button::new(
