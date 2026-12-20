@@ -440,13 +440,13 @@ def finish():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["plan", "draft", "check-draft", "build", "upload", "finish", "clean-signing"])
+    parser.add_argument("command", choices=["plan", "draft", "check-draft", "build", "upload", "stage", "finish", "clean-signing"])
     parser.add_argument("--source", type=Path, default=Path("."))
     parser.add_argument("--output", type=Path, default=Path("packages"))
     args = parser.parse_args()
     if args.command == "build":
         build(args.source.resolve(), args.output.resolve())
-    elif args.command == "upload":
+    elif args.command in ("upload", "stage"):
         upload(args.output.resolve())
     elif args.command == "clean-signing":
         shutil.rmtree(signing_folder(), ignore_errors=True)
