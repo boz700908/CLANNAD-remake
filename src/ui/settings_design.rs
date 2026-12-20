@@ -1017,22 +1017,29 @@ impl Ui {
             self.buttons.push(Button::disabled(id, text, rect));
         }
     }
-    pub(super) fn settings_control_heading(f: &Frame, id: &str, rect: Rect) -> Option<String> {
-        let exact = format!("{id}_label");
+    pub(super) fn settings_control_label_id(id: &str) -> String {
+        for prefix in ["audio_volume", "audio_enabled"] {
+            if let Some(index) = id.strip_prefix(prefix)
+                && !index.is_empty()
+                && index.chars().all(|ch| ch.is_ascii_digit())
+            {
+                return format!("audio_label{index}");
+            }
+        }
+        match id {
+            "bgm_ducking" => "ducking_label".into(),
+            "character_enabled" => "voice_enable_label".into(),
+            "character_volume" => "voice_volume_label".into(),
+            "pc_deadzone" | "pc_scroll" => format!("{id}_heading"),
+            _ => format!("{id}_label"),
+        }
+    }
+    pub(super) fn settings_control_heading(f: &Frame, id: &str) -> Option<String> {
+        let exact = Self::settings_control_label_id(id);
         f.text
             .iter()
             .rev()
             .find(|text| text.id == exact)
-            .or_else(|| {
-                f.text
-                    .iter()
-                    .filter(|text| {
-                        text.rect[0] < rect[0]
-                            && (text.rect[1] - rect[1]).abs() < 25.
-                            && text.value.chars().any(char::is_alphabetic)
-                    })
-                    .max_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))
-            })
             .map(|text| text.value.clone())
     }
     pub(super) fn settings_slider_presented(
@@ -1210,6 +1217,14 @@ impl Ui {
                 ..Default::default()
             },
         );
+        let caption = if target == SliderTarget::Duck {
+            // The feature toggle shares this row, but the percentage controls
+            // the retained level rather than the toggle's enabled state.
+            Self::accessibility_slider_name(target)
+        } else {
+            Self::settings_control_heading(f, id)
+                .unwrap_or_else(|| Self::accessibility_slider_name(target))
+        };
         if enabled {
             self.panel.sliders.push(SliderHit {
                 rect: track,
@@ -1217,22 +1232,14 @@ impl Ui {
             });
             self.buttons.push(Button::named(
                 id,
-                format!(
-                    "{}，{label}",
-                    Self::settings_control_heading(f, id, rect)
-                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
-                ),
+                format!("{caption}，{label}"),
                 track,
                 Action::Slider(target),
             ));
         } else if cfg!(feature = "accessibility") {
             self.buttons.push(Button::disabled(
                 id,
-                format!(
-                    "{}，{label}",
-                    Self::settings_control_heading(f, id, rect)
-                        .unwrap_or_else(|| Self::accessibility_slider_name(target))
-                ),
+                format!("{caption}，{label}"),
                 rect,
             ));
         }
@@ -1274,7 +1281,7 @@ impl Ui {
             line(f, tip, bottom, tint);
             line(f, bottom, top, tint);
         }
-        let text_width = (width - 31.).min(152.);
+        let text_width = (width - 31.).min(172.);
         f.styled_text(
             id,
             name,
@@ -1284,7 +1291,7 @@ impl Ui {
                 text_width,
                 30.,
             ],
-            19.,
+            if width > 200. { 17. } else { 19. },
             ink,
             TextStyle {
                 weight: if playing {
@@ -1324,10 +1331,15 @@ impl Ui {
             let [x, y, width, height] = [850., 276. + index as f32 * 42., 295., 40.];
             let rect = [x, y, width, height];
             let playing = current == Some(mode);
+            let caption = if playing {
+                format!("停止试听{name}")
+            } else {
+                format!("试听{name}")
+            };
             self.draw_audition_row(
                 f,
                 &format!("audio_preview{index}"),
-                name,
+                &caption,
                 rect,
                 playing,
                 Some(Action::AudioPreview(mode)),
