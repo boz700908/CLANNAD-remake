@@ -470,6 +470,7 @@ impl Ui {
         let diagnostics = diagnostics::Logger::for_platform()?;
         clannad_remake::startup_mark("诊断日志已打开");
         let mut ui = Self {
+            native_input: native_input::State::default(),
             accessibility: accessibility::State::default(),
             cg_gallery,
             achievements,
