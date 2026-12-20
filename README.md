@@ -253,6 +253,20 @@ NRO 和精简 NSP 使用 SD 卡上 `switch/clannad-remake/` 下并排的 `data/`
 
 欢迎参与改进，详见[贡献指南](CONTRIBUTING.md)。
 
+## 构建与发行
+
+项目使用 Cargo 和各平台原生工具链。普通版和无障碍版使用相同的应用标识、版本号、可执行文件名、包内目录、签名身份和存档位置；无障碍版只额外启用 `accessibility` feature。发行附件文件名会加 `-accessibility` 以便同时下载两版。
+
+```text
+# 普通版
+cargo build --locked --bin clannad-remake --release
+
+# 无障碍版
+cargo build --locked --bin clannad-remake --release --features accessibility
+```
+
+Windows 便携包使用 `tools/package.py --profile release`，安卓包使用 `packaging/android/build.py --profile android --release-key`。无障碍版分别追加 `--accessibility`。两种包都必须使用当前素材清单、发布者签名和外置可编辑的 Tolk 配置；不要把原版游戏资源提交进仓库。六个平台的分支、依赖和原生打包说明见 [`docs/build-release.md`](docs/build-release.md)。
+
 ## 免责声明
 
 本项目由玩家制作，与原作发行方无隶属关系。原作及 TV 动画的角色、美术、文字、音乐、配音、影像和标识等权利归各自权利人所有。请支持正版《CLANNAD》。
