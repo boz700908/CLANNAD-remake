@@ -370,7 +370,7 @@ impl Ui {
     }
 
     pub fn text_search_active(&self) -> bool {
-        if self.native_input.active() {return;}
+        if self.native_input.active() { return false; }
         self.timeline_search_active()
             || self.review_search_active()
             || self.font_search_active()
