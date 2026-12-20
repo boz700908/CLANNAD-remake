@@ -23,6 +23,9 @@ pub(super) struct Browser {
 }
 
 impl Ui {
+    pub(super) fn native_font_query(&self)->String {self.font_browser.query.clone()}
+    pub(super) fn apply_native_font_query(&mut self,value:String) {self.font_browser.query=value;self.font_browser.preedit.clear();self.filter_fonts();self.blur_font_search();}
+
     pub fn set_available_fonts(&mut self, mut families: Vec<FontFamily>) {
         if !families.iter().any(|family| family.name == DEFAULT_FAMILY) {
             families.insert(0, DEFAULT_FAMILY.into());
@@ -165,6 +168,7 @@ impl Ui {
     }
 
     pub(super) fn focus_font_search(&mut self) {
+        if self.native_input_action(&Action::FontSearch) {return;}
         self.font_browser.caret_started = Some(Instant::now());
     }
 
@@ -174,6 +178,7 @@ impl Ui {
     }
 
     pub fn font_search_preedit(&mut self, text: String) {
+        if self.native_input.active() {return;}
         if self.font_search_active() && self.font_browser.preedit != text {
             self.font_browser.preedit = text;
             self.focus_font_search();
@@ -181,6 +186,7 @@ impl Ui {
     }
 
     pub fn type_font_query(&mut self, text: &str) {
+        if self.native_input.active() {return;}
         if self.font_search_active() {
             self.focus_font_search();
             self.font_browser.preedit.clear();

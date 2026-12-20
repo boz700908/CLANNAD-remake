@@ -288,6 +288,7 @@ impl State {
         &self.targets
     }
 
+    pub(super) fn is_suspended(&self)->bool {self.suspended}
     pub(super) fn navigation_focus(&self) -> Option<&str> {
         self.pending_focus.as_deref().or(self.focus.as_deref())
     }
