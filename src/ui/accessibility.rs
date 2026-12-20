@@ -2809,15 +2809,15 @@ impl Ui {
     }
     pub(crate) fn accessibility_setup_feedback(&mut self, kind: u8, gamepad: bool) {
         self.accessibility_note_input();
-        if !cfg!(feature = "accessibility") { return; }
-        if gamepad { self.controller.presentation.pad(); }
-        else { self.controller.presentation.keyboard_mouse(); }
-        let suspended = self.accessibility.suspended;
-        self.audio.open_feedback_device();
-        self.audio.apply_settings(&self.settings.audio);
-        self.accessibility.suspended = false;
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
+        if gamepad {
+            self.controller.presentation.pad();
+        } else {
+            self.controller.presentation.keyboard_mouse();
+        }
         self.accessibility_feedback(kind);
-        self.accessibility.suspended = suspended;
     }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
         use clannad_remake::accessibility::feedback::{Feedback, HapticDevice};
