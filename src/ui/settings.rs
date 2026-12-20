@@ -186,7 +186,7 @@ impl Ui {
             let heading = if inline {
                 label.into()
             } else {
-                Self::settings_control_heading(f, id, rect).unwrap_or_else(|| {
+                Self::settings_control_heading(f, id).unwrap_or_else(|| {
                     if let Action::Setting(change) = &action {
                         Self::accessibility_setting_name(change)
                     } else {

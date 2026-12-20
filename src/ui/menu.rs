@@ -992,6 +992,7 @@ mod tests {
         let (mut ui, path) = super::super::tests::temporary_ui("night-menu");
         ui.perform(Action::Jump("hill.question".into()));
         ui.director.state.resource = "BG031N".into();
+        ui.director.state.transition = None;
         ui.perform(Action::Open(View::Pause));
         ui.menu.tick(440, true);
         let frame = ui.frame();
