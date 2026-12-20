@@ -1,5 +1,27 @@
 # 焦点、顺序和语义核对
 
+## 当前验收包与最终验证（本节优先）
+
+这两份验收包均在本机构建，包含显式字段／控件语义、试听动作和历史人名修订。其他平台只核对远程构建，不下载产物。下方更早包的哈希和“正在构建”属于历史。
+
+- Windows 源码 `a0647b579`：完整 UI 回归 **328/328 通过，0 失败、0 忽略**（3798.93 秒，`explicit-final-windows-full-ui.log`）。包含上一轮两项失败的修复，以及设置／字体／历史／各页面全部注册 UI 用例。共享无障碍 18 项、界面专项 60 项、独立控件归属 1 项也已通过；这些不是六台设备的听感或触觉验收。
+- Windows 普通发行结构的本地签名 release ZIP：`clannad-remake-v2.2.0-windows-x64-accessibility.zip`，2,585,972,720 字节，SHA-256 `26c36e57dbef59c621f8f56bcae5ef31f089d6a491fbdbabc1443100c9596a04`。19 个条目；当前 README、两份可编辑 Tolk 配置的原始字节、EXE Authenticode、ZIP CMS、私钥未打包等检查通过。实际从包中取出的 EXE／资源／音频 helper 执行 `--verify-resources` 成功输出 `STANDARD_PACK_OK`（`explicit-windows-package-verification.log`、`explicit-windows-release-record.json`）。
+- Android 源码 `d8bff988d`：本地优化 `android` profile 构建成功，1,622 个当前资源槽；APK 2,053,953,849 字节，SHA-256 `dbcfb69db2fe7e26ab75e5e38dc26b472b4b8c8f639856298325b65dcf489a82`，原生库 SHA-256 `722825583f0f4456e018059cbfed543f0f22af2f3f7530f9b955a2667bec6012`。独立核对当前库、Java 窗口交接桥、README、固定发布者证书、v2/v3、显式 v4 旁签名、CMS 及 16 KiB 对齐通过（`explicit-android-apk-verification.log`）。
+- Android 已后台覆盖安装到 `192.168.10.8:5555`，设备 APK 哈希与上述 APK 一致，安装身份／首次安装时间和启用读屏列表保持不变，没有卸载、清数据、测试声音或启动游戏 Activity。安装前后前台应用一致。证据为 `explicit-android-background-install.log`、`feedback-final-background-install.json`。
+- 六个平台当前源码的无障碍检查均成功，其中每个分支的 Cargo fix 步骤成功且源码无残留建议改动；iOS、Switch、macOS 原生发行构建及各分支 Linux 主机检查均成功。逐提交记录为 `explicit-current-six-platform-ci.json`。
+- Windows 原版游戏目录记录 `audio-sources.json` 在完整测试后仍不存在；原版素材及玩家存档保留。该操作不等于清空其他平台数据。
+
+| 分支 | 生产提交 | 无障碍工作流 |
+| --- | --- | --- |
+| main | `c9161063c` | `50583274043` 成功 |
+| windows_platform | `a0647b579` | `50583274021` 成功 |
+| android_platform | `d8bff988d` | `50583273957` 成功 |
+| macos_platform | `008a4bc06` | `50583274541` 成功 |
+| ios_platform | `2b36dfae0` | `50583274214` 成功 |
+| switch_platform | `78a26dc69` | `50583274195` 成功 |
+
+用户逐页面操作和六平台实际听感／触觉尚未全部验收，目标保持进行中；Switch 仅 TTS 不出声是已接受例外。
+
 跨页面继续修订：通用按钮命名不再扫描矩形内文字。字体选择、颜色、字体筛选／搜索、月份切换、音乐／CG 返回及设置重置／返回均由绘制控件直接提供标签与语义；字体选项的标签、别名及样例有明确的控件 ID 归属。RGB 滑块直接关联对应通道标签。共享 18 项、界面 60 项及新增的“矩形内无关说明不并入返回按钮”1 项分别通过，均无失败或忽略；这是组合证据。Android 原生高清入口、按输入设备显示返回键的规则、Switch 扩大触摸范围和无回转箭头字体的规则均保留。Switch 的桌面手柄字段测试已改为实际控制器指南页面，不跳过检查。
 
 ## 当前修订：显式字段归属、试听动作与历史人名
