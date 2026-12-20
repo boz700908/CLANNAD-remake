@@ -581,6 +581,9 @@ impl Ui {
             }
         }
         match id {
+            _ if id.starts_with("color_channel") && id.ends_with("_slider") => {
+                id.trim_end_matches("_slider").into()
+            }
             "bgm_ducking" => "ducking_label".into(),
             "character_enabled" => "voice_enable_label".into(),
             "character_volume" => "voice_volume_label".into(),
@@ -1185,11 +1188,8 @@ impl Ui {
                 Action::Slider(target),
             ));
         } else if cfg!(feature = "accessibility") {
-            self.buttons.push(Button::disabled(
-                id,
-                format!("{caption}，{label}"),
-                rect,
-            ));
+            self.buttons
+                .push(Button::disabled(id, format!("{caption}，{label}"), rect));
         }
     }
 
@@ -1391,12 +1391,12 @@ impl Ui {
                     MUTED
                 },
             );
-            self.buttons.push(Button {
-                enabled: true,
-                semantic: None,
-                rect: settings_hit_rect(rect, 12., 12.),
-                action: Action::RequestReset(scope),
-            });
+            self.buttons.push(Button::named(
+                format!("settings/reset/{scope:?}"),
+                caption,
+                settings_hit_rect(rect, 12., 12.),
+                Action::RequestReset(scope),
+            ));
         }
         let rect = [1006., 620., 154., 44.];
         let [x, y, width, height] = rect;
@@ -1474,12 +1474,12 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button {
-            enabled: true,
-            semantic: None,
-            rect: settings_hit_rect(rect, 20., 20.),
-            action: Action::ReturnFromSettings,
-        });
+        self.buttons.push(Button::named(
+            "settings/return",
+            title,
+            settings_hit_rect(rect, 20., 20.),
+            Action::ReturnFromSettings,
+        ));
     }
     pub(super) fn settings_content_start(&self, f: &Frame) -> (usize, usize, usize, usize) {
         (
@@ -1643,13 +1643,14 @@ impl Ui {
         );
         let restore_rect = [977., 482., 168., 40.];
         let (ink, scale, lift) = self.settings_hover_style(restore_rect);
+        let restore_caption = if cfg!(target_os = "horizon") {
+            "恢复该角色默认"
+        } else {
+            "↶  恢复该角色默认"
+        };
         f.styled_text(
             "voice_restore",
-            if cfg!(target_os = "horizon") {
-                "恢复该角色默认"
-            } else {
-                "↶  恢复该角色默认"
-            },
+            restore_caption,
             [
                 restore_rect[0],
                 restore_rect[1] + 8. - lift,
@@ -1665,12 +1666,12 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons.push(Button {
-            enabled: true,
-            semantic: None,
-            rect: restore_rect,
-            action: Action::RequestReset(ResetScope::Character(i)),
-        });
+        self.buttons.push(Button::named(
+            format!("settings/reset/{:?}", ResetScope::Character(i)),
+            restore_caption,
+            restore_rect,
+            Action::RequestReset(ResetScope::Character(i)),
+        ));
         let note = if !self.settings.audio.enabled[0] || self.settings.audio.volumes[0] <= 0. {
             "总音量已静音，请在声音页面开启。"
         } else if self
@@ -1872,12 +1873,12 @@ impl Ui {
             if contains(reset, self.menu.local_point(false, self.cursor)) {
                 f.rect([1040., 262., 86., 1.], color(INPUT_SELECTED, 0.8));
             }
-            self.buttons.push(Button {
-                enabled: true,
-                semantic: None,
-                rect: reset,
-                action: Action::RequestReset(ResetScope::Bindings),
-            });
+            self.buttons.push(Button::named(
+                format!("settings/reset/{:?}", ResetScope::Bindings),
+                "恢复默认键位",
+                reset,
+                Action::RequestReset(ResetScope::Bindings),
+            ));
         }
         let mut keys = Vec::new();
         keys.push(("Esc".to_owned(), 10., 5., 40., 27.));

@@ -122,6 +122,32 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 }
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    match &target.action {
+        Action::FontDropdown(font) => return text.id == "font_family_label"
+            || text.id == format!("font_selector{}", font.index())
+            || text.id == "font_arrow",
+        Action::SelectFont(..) => return ["label", "alias", "sample"].iter()
+            .any(|suffix| text.id == format!("{}/{suffix}", target.id)),
+        Action::OpenFontColor(_) => return text.id == target.id,
+        Action::FontScope(all) => return text.id == format!("font_scope{all}")
+            || (*all && text.id == "font_search_all"),
+        Action::FontSearch => return text.id == "font_search",
+        Action::ReviewSearch => return text.id == "review_query",
+        Action::ReturnFromSettings => return matches!(text.id.as_str(), "settings_return" | "settings_return_key"),
+        Action::RequestReset(scope) => {
+            use settings_input::ResetScope;
+            return text.id == match scope {
+                ResetScope::Page(_) => "settings_page_reset",
+                ResetScope::All => "settings_reset",
+                ResetScope::Character(_) => "voice_restore",
+                ResetScope::Bindings => "reset_bindings",
+            };
+        }
+        _ => {}
+    }
+    if target.id == "back" {
+        return text.id == "album.back" || text.id == "back";
+    }
     if let Some(index) = target
         .id
         .strip_prefix("history/")

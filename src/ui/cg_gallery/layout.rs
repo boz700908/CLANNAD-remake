@@ -79,24 +79,16 @@ fn arrow(f: &mut Frame, x: f32, y: f32, dir: f32, ink: [u8; 3]) {
 }
 fn back_button(f: &mut Frame, buttons: &mut Vec<Button>, p: &Palette, full: bool) {
     arrow(f, 1125., 28., -1., p.ink);
+    let caption = if full { "返回相簿" } else { "返回特别收录" };
     word(
         f,
         "album.back",
-        if full {
-            "返回相簿"
-        } else {
-            "返回特别收录"
-        },
+        caption,
         [1145., 16., 125., 32.],
         17.,
         p.ink,
     );
-    buttons.push(Button {
-        enabled: true,
-        semantic: None,
-        rect: [1100., 3., 175., 50.],
-        action: Action::Back,
-    });
+    buttons.push(Button::named("back", caption, [1100., 3., 175., 50.], Action::Back));
 }
 
 impl State {
