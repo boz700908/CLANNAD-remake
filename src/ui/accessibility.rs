@@ -2349,14 +2349,12 @@ mod tests {
             assert_eq!(ui.accessibility.targets.iter().find(|target| target.id == id).unwrap().name, *caption);
         }
         ui.perform(Action::SettingsTab(4));
-        ui.controller.system_pad = true;
-        let frame = ui.frame();
-        for id in ["pc_deadzone", "pc_scroll"] {
-            let caption = frame.text.iter().find(|text| text.id == format!("{id}_heading")).unwrap();
-            let target = ui.accessibility.targets.iter().find(|target| target.id == id).unwrap();
-            assert!(target.name.starts_with(&caption.value), "{}", target.name);
-            assert!(!ui.accessibility.targets.iter().any(|target| target.id == format!("screen/text/{id}_heading")));
-        }
+        let mut guide = Frame::default();
+        ui.buttons.clear();
+        ui.draw_switch_guide(&mut guide);
+        ui.accessibility_frame(&mut guide);
+        assert_visible_words_reachable(&ui, &guide);
+        assert!(ui.accessibility.page_notice.contains("Switch 按键说明"));
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
