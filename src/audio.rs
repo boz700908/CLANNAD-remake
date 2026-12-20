@@ -183,6 +183,14 @@ impl Audio {
         }
         result
     }
+    pub(crate) fn open_feedback_device(&mut self) {
+        if self.device.is_some() { return; }
+        #[cfg(not(target_os = "android"))]
+        let opened = DeviceSinkBuilder::open_default_sink().map(|mut device| { device.log_on_drop(false); device });
+        #[cfg(target_os = "android")]
+        let opened = MixerDeviceSink::open();
+        self.device = opened.ok();
+    }
     pub fn available(&self) -> bool {
         self.device.is_some()
     }
