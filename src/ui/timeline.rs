@@ -1549,8 +1549,16 @@ mod tests {
         let screen_bottom = tablet.ui.point([word[0], word[1]]);
         assert!(screen_bottom[1] > 1100.);
         ui.pointer_moved((word[0] + word[2] / 2., word[1] + word[3] / 2.));
-        for _ in 0..2 {
+        for click in 0..2 {
             ui.mouse_pressed(MouseButton::Left);
+            if click == 1 {
+                // These are adjacent simulated input events. Rendering and
+                // diagnostics may take longer than the double-click window.
+                *ui.timeline
+                    .last_node_word_click
+                    .as_mut()
+                    .expect("first node-word click") = Instant::now();
+            }
             ui.mouse_released(MouseButton::Left, &[]);
         }
         assert_eq!(ui.view, View::Continue);
