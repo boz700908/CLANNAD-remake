@@ -1,6 +1,6 @@
 # 自动构建与发布
 
-推送 `v主版本.次版本.修订号` 标签时，**Build game release** 自动构建以下五个平台的游戏包。日常 push 和 PR 继续运行现有检查。
+推送 `v主版本.次版本.修订号` 标签时，**Build game release** 自动构建以下四个平台的游戏包；iPad 可侧载包由 `ios_platform` 的独立工作流构建。日常 push 和 PR 继续运行现有检查。
 
 | 游戏包 | 源码 | 构建环境 |
 | --- | --- | --- |
@@ -8,9 +8,8 @@
 | Windows x64 | `windows_platform` | Ubuntu 24.04，MinGW 交叉编译 |
 | Android ARM64 | `android_platform` | Ubuntu 24.04，JDK 17、Android SDK 35、NDK r27 |
 | macOS Apple Silicon（实验性） | `macos_platform` | macOS 15 ARM64 |
-| iPad ARM64 | `ios_platform` | macOS 15 ARM64，独立构建未签名 IPA 和配套资源 |
 
-构建开始时固定各平台提交，核对发布者，并将提交写进 Release 说明。Linux、Windows、Android 和 macOS 的 `Cargo.toml` 版本必须与标签一致。iPad 在构建时写入标签版本。macOS 使用临时本地签名，未经 Apple 公证。
+构建开始时固定各平台提交，核对发布者，并将提交写进 Release 说明。Linux、Windows、Android 和 macOS 的 `Cargo.toml` 版本必须与标签一致。iPad 在独立工作流中使用 `ios_platform` 的版本。macOS 使用临时本地签名，未经 Apple 公证。
 
 默认构建和公开发行包不得嵌入或携带原版游戏音频。构建前检查源分支的 `packaging/audio-policy.json` 和 Git 跟踪文件，打包前检查可执行文件的外部音频构建标记；Linux CI 还会验证缺少本地音频时必须要求原版目录。尚未迁移此约束的平台分支会被发布流程拦截，须在 Linux 用户验收、同步并验证各平台后再发布。已有旧发行包不会由这次修改自动替换。
 
@@ -43,10 +42,10 @@ python3 .github/ci/configure_signing.py
    ```
 
 3. 工作流检查版本和签名，创建未公开的 Release 草稿。各平台并行构建，分卷、APK 和 IPA 以 `ci-pending-` 前缀暂存在同一草稿中。
-4. 所有平台构建成功后，按 Linux、Windows、Android、macOS、iPad 的顺序逐个上传正式附件。每卷校验通过后移除对应的暂存文件，最后写入两份校验清单。下载表和校验清单沿用相同的平台顺序，iPad 一行同时列出 IPA 和资源卷。
+4. 四个平台构建成功后，按 Linux、Windows、Android、macOS 的顺序逐个上传正式附件。Windows 和 Android 的无障碍版使用附件名中的 `-accessibility` 后缀，同时上传并校验。iPad IPA 和资源卷由 `ios_platform` 独立工作流发布。每卷校验通过后移除对应的暂存文件，最后写入两份校验清单。
 5. 全部校验通过后才公开 Release。中途失败会保留草稿，重试时跳过已按顺序上传且校验一致的附件。已发布版本不会被覆盖。
 
-Android 签名 APK 小于 **2 GiB** 时直接提供下载，达到上限时才按 **2000 MiB** 分卷。桌面游戏包按 **2000 MiB** 分卷。iPad 单独提供未签名 IPA，配套的 `standard.pak` 按 **1800 MiB** 分卷。下载同平台全部分卷后用 7-Zip 打开 `.7z.001`。最终附带 `SHA256SUMS.txt` 和 `ORIGINAL-SHA256SUMS.txt`，不发布签名旁文件、证书或开发记录。包直接上传 Release 草稿，不另外长期保留整套 Actions artifacts。
+Android 签名 APK 小于 **2 GiB** 时直接提供下载，达到上限时才按 **2000 MiB** 分卷。桌面游戏包按 **2000 MiB** 分卷。iPad 独立工作流提供未签名 IPA，配套的 `standard.pak` 按 **1800 MiB** 分卷。下载同平台全部分卷后用 7-Zip 打开 `.7z.001`。最终附带 `SHA256SUMS.txt` 和 `ORIGINAL-SHA256SUMS.txt`，不发布签名旁文件、证书或开发记录。包直接上传 Release 草稿，不另外长期保留整套 Actions artifacts。
 
 ## 手动验证与构建
 
