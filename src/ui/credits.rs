@@ -300,8 +300,6 @@ impl Ui {
         let name = label(f, "Murongxin", 718., 390., 26., GARAMOND, INK);
         name.style.italic = true;
         name.style.tracking = -0.025;
-        label(f, "无障碍适配与测试", 628., 464., 14., DEFAULT_FAMILY, GOLD);
-        label(f, "boz700908", 790., 464., 17., GARAMOND, INK);
         let reveal = entrance(ms, 260, 610.);
         if reveal < 1. {
             name.clip = Some([
@@ -311,6 +309,8 @@ impl Ui {
                 name.rect[3],
             ]);
         }
+        label(f, "无障碍适配与测试", 628., 464., 14., DEFAULT_FAMILY, GOLD);
+        label(f, "boz700908", 790., 464., 17., GARAMOND, INK);
         for (work, x) in [
             ("程序与界面设计", 628.),
             ("美术重绘", 750.),
