@@ -398,7 +398,7 @@ fn source(ui: &Ui) -> (usize, Option<&'static str>, [f32; 2], [u8; 3]) {
     if let Some(art) = clannad_remake::assets::art(resource) {
         return (
             art.texture,
-            Some(art.path),
+            Some(art.resource),
             art.size,
             [128, 128, 128],
         );
@@ -991,6 +991,9 @@ mod tests {
         let (mut ui, path) = super::super::tests::temporary_ui("night-menu");
         ui.perform(Action::Jump("hill.question".into()));
         ui.director.state.resource = "BG031N".into();
+        // This case is a settled night scene, not the previous daylight
+        // picture still visible at the start of the seek's transition.
+        ui.director.state.transition = None;
         ui.perform(Action::Open(View::Pause));
         ui.menu.tick(440, true);
         let frame = ui.frame();
