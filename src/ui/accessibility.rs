@@ -1843,6 +1843,26 @@ mod tests {
         assert_eq!(spoken, vec!["自动阅读已关闭，快进已开启"]);
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_background_notifications_wait_but_input_results_respond_immediately() {
+        use clannad_remake::accessibility::Effect;
+        let (mut ui, path) = temporary_ui("a11y-background-response-policy");
+        let now = ui.accessibility.now();
+        ui.accessibility.output.answer("当前焦点".to_owned(), now);
+        ui.accessibility.output.take_recorded();
+        ui.accessibility_notify("后台加载完成");
+        assert!(
+            ui.accessibility.output.take_recorded().is_empty(),
+            "background completion interrupted focus speech"
+        );
+        ui.accessibility_note_input();
+        ui.accessibility_notify("保存成功");
+        assert_eq!(
+            ui.accessibility.output.take_recorded(),
+            vec![Effect::Stop, Effect::Speak("保存成功".into())]
+        );
+        std::fs::remove_dir_all(path).ok();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2804,7 +2824,12 @@ impl Ui {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        self.accessibility.answer(text.to_owned());
+        if !self.accessibility.suspended && !self.accessibility.refreshing {
+            // Only the first result of an actual input interrupts. Async job
+            // completion and other later status notifications wait in order.
+            let now = self.accessibility.now();
+            self.accessibility.output.respond(text, now);
+        }
     }
     pub(super) fn accessibility_new_line(&mut self) {
         if !cfg!(feature = "accessibility") {
@@ -2950,7 +2975,7 @@ impl Ui {
             });
         }
         if !changes.is_empty() {
-            self.accessibility_notify(&changes.join("，"));
+            self.accessibility.answer(changes.join("，"));
         }
     }
     #[cfg(test)]
