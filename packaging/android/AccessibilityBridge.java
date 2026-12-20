@@ -99,11 +99,18 @@ final class AccessibilityBridge implements AutoCloseable {
         main.post(() -> { synchronized (this) { if (tts != null) tts.stop(); } });
     }
 
-    void resumed(boolean value) { main.post(() -> { resumed = value; handoff(); }); }
-    void focused(boolean value) { main.post(() -> { focused = value; handoff(); }); }
-    void beginNativeWindow() { main.post(() -> { ++nativeWindows; handoff(); }); }
-    void endNativeWindow() { main.post(() -> { nativeWindows = Math.max(0, nativeWindows - 1); handoff(); }); }
-    void readerHandoff(boolean enabled) { main.post(() -> { readerHandoff = enabled; handoff(); }); }
+    private void onMain(Runnable action) {
+        // Lifecycle callbacks already run here. Posting their restore behind
+        // NativeActivity teardown can leave readers paused until a timeout.
+        if (Looper.myLooper() == main.getLooper()) action.run();
+        else main.post(action);
+    }
+
+    void resumed(boolean value) { onMain(() -> { resumed = value; handoff(); }); }
+    void focused(boolean value) { onMain(() -> { focused = value; handoff(); }); }
+    void beginNativeWindow() { onMain(() -> { ++nativeWindows; handoff(); }); }
+    void endNativeWindow() { onMain(() -> { nativeWindows = Math.max(0, nativeWindows - 1); handoff(); }); }
+    void readerHandoff(boolean enabled) { onMain(() -> { readerHandoff = enabled; handoff(); }); }
 
     private void handoff() {
         boolean own = !closed && readerHandoff && resumed && focused && nativeWindows == 0;
@@ -165,9 +172,12 @@ final class AccessibilityBridge implements AutoCloseable {
             pending = null;
             ++generation;
         }
-        main.post(() -> {
+        onMain(() -> {
             handoff();
-            synchronized (this) { if (tts != null) { tts.stop(); tts.shutdown(); tts = null; } }
+            // Reader ownership is restored before speech-engine shutdown.
+            main.post(() -> {
+                synchronized (this) { if (tts != null) { tts.stop(); tts.shutdown(); tts = null; } }
+            });
         });
     }
 }

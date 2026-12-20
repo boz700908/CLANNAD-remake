@@ -154,20 +154,7 @@ impl Audio {
     }
     pub fn new() -> Self {
         let mut result = Self::inactive();
-        #[cfg(not(target_os = "android"))]
-        let opened = DeviceSinkBuilder::open_default_sink().map(|mut device| {
-            device.log_on_drop(false);
-            device
-        });
-        #[cfg(target_os = "android")]
-        let opened = MixerDeviceSink::open();
-        result.device = match opened {
-            Ok(device) => Some(device),
-            Err(error) => {
-                eprintln!("Audio device unavailable: {error}");
-                None
-            }
-        };
+        result.open_feedback_device();
         if let Some(device) = &result.device {
             let player = Player::connect_new(device.mixer());
             if let Ok(audio) = decode_audio(effect_data("SIZEN").unwrap_or_default())
@@ -180,6 +167,25 @@ impl Audio {
             }
         }
         result
+    }
+    /// Setup can play bundled interface feedback before original resources
+    /// have been selected; this opens output without loading story audio.
+    pub(crate) fn open_feedback_device(&mut self) {
+        if self.device.is_some() { return; }
+        #[cfg(not(target_os = "android"))]
+        let opened = DeviceSinkBuilder::open_default_sink().map(|mut device| {
+            device.log_on_drop(false);
+            device
+        });
+        #[cfg(target_os = "android")]
+        let opened = MixerDeviceSink::open();
+        self.device = match opened {
+            Ok(device) => Some(device),
+            Err(error) => {
+                eprintln!("Audio device unavailable: {error}");
+                None
+            }
+        };
     }
     #[cfg(target_os = "android")]
     pub fn set_stream_active(&mut self, active: bool) -> bool {

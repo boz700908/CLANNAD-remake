@@ -196,6 +196,7 @@ impl Ui {
         })
     }
     pub fn key_pressed(&mut self, key: &Key) -> Signal {
+        if self.native_input.active() {return Signal::None;}
         if let Some(signal) = self.menu_key(key) {
             return signal;
         }

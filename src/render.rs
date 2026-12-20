@@ -278,6 +278,9 @@ pub struct Frame {
     pub text_mode: TextMode,
     /// Quads and text from this point are composited above the main UI text.
     pub overlay_start: Option<(usize, usize)>,
+    /// A true modal owns readable content from this point. Visual overlay
+    /// layers such as timeline links and toasts do not implicitly hide text.
+    pub(crate) accessible_modal_start: Option<usize>,
     /// End of an outgoing menu surface, below the incoming surface and its text.
     pub menu_underlay_end: Option<(usize, usize)>,
     pub frost: Option<(usize, usize, f32)>,
@@ -301,6 +304,10 @@ impl Frame {
     pub fn begin_overlay(&mut self) {
         self.overlay_start
             .get_or_insert((self.quads.len(), self.text.len()));
+    }
+    pub(crate) fn begin_modal(&mut self) {
+        self.accessible_modal_start = Some(self.text.len());
+        self.begin_overlay();
     }
     /// Cinematic artwork and lettering use the full screen, independently of
     /// the dialogue and interactive UI drawn after the scene.

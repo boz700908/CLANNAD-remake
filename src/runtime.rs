@@ -146,7 +146,11 @@ impl App {
     }
     fn signal(&mut self, signal: Signal, events: &ActiveEventLoop) {
         match signal {
-            Signal::Quit => events.exit(),
+            Signal::Quit => {
+                #[cfg(target_os = "android")]
+                crate::android_bridge::prepare_exit();
+                events.exit();
+            }
             Signal::Fullscreen if cfg!(target_os = "android") => {}
             Signal::Fullscreen => {
                 self.ui.settings.fullscreen = !self.ui.settings.fullscreen;
@@ -694,6 +698,7 @@ impl ApplicationHandler for App {
         }
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.ui.poll_native_input();
         #[cfg(target_os = "android")]
         self.sync_android_accessibility();
         #[cfg(target_os = "android")]
@@ -1330,6 +1335,7 @@ fn android_main(app: android_activity::AndroidApp) {
     if let Err(error) = launch() {
         eprintln!("CLANNAD startup: {error:#}");
     }
+    crate::android_bridge::prepare_exit();
 }
 
 /// Translate stick motion only after the controller has identified itself by a button.

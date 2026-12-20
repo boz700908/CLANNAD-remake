@@ -154,7 +154,7 @@ impl State {
         } else {
             y - 94.
         };
-        f.begin_overlay();
+        f.begin_modal();
         // Consume the outside click so it cannot select a scene underneath.
         hot(buttons, SCREEN, Control::Dismiss);
         f.rect([left - 2., top + 2., width + 4., 95.], [0., 0., 0., 0.09]);
@@ -352,7 +352,7 @@ impl State {
         let options = self.people();
         let h = options.len().div_ceil(2) as f32 * 42. + 12.;
         let panel = [13., 152., 336., h];
-        f.begin_overlay();
+        f.begin_modal();
         hot(b, SCREEN, Control::Dismiss);
         f.rect([11., 151., 340., h + 5.], color(p.soft, 0.22));
         f.rect(panel, color(p.paper, 1.));

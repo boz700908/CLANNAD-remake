@@ -143,6 +143,14 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 }
 
 impl Ui {
+    pub(super) fn native_legacy_path(&self)->String {self.legacy_import.root.clone()}
+    pub(super) fn apply_native_legacy_path(&mut self,value:String) {
+        if matches!(self.legacy_import.stage,Stage::Editing) {
+            self.legacy_import.root=value;
+            self.legacy_import.note.clear();
+            self.legacy_import.input_focused=false;
+        }
+    }
     pub(super) fn accessibility_legacy_reveal(&mut self, id: &str) {
         match &mut self.legacy_import.stage {
             Stage::Preview(preview) => {
@@ -252,6 +260,8 @@ impl Ui {
     }
 
     pub(super) fn legacy_import_control(&mut self, control: Control) -> Signal {
+        if matches!(control,Control::Focus)
+            && self.native_input_action(&Action::LegacyImport(Control::Focus)) {return Signal::None;}
         let state = &mut self.legacy_import;
         if state.running() {
             return Signal::None;
@@ -1232,6 +1242,53 @@ mod tests {
         assert_eq!(ui.director.snapshot(), before);
         std::fs::remove_dir_all(path).ok();
     }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_import_modal_excludes_background_text_from_every_entry_and_stage() {
+        for from_extras in [false, true] {
+            let (mut ui, path) = super::super::tests::temporary_ui(if from_extras {
+                "a11y-import-extras-background"
+            } else { "a11y-import-first-background" });
+            ui.settings.no_window_animation = true;
+            if from_extras {
+                ui.perform(Action::Open(View::Extras));
+                ui.extras.progress = 1.;
+                ui.frame();
+                ui.perform(Action::Open(View::LegacyImport));
+            } else { ui.offer_legacy_import(); }
+            for stage in 0..3 {
+                if stage == 1 {
+                    ui.legacy_import.stage = Stage::Preview(Box::new(Preview {
+                        plan: ImportPlan { slots: vec![PlanSlot { source_index: 7, ..Default::default() }], ..Default::default() },
+                        selected: Default::default(), occupied: Default::default(), scroll: 0,
+                        focused: None, save_root: "savedata_zh".into(), stats: None, retry: false,
+                    }));
+                } else if stage == 2 {
+                    ui.legacy_import.stage = Stage::Done { failures: vec![(7, "导入失败说明".into())], scroll: 0 };
+                }
+                let frame = ui.frame();
+                let foreground = frame.accessible_modal_start.expect("import modal boundary");
+                for text in &frame.text[..foreground] {
+                    assert!(!ui.accessibility.targets().iter().any(|target|
+                        target.id == format!("screen/text/{}", text.id)),
+                        "outer text leaked into import stage {stage}: {}", text.id);
+                }
+                assert!(ui.accessibility.targets().iter().all(|target| {
+                    ui.buttons.iter().any(|button| button.semantic.as_ref().is_some_and(|(id,_)| *id==target.id))
+                        || frame.text[foreground..].iter().any(|text| target.id==format!("screen/text/{}",text.id))
+                        || target.id=="screen/status"
+                }), "only current modal controls and descriptions are navigable");
+                for _ in 0..ui.accessibility.targets().len()+2 {
+                    ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+                    assert!(ui.accessibility.navigation_focus().is_some());
+                    assert_eq!(ui.view, View::LegacyImport);
+                }
+            }
+            ui.perform(Action::Back);
+            assert_eq!(ui.view, if from_extras { View::Extras } else { View::Title });
+            std::fs::remove_dir_all(path).ok();
+        }
+    }
     use clannad_legacy::plan::PlanSlot;
 
     #[test]
@@ -1458,7 +1515,7 @@ mod tests {
 }
 
 fn paper_card(frame: &mut Frame, y: f32, height: f32) {
-    frame.begin_overlay();
+    frame.begin_modal();
     frame.rect([0., 0., 1280., 720.], [0.07, 0.20, 0.16, 0.06]);
     // A few translucent expanded rectangles give the card its quiet paper shadow.
     for (spread, alpha) in [(18., 0.018), (12., 0.025), (7., 0.035), (3., 0.045)] {

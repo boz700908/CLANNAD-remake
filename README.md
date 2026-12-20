@@ -241,6 +241,7 @@ NRO 和精简 NSP 使用 SD 卡上 `switch/clannad-remake/` 下并排的 `data/`
 
 ## 贡献者与致谢
 
+- **[boz700908](https://github.com/boz700908)**　无障碍适配、交互方案与测试
 - **makabaka11（Retr0）**　iPad 移植与打包
 - **niceboat0**　Nintendo Switch 移植、手柄与存档支持
 - **GTA5-NX**　Switch 启动与资源加载优化

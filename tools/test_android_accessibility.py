@@ -35,7 +35,7 @@ def main():
 
     def foreground():
         state = adb("shell", "dumpsys", "activity", "activities")
-        return "\n".join(line.strip() for line in state.splitlines() if re.search(r"(?:topResumedActivity|mResumedActivity):", line))
+        return "\n".join(line.strip() for line in state.splitlines() if re.search(r"(?:topResumedActivity|mResumedActivity)[=:]", line))
 
     before = foreground()
     readers = hashlib.sha256(adb("shell", "settings", "get", "secure", "enabled_accessibility_services").encode()).hexdigest()

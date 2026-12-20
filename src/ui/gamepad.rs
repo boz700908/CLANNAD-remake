@@ -110,6 +110,7 @@ impl Ui {
         false
     }
     pub fn gamepad(&mut self, event: Event) -> Signal {
+        if self.native_input.active() {return Signal::None;}
         if self.accessibility_input_blocked()
             && matches!(
                 event,

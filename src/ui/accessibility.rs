@@ -301,6 +301,7 @@ impl Default for State {
     }
 }
 impl State {
+    pub(super) fn is_suspended(&self)->bool {self.suspended}
     pub(super) fn navigation_focus(&self) -> Option<&str> {
         self.pending_focus.as_deref().or(self.focus.as_deref())
     }
@@ -329,6 +330,19 @@ impl State {
 mod tests {
     use super::super::tests::temporary_ui;
     use super::*;
+    #[test]
+    fn accessibility_native_setup_feedback_does_not_unsuspend_story_or_require_original_audio() {
+        let (mut ui,path)=temporary_ui("a11y-setup-feedback-gate");
+        ui.accessibility_context(true,false);
+        assert!(ui.accessibility.is_suspended());
+        for kind in [0,1,2,0] {
+            ui.accessibility_setup_feedback(kind,true);
+            assert!(ui.take_accessibility_vibration().is_some());
+            assert!(ui.accessibility.is_suspended());
+            assert!(!ui.audio.speaking());
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
     #[test]
     fn accessibility_resource_verification_and_native_windows_keep_underlying_pages_silent() {
         let (mut ui, path) = temporary_ui("a11y-resource-output-owner");
@@ -2679,11 +2693,26 @@ impl Ui {
     pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
         self.accessibility.vibration.take()
     }
+    pub(crate) fn accessibility_setup_feedback(&mut self, kind:u8, gamepad:bool) {
+        if !cfg!(feature="accessibility") {return;}
+        self.accessibility_note_input();
+        if gamepad { self.controller.presentation.pad(); }
+        else { self.controller.presentation.keyboard_mouse(); }
+        self.audio.apply_settings(&self.settings.audio);
+        #[cfg(not(test))]
+        self.audio.open_feedback_device();
+        // The setup page owns these events while story input and narration
+        // deliberately remain suspended until original resources are ready.
+        self.accessibility_emit_feedback(kind);
+    }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
-        use clannad_remake::accessibility::feedback::{Feedback, HapticDevice};
         if self.accessibility.suspended {
             return;
         }
+        self.accessibility_emit_feedback(kind);
+    }
+    pub(super) fn accessibility_emit_feedback(&mut self, kind: u8) {
+        use clannad_remake::accessibility::feedback::{Feedback, HapticDevice};
         let feedback = Feedback::from_kind(kind);
         if !cfg!(feature = "accessibility")
             || (feedback.activation()
@@ -3021,6 +3050,7 @@ impl Ui {
         }
     }
     pub fn accessibility_suspend(&mut self, suspended: bool) {
+        let suspended=suspended || self.native_input.active();
         if !cfg!(feature = "accessibility") {
             return;
         }
@@ -3061,13 +3091,14 @@ impl Ui {
                 .buttons
                 .iter()
                 .any(|button| matches!(button.action, Action::HistoryLanguage(_)));
-        // Use the renderer's foreground boundary: popup labels must not absorb
-        // text from the covered album, even when their rectangles overlap.
-        let foreground_start = if gallery_picker || history_language_picker {
-            frame.overlay_start.map_or(0, |(_, text)| text)
-        } else {
-            0
-        };
+        // Every renderer-owned modal defines its foreground boundary. This
+        // also covers import cards, settings popups and future dialogs; text
+        // left visible behind the modal must never become a focus stop.
+        let foreground_start = frame.accessible_modal_start.unwrap_or_else(|| {
+            if gallery_picker || history_language_picker {
+                frame.overlay_start.map_or(0, |(_, text)| text)
+            } else { 0 }
+        });
         self.accessibility.disabled.clear();
         let previous_notice = std::mem::take(&mut self.accessibility.page_notice);
         if let Some(name) = self.accessibility_body() {
@@ -3229,7 +3260,7 @@ impl Ui {
                 });
             }
         }
-        if self.view == View::Achievements {
+        if self.view == View::Achievements && frame.accessible_modal_start.is_none() {
             let mut rows = self.accessibility_achievement_targets();
             targets.retain(|t| {
                 !matches!(

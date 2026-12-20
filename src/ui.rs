@@ -45,6 +45,7 @@ mod settings_input;
 mod stage;
 mod text;
 mod timeline;
+pub(crate) mod native_input;
 mod title;
 mod toast;
 mod true_credits;
@@ -197,6 +198,7 @@ impl Button {
     }
 }
 pub struct Ui {
+    native_input: native_input::State,
     accessibility: accessibility::State,
     pub engine: Engine,
     pub audio: Audio,
@@ -396,6 +398,7 @@ impl Ui {
         let music_room = music_room::State::load(&save_dir);
         let mut ui = Self {
             accessibility: Default::default(),
+            native_input: Default::default(),
             cg_gallery: cg_gallery::State::load(&save_dir),
             achievements: achievements::State::load(&save_dir, &story_progress),
             legacy_import: Default::default(),
@@ -800,7 +803,9 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
+        if self.native_input.active() && !matches!(action, Action::Quit) { return Signal::None; }
         self.accessibility_before_action(&action);
+        if self.native_input_action(&action) { return Signal::None; }
         if self.loader.busy() {
             match action {
                 Action::Back => {
@@ -1483,14 +1488,13 @@ impl Ui {
     }
 
     pub fn update(&mut self) {
+        self.poll_native_input();
         self.accessibility_tick();
         if self.poll_load() {
             return;
         }
         self.poll_timeline_import();
         self.poll_timeline_entry();
-        #[cfg(target_os = "android")]
-        self.poll_timeline_search();
         #[cfg(target_os = "android")]
         if let Some(notice) = crate::render::hd_art::android::take_notice() {
             if notice.enable {

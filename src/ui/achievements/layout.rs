@@ -748,7 +748,7 @@ impl Ui {
             && let Some(item) = state.selected()
         {
             self.buttons.clear();
-            f.begin_overlay();
+            f.begin_modal();
             f.rect([0., 0., 1280., 720.], color([16, 44, 37], 0.95));
             image(f, item, [160., 75., 960., 540.]);
             title(

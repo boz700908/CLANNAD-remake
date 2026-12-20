@@ -25,6 +25,7 @@ impl Ui {
     }
 
     pub(crate) fn begin_font_size_edit(&mut self) {
+        if self.native_input_action(&Action::FontSizeInput) {return;}
         let target = self.font_edit_target;
         let original = self.font_preferences.size(target);
         self.font_size_editor = Some(SizeEditor {
@@ -51,6 +52,7 @@ impl Ui {
     }
 
     pub(crate) fn type_font_size(&mut self, text: &str) {
+        if self.native_input.active() {return;}
         let digits: String = text.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
             return;

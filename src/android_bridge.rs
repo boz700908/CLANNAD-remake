@@ -46,6 +46,13 @@ pub(crate) fn with_env<T>(f: impl FnOnce(&mut JNIEnv, &GlobalRef) -> Result<T>) 
     result
 }
 
+pub(crate) fn prepare_exit() {
+    let _ = with_env(|env, activity| {
+        env.call_method(activity.as_obj(), "a11yPrepareExit", "()V", &[])?;
+        Ok(())
+    });
+}
+
 /// Keep a Rust worker attached across a batch of document operations.
 /// Nested with_env calls still release their local references after each call.
 pub(crate) fn attach_worker() -> Result<jni::AttachGuard<'static>> {

@@ -30,9 +30,43 @@ public final class AccessibilityContractTests extends Instrumentation {
             throw new SecurityException("Headless test never starts reader services");
         }
     }
+    private void checkImmediateReaderRestore() throws Exception {
+        Field requested = AccessibilityBridge.class.getDeclaredField("requestedReaders");
+        requested.setAccessible(true);
+        for (int operation = 0; operation < 5; ++operation) {
+            final int currentOperation = operation;
+            Recorder recorder = new Recorder(getTargetContext());
+            AccessibilityBridge bridge = new AccessibilityBridge(recorder, false);
+            runOnMainSync(() -> {
+                try {
+                    @SuppressWarnings("unchecked")
+                    java.util.Set<String> readers = (java.util.Set<String>) requested.get(bridge);
+                    readers.add("org.example.recordedreader");
+                    switch (currentOperation) {
+                        case 0: bridge.resumed(false); break;
+                        case 1: bridge.focused(false); break;
+                        case 2: bridge.beginNativeWindow(); break;
+                        case 3: bridge.readerHandoff(false); break;
+                        default: bridge.close(); break;
+                    }
+                    // No waitForIdleSync: restore must be sent within this
+                    // callback, before NativeActivity can block or kill it.
+                    check(recorder.broadcasts.size() == 4, "reader restore is synchronous on UI thread");
+                    Intent[] expected = AccessibilityBridge.readerBroadcasts("org.example.recordedreader", true);
+                    for (int i = 0; i < expected.length; ++i)
+                        check(expected[i].getAction().equals(recorder.broadcasts.get(i).getAction()), "restore action before teardown");
+                    check(readers.isEmpty(), "restored ownership retired once");
+                } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+            });
+            bridge.close();
+            waitForIdleSync();
+            check(recorder.broadcasts.size() == 4, "duplicate exit callbacks do not repeat restoration");
+        }
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            checkImmediateReaderRestore();
             for (boolean restore : new boolean[] {false, true}) {
                 Intent[] intents = AccessibilityBridge.readerBroadcasts("org.example.reader", restore);
                 check(intents.length == 4, "broadcast count");

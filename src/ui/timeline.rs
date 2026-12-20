@@ -1,5 +1,3 @@
-#[cfg(target_os = "android")]
-mod android_search;
 mod canvas;
 mod compact;
 mod entry;
@@ -1005,6 +1003,7 @@ impl Ui {
         }
     }
     pub(super) fn timeline_control(&mut self, c: Control) {
+        if self.native_input_action(&Action::Timeline(c.clone())) {return;}
         let report = matches!(
             c,
             Control::Unfinished | Control::Favorites | Control::Shield | Control::DetailPage(_)
@@ -1067,15 +1066,8 @@ impl Ui {
                     e.blur();
                 } else {
                     let select_all = matches!(c, Control::SearchIcon) && !e.query.is_empty();
-                    #[cfg(target_os = "android")]
-                    if let Err(error) = android_search::open(&e.query, select_all) {
-                        self.notify(format!("无法打开输入框：{error}"));
-                    }
-                    #[cfg(not(target_os = "android"))]
-                    {
-                        e.focused = true;
-                        e.select_all = select_all;
-                    }
+                    e.focused = true;
+                    e.select_all = select_all;
                 }
             }
             Control::EraseQuery => s.clear_query(&self.engine, !cfg!(target_os = "android")),
@@ -1225,6 +1217,12 @@ impl Ui {
         if let Some(control) = report {
             self.accessibility_timeline_state(&control);
         }
+    }
+    pub(super) fn native_timeline_query(&self)->String { self.timeline.explore.query.clone() }
+    pub(super) fn apply_native_timeline_query(&mut self,value:&str) {
+        self.timeline.explore.select_all=true;
+        self.timeline_insert(value);
+        self.timeline_blur();
     }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
         if (key == &Key::Character("/".into()) && !self.timeline_search_active())

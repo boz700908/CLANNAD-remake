@@ -33,6 +33,7 @@ public final class GameActivity extends NativeActivity {
     public synchronized int a11yStatus(long id){return accessibility==null?AccessibilityBridge.FAILED:accessibility.status(id);}
     public synchronized void a11yStop(){if(accessibility!=null)accessibility.stop();}
     public void a11yReaderHandoff(boolean enabled){if(accessibility!=null)accessibility.readerHandoff(enabled);}
+    public void a11yPrepareExit(){if(accessibility!=null)accessibility.close();}
     public String a11yClipboard(){
         android.content.ClipData clip=getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
         return clip==null||clip.getItemCount()==0?"":clip.getItemAt(0).coerceToText(this).toString();
@@ -135,31 +136,40 @@ public final class GameActivity extends NativeActivity {
     public void chooseOriginalArtDirectory() { originalAudio.chooseArt(); }
     public void rememberOriginalArtDirectory(String uri) { originalAudio.rememberArt(uri); }
     static native void originalArtPicked(String uri, String error);
-    private static native void submitTimelineSearch(String text);
-    private android.app.AlertDialog timelineSearch;
+    private static native void submitGameText(long ticket, boolean accepted, String text);
+    private android.app.AlertDialog textDialog;
 
-    public void editTimelineSearch(String query, boolean selectAll) {
+    public void editGameText(long ticket, String title, String prompt, String initial,
+                             String confirm, int limit, boolean numeric) {
         runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || timelineSearch != null) return;
+            if (isFinishing() || isDestroyed() || textDialog != null) {
+                submitGameText(ticket, false, "");
+                return;
+            }
             android.widget.EditText input = new android.widget.EditText(this);
             input.setSingleLine(true);
-            input.setContentDescription("搜索场景、人物或台词");
-            input.setHint("搜索场景、人物或台词");
-            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            input.setContentDescription(prompt);
+            input.setHint(prompt);
+            if (numeric) input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
                     | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
-            input.setText(query);
-            if (selectAll) input.selectAll();
-            else input.setSelection(input.length());
+            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(limit)});
+            input.setText(initial);
+            input.selectAll();
+            final boolean[] submitted = {false};
 
             android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                    .setTitle("搜索时间线")
+                    .setTitle(title)
+                    .setMessage(prompt)
                     .setView(input)
                     .setNegativeButton("取消", null)
-                    .setPositiveButton("搜索", (d, which) -> submitTimelineSearch(input.getText().toString()))
+                    .setPositiveButton(confirm, (d, which) -> {
+                        submitted[0] = true;
+                        submitGameText(ticket, true, input.getText().toString());
+                    })
                     .create();
             input.setOnEditorActionListener((v, action, key) -> {
-                if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE
                         && (key == null || key.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER)) {
                     return false;
                 }
@@ -168,12 +178,22 @@ public final class GameActivity extends NativeActivity {
                 }
                 return true;
             });
-            dialog.setOnDismissListener(d -> {timelineSearch=null;a11yNativeWindow(false);});
-            timelineSearch = dialog;
-            dialog.show();
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-            input.requestFocus();
+            dialog.setOnDismissListener(d -> {
+                textDialog = null;
+                if (!submitted[0]) submitGameText(ticket, false, "");
+                a11yNativeWindow(false);
+            });
+            textDialog = dialog;
             a11yNativeWindow(true);
+            try {
+                dialog.show();
+                dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                input.requestFocus();
+            } catch (RuntimeException unavailable) {
+                textDialog = null;
+                a11yNativeWindow(false);
+                submitGameText(ticket, false, "");
+            }
         });
     }
 
@@ -367,11 +387,18 @@ public final class GameActivity extends NativeActivity {
     }
 
     @Override
+    public void finish() {
+        // Release game-owned touch exploration before native teardown starts.
+        if (accessibility != null) accessibility.resumed(false);
+        super.finish();
+    }
+
+    @Override
     protected void onDestroy() {
+        if(accessibility!=null)accessibility.close();
         // Wake winit before NativeActivity waits for the Rust thread to return.
         requestExit();
-        if(accessibility!=null)accessibility.close();
-        if (timelineSearch != null) timelineSearch.dismiss();
+        if (textDialog != null) textDialog.dismiss();
         subscreen.stop();
         getSystemService(InputManager.class).unregisterInputDeviceListener(controllerListener);
         originalAudio.close();

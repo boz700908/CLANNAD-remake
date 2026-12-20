@@ -328,6 +328,11 @@ impl Ui {
             f.rect([x, 429., 1., 19.], color([135, 148, 132], 0.45));
         }
 
+        let accessibility_credit = f.text.len();
+        label(f, "无障碍适配与测试", 628., 464., 14., DEFAULT_FAMILY, GOLD);
+        label(f, "boz700908", 790., 464., 17., GARAMOND, INK);
+        group(f, &mut self.buttons, "accessibility", accessibility_credit);
+
         if ms > 460 {
             // This map follows each pen stroke, including the two dots written last.
             let progress = ((ms - 460) as f32 / 3220.).min(1.);

@@ -1,0 +1,341 @@
+//! Standard operating-system text dialogs. Pages supply explicit purpose,
+//! initial value and limits; cancellation never changes the page's model.
+use std::sync::{Mutex, OnceLock, atomic::{AtomicU64, Ordering}, mpsc};
+use std::collections::HashMap;
+use super::{Action,Ui,View,FontTarget};
+
+#[derive(Clone,Copy,Debug,PartialEq)]
+enum Target { Timeline,Review,FontQuery,FontSize(FontTarget),LegacyPath }
+struct Pending { job:Job,target:Target,view:View,focus:Option<String>,was_suspended:bool }
+#[derive(Default)]
+pub(super) struct State { pending:Option<Pending> }
+impl State {pub fn active(&self)->bool {self.pending.is_some()} }
+
+impl Ui {
+    fn native_input_spec(&self,action:&Action)->Option<(Target,Dialog)> {
+        use super::timeline::Control as Timeline;
+        let (target,title,prompt,value,limit)=match action {
+            Action::Timeline(Timeline::Search|Timeline::SearchIcon)=>
+                (Target::Timeline,"搜索时间线","搜索场景、人物或台词",self.native_timeline_query(),80),
+            Action::ReviewSearch=>(Target::Review,"搜索章节","搜索章节、片段或 CG",self.native_review_query(),80),
+            Action::FontSearch=>(Target::FontQuery,"搜索字体","搜索中文名或英文名",self.native_font_query(),80),
+            Action::FontSizeInput=>(Target::FontSize(self.font_edit_target),"输入字号","输入要使用的字号",(self.font_preferences.size(self.font_edit_target) as u32).to_string(),3),
+            Action::LegacyImport(super::legacy_import::Control::Focus)=>
+                (Target::LegacyPath,"原存档位置","输入原版安装目录或存档文件夹",self.native_legacy_path(),4096),
+            _=>return None,
+        };
+        let mut dialog=Dialog::text(title,prompt,value,limit);
+        if matches!(target,Target::Timeline|Target::Review|Target::FontQuery) {dialog.confirm="搜索".into();}
+        dialog.numeric=matches!(target,Target::FontSize(_));
+        Some((target,dialog))
+    }
+    pub(super) fn native_input_action(&mut self,action:&Action)->bool {
+        // Model/IME unit tests do not open OS windows. The request/result
+        // pipeline is tested separately with an injected channel result.
+        if cfg!(test) {return false;}
+        let Some((target,dialog))=self.native_input_spec(action) else {return false;};
+        self.clear_held_inputs();
+        let was_suspended=self.accessibility.is_suspended();
+        self.accessibility_suspend(true);
+        let focus=self.accessibility.navigation_focus().map(str::to_owned);
+        match open(dialog) {
+            Ok(job)=>self.native_input.pending=Some(Pending{job,target,view:self.view,focus,was_suspended}),
+            Err(error)=>{self.accessibility_suspend(was_suspended);self.notify(error);}
+        }
+        true
+    }
+    pub(crate) fn poll_native_input(&mut self) {
+        let Some(result)=self.native_input.pending.as_mut().and_then(|pending|pending.job.poll()) else {return;};
+        let pending=self.native_input.pending.take().unwrap();
+        self.accessibility_suspend(pending.was_suspended);
+        if self.view!=pending.view {return;}
+        match result {
+            Ok(Some(value))=>self.apply_native_input(pending.target,value),
+            Ok(None)=>{},
+            Err(error)=>self.notify(error),
+        }
+        if let Some(focus)=pending.focus {self.accessibility_focus(&focus);}
+        self.reset_frame_clock();
+    }
+    fn apply_native_input(&mut self,target:Target,value:String) {
+        match target {
+            Target::Timeline=>self.apply_native_timeline_query(&value),
+            Target::Review=>self.apply_native_review_query(value),
+            Target::FontQuery=>self.apply_native_font_query(value),
+            Target::LegacyPath=>self.apply_native_legacy_path(value),
+            Target::FontSize(target)=>{
+                match value.parse::<u8>() {
+                    Ok(size) if (crate::fonts::MIN_FONT_SIZE..=crate::fonts::MAX_FONT_SIZE).contains(&size)=>{
+                        self.font_preferences.set_size(target,f32::from(size));
+                        self.font_preview_target=Some(target);
+                        self.save_font_preferences();
+                    }
+                    _=>self.notify(format!("字号须在 {} 到 {} 之间",crate::fonts::MIN_FONT_SIZE,crate::fonts::MAX_FONT_SIZE)),
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct Dialog {
+    pub title: String,
+    pub prompt: String,
+    pub value: String,
+    pub confirm: String,
+    pub max_chars: usize,
+    pub numeric: bool,
+}
+impl Dialog {
+    pub fn text(title: &str, prompt: &str, value: String, max_chars: usize) -> Self {
+        Self { title: title.into(), prompt: prompt.into(), value,
+            confirm: "确定".into(), max_chars, numeric: false }
+    }
+    fn validate(&self, value: String) -> Result<String, String> {
+        if value.chars().count() > self.max_chars || value.chars().any(char::is_control) {
+            return Err("输入内容超出长度限制或含有无效字符".into());
+        }
+        if self.numeric && (value.is_empty() || !value.chars().all(|ch| ch.is_ascii_digit())) {
+            return Err("请输入有效的数字".into());
+        }
+        Ok(value)
+    }
+}
+pub(crate) type ResultValue = Result<Option<String>, String>;
+type Sender = mpsc::Sender<ResultValue>;
+static NEXT: AtomicU64 = AtomicU64::new(1);
+static WAITING: OnceLock<Mutex<HashMap<u64,Sender>>> = OnceLock::new();
+fn waiting() -> &'static Mutex<HashMap<u64,Sender>> { WAITING.get_or_init(Default::default) }
+pub(crate) struct Job {
+    id: u64,
+    dialog: Dialog,
+    receive: mpsc::Receiver<ResultValue>,
+}
+impl Job {
+    pub fn poll(&mut self) -> Option<ResultValue> {
+        match self.receive.try_recv() {
+            Ok(Ok(Some(value))) => Some(self.dialog.validate(value).map(Some)),
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(_) => Some(Err("输入窗口已关闭，请重新打开".into())),
+        }
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) { waiting().lock().unwrap_or_else(|e|e.into_inner()).remove(&self.id); }
+}
+fn complete(id: u64, result: ResultValue) {
+    if let Some(sender) = waiting().lock().unwrap_or_else(|e|e.into_inner()).remove(&id) {
+        let _ = sender.send(result);
+    }
+    #[cfg(target_os="android")]
+    crate::runtime::wake_android();
+}
+pub(crate) fn open(dialog: Dialog) -> Result<Job,String> {
+    let id=NEXT.fetch_add(1,Ordering::Relaxed);
+    let (send,receive)=mpsc::channel();
+    waiting().lock().unwrap_or_else(|e|e.into_inner()).insert(id,send);
+    let job=Job { id, dialog: dialog.clone(), receive };
+    platform_open(id,dialog)?;
+    Ok(job)
+}
+
+#[cfg(any(target_os="windows",target_os="linux",target_os="macos"))]
+fn platform_open(id:u64,dialog:Dialog)->Result<(),String> {
+    std::thread::Builder::new().name("native-text-dialog".into()).spawn(move || {
+        complete(id,desktop(&dialog));
+    }).map_err(|_|"无法打开系统输入窗口".to_owned())?;
+    Ok(())
+}
+
+#[cfg(target_os="windows")]
+fn desktop(dialog:&Dialog)->ResultValue {
+    use std::{io::Write,os::windows::process::CommandExt,process::{Command,Stdio}};
+    let mut process=Command::new("powershell.exe")
+        .args(["-NoLogo","-NoProfile","-NonInteractive","-STA","-Command",include_str!("native_input/windows.ps1")])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|_|"无法打开系统输入窗口".to_owned())?;
+    process.stdin.take().unwrap().write_all(&serde_json::to_vec(dialog).unwrap())
+        .map_err(|_|"无法初始化系统输入窗口".to_owned())?;
+    let output=process.wait_with_output().map_err(|_|"系统输入窗口未返回结果".to_owned())?;
+    if !output.status.success() { return Err("系统输入窗口无法使用".into()); }
+    #[derive(serde::Deserialize)] struct Answer { accepted:bool,value:String }
+    let answer:Answer=serde_json::from_slice(&output.stdout).map_err(|_|"无法读取输入结果".to_owned())?;
+    Ok(answer.accepted.then_some(answer.value))
+}
+#[cfg(target_os="macos")]
+fn desktop(dialog:&Dialog)->ResultValue {
+    use std::process::Command;
+    let script=r#"on run argv
+try
+set answer to display dialog (item 2 of argv) with title (item 1 of argv) default answer (item 3 of argv) buttons {"取消", item 4 of argv} default button 2 cancel button 1
+return text returned of answer
+on error number -128
+error number 1000
+end try
+end run"#;
+    let output=Command::new("osascript").args(["-e",script,"--",&dialog.title,&dialog.prompt,&dialog.value,&dialog.confirm]).output()
+        .map_err(|_|"无法打开系统输入窗口".to_owned())?;
+    if !output.status.success() {
+        if String::from_utf8_lossy(&output.stderr).contains("1000") {return Ok(None);}
+        return Err("系统输入窗口无法使用".into());
+    }
+    Ok(Some(String::from_utf8(output.stdout).map_err(|_|"无法读取输入结果".to_owned())?.trim_end_matches(['\r','\n']).into()))
+}
+#[cfg(target_os="linux")]
+fn desktop(dialog:&Dialog)->ResultValue {
+    use std::process::Command;
+    let escaped=dialog.prompt.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;");
+    let zenity=Command::new("zenity").args(["--entry",&format!("--title={}",dialog.title),
+        &format!("--text={escaped}"),&format!("--entry-text={}",dialog.value),
+        &format!("--ok-label={}",dialog.confirm),"--cancel-label=取消"]).output();
+    let output=match zenity {
+        Ok(value)=>value,
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound=>Command::new("kdialog")
+            .args(["--title",&dialog.title,"--inputbox",&dialog.prompt,&dialog.value]).output()
+            .map_err(|_|"系统输入对话框不可用，请安装 zenity 或 kdialog".to_owned())?,
+        Err(_)=>return Err("无法打开系统输入窗口".into()),
+    };
+    if output.status.code()==Some(1) { return Ok(None); }
+    if !output.status.success() {return Err("系统输入窗口无法使用".into());}
+    Ok(Some(String::from_utf8(output.stdout).map_err(|_|"无法读取输入结果".to_owned())?.trim_end_matches(['\r','\n']).into()))
+}
+
+#[cfg(target_os="android")]
+fn platform_open(id:u64,dialog:Dialog)->Result<(),String> {
+    use jni::objects::JValue;
+    crate::android_bridge::with_env(|env,activity| {
+        let title=env.new_string(&dialog.title)?;
+        let prompt=env.new_string(&dialog.prompt)?;
+        let value=env.new_string(&dialog.value)?;
+        let confirm=env.new_string(&dialog.confirm)?;
+        env.call_method(activity,"editGameText","(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IZ)V",
+            &[JValue::Long(id as i64),JValue::Object(&title),JValue::Object(&prompt),JValue::Object(&value),JValue::Object(&confirm),
+            JValue::Int(dialog.max_chars as i32),JValue::Bool(dialog.numeric.into())])?;
+        Ok(())
+    }).map_err(|_|"无法打开系统输入窗口".to_owned())
+}
+#[cfg(target_os="android")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_springhill_clannadremake_GameActivity_submitGameText(
+    mut env:jni::JNIEnv,_:jni::objects::JClass,id:jni::sys::jlong,accepted:jni::sys::jboolean,value:jni::objects::JString
+) {
+    let result=if accepted==0 {Ok(None)} else {
+        env.get_string(&value).map(|s|Some(String::from(s))).map_err(|_|"无法读取输入结果".into())
+    };
+    complete(id as u64,result);
+}
+
+#[cfg(target_os="ios")]
+fn platform_open(id:u64,dialog:Dialog)->Result<(),String> {
+    use std::ffi::{CString,c_char};
+    unsafe extern "C" {fn clannad_native_text(title:*const c_char,prompt:*const c_char,value:*const c_char,confirm:*const c_char,limit:usize,numeric:bool,ticket:u64);}
+    let strings=[dialog.title,dialog.prompt,dialog.value,dialog.confirm].into_iter()
+        .map(CString::new).collect::<Result<Vec<_>,_>>().map_err(|_|"输入内容无效".to_owned())?;
+    unsafe{clannad_native_text(strings[0].as_ptr(),strings[1].as_ptr(),strings[2].as_ptr(),strings[3].as_ptr(),dialog.max_chars,dialog.numeric,id);}
+    Ok(())
+}
+#[cfg(target_os="ios")]
+#[unsafe(no_mangle)]
+extern "C" fn clannad_native_text_result(id:u64,status:i32,value:*const std::ffi::c_char) {
+    let result=match status {
+        0=>Ok(None),
+        1 if !value.is_null()=>unsafe{std::ffi::CStr::from_ptr(value)}.to_str().map(|s|Some(s.into())).map_err(|_|"无法读取输入结果".into()),
+        _=>Err("无法打开系统输入窗口".into()),
+    };
+    complete(id,result);
+}
+#[cfg(target_os="horizon")]
+fn platform_open(id:u64,dialog:Dialog)->Result<(),String> {
+    use std::ffi::{CString,CStr,c_char};
+    unsafe extern "C" {fn nxshim_text_input(title:*const c_char,prompt:*const c_char,initial:*const c_char,confirm:*const c_char,limit:u32,numeric:bool,output:*mut u8,capacity:usize)->i32;}
+    let strings=[dialog.title,dialog.prompt,dialog.value,dialog.confirm].into_iter()
+        .map(CString::new).collect::<Result<Vec<_>,_>>().map_err(|_|"输入内容无效".to_owned())?;
+    let mut buffer=vec![0u8;dialog.max_chars.saturating_mul(4)+1];
+    let status=unsafe{nxshim_text_input(strings[0].as_ptr(),strings[1].as_ptr(),strings[2].as_ptr(),strings[3].as_ptr(),dialog.max_chars as u32,dialog.numeric,buffer.as_mut_ptr(),buffer.len())};
+    complete(id,match status {
+        0=>Ok(None),
+        1=>CStr::from_bytes_until_nul(&buffer).ok().and_then(|s|s.to_str().ok()).map(|s|Some(s.into())).ok_or("无法读取输入结果".into()),
+        _=>Err("无法打开系统键盘".into()),
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_dialog_results_preserve_unicode_cancellation_and_request_identity() {
+        let dialog=Dialog::text("标题","提示","原值".into(),8);
+        let (sender,receive)=mpsc::channel();
+        let id=NEXT.fetch_add(1,Ordering::Relaxed);
+        waiting().lock().unwrap().insert(id,sender);
+        let mut job=Job{id,dialog:dialog.clone(),receive};
+        complete(id+1000,Ok(Some("不属于本请求".into())));
+        assert!(job.poll().is_none());
+        complete(id,Ok(Some("中文 日本語".into())));
+        assert_eq!(job.poll(),Some(Ok(Some("中文 日本語".into()))));
+        assert_eq!(dialog.value,"原值");
+        let mut number=dialog;number.numeric=true;
+        assert!(number.validate("12a".into()).is_err());
+        assert!(number.validate("20".into()).is_ok());
+    }
+    #[test]
+    fn native_input_commits_only_its_target_and_cancel_restores_focus_and_navigation() {
+        let (mut ui,path)=super::super::tests::temporary_ui("native-input-transaction");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.frame();
+        for accepted in [true,false] {
+            let (target,dialog)=ui.native_input_spec(&Action::FontSizeInput).unwrap();
+            let old=ui.font_preferences.size(ui.font_edit_target);
+            let focus=ui.accessibility.navigation_focus().map(str::to_owned);
+            let id=NEXT.fetch_add(1,Ordering::Relaxed);
+            let (send,receive)=mpsc::channel();
+            waiting().lock().unwrap().insert(id,send);
+            ui.accessibility_suspend(true);
+            ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:focus.clone(),was_suspended:false});
+            assert!(ui.native_input.active());
+            let story=ui.director.snapshot();
+            ui.key_pressed(&winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
+            assert_eq!(ui.view,View::Settings);
+            complete(id,Ok(accepted.then(||"32".into())));
+            ui.poll_native_input();
+            assert!(!ui.native_input.active());
+            assert!(!ui.accessibility.is_suspended());
+            assert_eq!(ui.font_preferences.size(ui.font_edit_target),if accepted {32.}else{old});
+            assert_eq!(ui.director.snapshot(),story);
+            assert_eq!(ui.accessibility.navigation_focus(),focus.as_deref());
+        }
+        for action in [Action::ReviewSearch,Action::FontSearch,Action::Timeline(super::super::timeline::Control::Search),Action::LegacyImport(super::super::legacy_import::Control::Focus)] {
+            let (_,spec)=ui.native_input_spec(&action).expect("every editable entry has a standard dialog");
+            assert!(!spec.title.is_empty()&&!spec.prompt.is_empty()&&!spec.confirm.is_empty());
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn native_input_keeps_story_and_other_page_models_untouched_until_confirmed() {
+        let (mut ui,path)=super::super::tests::temporary_ui("native-input-no-leak");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.frame();
+        let story=ui.director.snapshot();
+        let query=ui.native_font_query();
+        let (target,dialog)=ui.native_input_spec(&Action::FontSearch).unwrap();
+        let id=NEXT.fetch_add(1,Ordering::Relaxed);
+        let (send,receive)=mpsc::channel();waiting().lock().unwrap().insert(id,send);
+        ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:None,was_suspended:false});
+        ui.type_font_query("must-not-leak");
+        ui.search_preedit("no".into());
+        ui.type_font_size("99");
+        assert_eq!(ui.native_font_query(),query);
+        complete(id,Ok(Some("family query".into())));
+        ui.poll_native_input();
+        assert_eq!(ui.native_font_query(),"family query");
+        assert_eq!(ui.director.snapshot(),story);
+        std::fs::remove_dir_all(path).ok();
+    }
+}
