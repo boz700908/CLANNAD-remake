@@ -234,13 +234,12 @@ pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
         .id
         .strip_prefix("settings/choice/")
         .unwrap_or(&target.id);
-    let related_label = text.id.ends_with("_label")
-        && target.name.contains(&text.value)
-        && (text.rect[1] + text.rect[3] * 0.5 - target.rect[1] - target.rect[3] * 0.5).abs() < 25.;
+    let related_label = text.id == Ui::settings_control_label_id(widget);
     target.id == text.id
         || target.id.strip_suffix("_slider") == Some(text.id.as_str())
         || text.id.strip_suffix("_value") == Some(widget)
         || text.id.strip_suffix("_label") == Some(widget)
+        || text.id.strip_suffix("_heading") == Some(widget)
         || related_label
         || (matches!(
             target.action,

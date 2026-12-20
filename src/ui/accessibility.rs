@@ -2349,6 +2349,88 @@ mod tests {
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
+    fn accessibility_settings_duck_slider_and_section_rows_follow_the_screen() {
+        let (mut ui, path) = temporary_ui("a11y-settings-row-order");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(2));
+        ui.frame();
+
+        let toggle = ui
+            .accessibility
+            .targets
+            .iter()
+            .find(|target| target.id == "settings/choice/bgm_ducking")
+            .expect("music ducking toggle focus");
+        let duck = ui
+            .accessibility
+            .targets
+            .iter()
+            .find(|target| {
+                matches!(
+                    target.action,
+                    Action::Slider(settings_input::SliderTarget::Duck)
+                )
+            })
+            .expect("music ducking slider focus");
+        assert!(duck.name.starts_with("配音时音乐音量"), "{}", duck.name);
+        assert!(duck.name.contains("75%"), "{}", duck.name);
+        assert!(duck.rect[0] > toggle.rect[0]);
+        assert!(!duck.name.contains("开启") && !duck.name.contains("关闭"), "{}", duck.name);
+        assert!(!ui.accessibility.targets.iter().any(|target| {
+            target.id.starts_with("screen/text/audio_label")
+        }));
+
+        let visible: Vec<_> = ui
+            .accessibility
+            .targets
+            .iter()
+            .filter(|target| target.rect[2] > 0. && target.rect[3] > 0.)
+            .collect();
+        for pair in visible.windows(2) {
+            let a = pair[0].rect;
+            let b = pair[1].rect;
+            assert!(
+                a[1] < b[1] - 18.
+                    || (a[1] - b[1]).abs() <= 18. && a[0] <= b[0],
+                "settings focus order is not screen order: {:?} then {:?}",
+                pair[0].id,
+                pair[1].id
+            );
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
+    fn accessibility_settings_field_headings_and_audition_captions_are_unambiguous() {
+        let (mut ui, path) = temporary_ui("a11y-field-heading-ownership");
+        ui.settings.no_window_animation = true;
+        let mut frame = Frame::default();
+        frame.text("retained_label", "保留音量", [100., 100., 150., 30.], 18., INK);
+        frame.text("other_toggle", "开启", [300., 100., 70., 30.], 18., INK);
+        assert_eq!(
+            Ui::settings_control_heading(&frame, "retained"),
+            Some("保留音量".into())
+        );
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(2));
+        let frame = ui.frame();
+        for (index, caption) in ["试听音乐", "试听语音", "试听音乐与语音"].iter().enumerate() {
+            let id = format!("audio_preview{index}");
+            assert_eq!(frame.text.iter().find(|text| text.id == id).unwrap().value, *caption);
+            assert_eq!(ui.accessibility.targets.iter().find(|target| target.id == id).unwrap().name, *caption);
+        }
+        ui.perform(Action::SettingsTab(4));
+        ui.controller.system_pad = true;
+        let frame = ui.frame();
+        for id in ["pc_deadzone", "pc_scroll"] {
+            let caption = frame.text.iter().find(|text| text.id == format!("{id}_heading")).unwrap();
+            let target = ui.accessibility.targets.iter().find(|target| target.id == id).unwrap();
+            assert!(target.name.starts_with(&caption.value), "{}", target.name);
+            assert!(!ui.accessibility.targets.iter().any(|target| target.id == format!("screen/text/{id}_heading")));
+        }
+        std::fs::remove_dir_all(path).ok();
+    }
+    #[test]
     fn timeline_tab_changes_regions_and_arrows_stay_inside_details() {
         let (mut ui, path) = temporary_ui("a11y-timeline-regions");
         ui.settings.no_window_animation = true;
