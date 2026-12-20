@@ -151,6 +151,9 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 }
 
 impl Ui {
+    pub(super) fn native_legacy_path(&self)->String {self.legacy_import.root.clone()}
+    pub(super) fn apply_native_legacy_path(&mut self,value:String) {if matches!(self.legacy_import.stage,Stage::Editing){self.legacy_import.root=value;self.legacy_import.note.clear();self.legacy_import.input_focused=false;}}
+
     pub(super) fn accessibility_legacy_row_key(&mut self, id: &str, key: &Key) -> Option<String> {
         let delta = match key {
             Key::Named(NamedKey::ArrowUp) => -1,
@@ -268,6 +271,7 @@ impl Ui {
     }
 
     pub(super) fn legacy_import_control(&mut self, control: Control) -> Signal {
+        if matches!(control,Control::Focus) && self.native_input_action(&Action::LegacyImport(Control::Focus)) {return Signal::None;}
         let state = &mut self.legacy_import;
         if state.running() {
             return Signal::None;
