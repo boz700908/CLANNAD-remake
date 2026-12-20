@@ -167,7 +167,7 @@ def bundle(app, library, native, simulator, version, build, audio, accessibility
     av = audio / "install"
     host = [flag for name in HOST_FRAMEWORKS for flag in ("-framework", name)]
     run("xcrun", "--sdk", sdk, "clang", *flags,
-        str(PACKAGING / "main.m"), str(PACKAGING / "setup.m"), str(PACKAGING / "opening.c"), str(PACKAGING / "movie.c"),
+        str(PACKAGING / "main.m"), str(PACKAGING / "setup.m"), str(PACKAGING / "native_input.m"), str(PACKAGING / "opening.c"), str(PACKAGING / "movie.c"),
         "-I" + str(av / "include"), str(library),
         *[str(av / "lib" / f"lib{name}.a") for name in ("avformat", "avcodec", "swscale", "avutil")],
         "-o", str(app / EXECUTABLE), *link_flags(native), *host, "-Wl,-dead_strip")
