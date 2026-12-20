@@ -241,6 +241,8 @@ NRO 和精简 NSP 使用 SD 卡上 `switch/clannad-remake/` 下并排的 `data/`
 
 ## 贡献者与致谢
 
+- **[boz700908](https://github.com/boz700908)**　无障碍适配、交互方案与测试
+
 - **makabaka11（Retr0）**　iPad 移植与打包
 - **niceboat0**　Nintendo Switch 移植、手柄与存档支持
 - **GTA5-NX**　Switch 启动与资源加载优化
@@ -271,3 +273,8 @@ NRO 和精简 NSP 使用 SD 卡上 `switch/clannad-remake/` 下并排的 `data/`
 [switch]: https://github.com/MuRongxin/CLANNAD-remake/tree/switch_platform
 [macos-guide]: https://github.com/MuRongxin/CLANNAD-remake/blob/macos_platform/packaging/macos/README.md
 [switch-guide]: https://github.com/MuRongxin/CLANNAD-remake/blob/switch_platform/switch/README.md
+
+
+## 构建与发行
+
+普通版和无障碍版使用相同的应用标识、版本号、程序名、包内目录、签名身份和存档位置；无障碍版只启用 `accessibility` feature。发行附件文件名加 `-accessibility` 以便同时提供两版。Windows 使用 `tools/package.py --profile release`，安卓使用 `packaging/android/build.py --profile android --release-key`；无障碍版追加 `--accessibility`。六个平台构建、系统对话框和发行检查见 [`docs/build-release.md`](docs/build-release.md)。
