@@ -999,7 +999,10 @@ impl Ui {
                     e.select_all = matches!(c, Control::SearchIcon) && !e.query.is_empty();
                 }
             }
-            Control::EraseQuery => s.clear_query(&self.engine, true),
+            Control::EraseQuery => {
+                s.clear_query(&self.engine, false);
+                self.timeline_control(Control::Search);
+            }
             Control::Unfinished | Control::Favorites => {
                 s.show_results();
                 let filter = if matches!(c, Control::Favorites) {

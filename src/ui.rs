@@ -737,7 +737,6 @@ impl Ui {
     pub fn perform(&mut self, action: Action) -> Signal {
         if self.native_input.active() && !matches!(action, Action::Quit) { return Signal::None; }
         self.accessibility_before_action(&action);
-        if self.native_input_action(&action) { return Signal::None; }
         if self.loader.busy() {
             match action {
                 Action::Back => {
@@ -1079,6 +1078,9 @@ impl Ui {
             Action::Load(slot) => self.load_progress(self.slot(slot)),
             Action::Auto => {
                 self.automatic = !self.automatic;
+                if self.automatic {
+                    self.accessibility_resume_auto();
+                }
                 self.toast = Some((
                     if self.automatic {
                         "自动阅读已开启"
@@ -1344,6 +1346,10 @@ impl Ui {
     }
     pub fn update(&mut self) {
         self.poll_native_input();
+        if self.native_input.active() {
+            self.reset_frame_clock();
+            return;
+        }
         self.accessibility_tick();
         if self.poll_load() {
             return;

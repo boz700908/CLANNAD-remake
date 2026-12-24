@@ -825,6 +825,7 @@ impl ApplicationHandler for App {
         }
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.ui.poll_native_input();
         self.poll_gamepads(events);
         if self.smoke && self.smoke_started.elapsed() > Duration::from_secs(60) {
             self.error = Some("游戏烟雾测试超时，已退出，避免测试进程持续运行。".into());

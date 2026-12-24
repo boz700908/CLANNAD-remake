@@ -1522,7 +1522,7 @@ fn contains(rect: Rect, p: (f32, f32)) -> bool {
     p.0 >= rect[0] && p.1 >= rect[1] && p.0 < rect[0] + rect[2] && p.1 < rect[1] + rect[3]
 }
 pub(super) fn paper_card(frame: &mut Frame, y: f32, height: f32) {
-    frame.begin_overlay();
+    frame.begin_modal();
     frame.rect([0., 0., 1280., 720.], [0.07, 0.20, 0.16, 0.06]);
     // A few translucent expanded rectangles give the card its quiet paper shadow.
     for (spread, alpha) in [(18., 0.018), (12., 0.025), (7., 0.035), (3., 0.045)] {

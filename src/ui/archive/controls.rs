@@ -526,7 +526,7 @@ impl Ui {
             return;
         };
         self.buttons.clear();
-        f.begin_overlay();
+        f.begin_modal();
         f.rect([0., 0., 1280., 720.], [0.005, 0.017, 0.038, 0.48]);
         let p = self.menu.palette;
         let saving = self.view == View::Save;

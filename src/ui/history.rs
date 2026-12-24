@@ -779,7 +779,7 @@ impl Ui {
         }
         if h.languages_open {
             self.buttons.clear();
-            f.begin_overlay();
+            f.begin_modal();
             self.buttons
                 .push(Button::new([0., 0., 1280., 720.], Action::HistoryLanguages));
             let area = LANGUAGE_MENU;

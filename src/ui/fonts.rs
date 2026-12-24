@@ -577,7 +577,7 @@ impl Ui {
             .push(Button::new([0., 0., 1280., 720.], Action::CloseFontColor));
         self.buttons
             .push(Button::new([340., 220., 600., 366.], Action::Ignore));
-        frame.begin_overlay();
+        frame.begin_modal();
         frame.rect([0., 0., 1280., 720.], [0.02, 0.04, 0.06, 0.35]);
         frame.rect([340., 220., 600., 366.], [0.97, 0.96, 0.92, 1.]);
         frame.text(

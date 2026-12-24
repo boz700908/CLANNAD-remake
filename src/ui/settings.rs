@@ -33,6 +33,7 @@ pub enum SettingChange {
     DuckVolume(f32),
     MuteUnfocused,
     ContinueVoice,
+    WaitForVoice,
     CharacterVolume(usize, f32),
     CharacterEnabled(usize),
     GamepadDeadzone(f32),
@@ -499,6 +500,20 @@ impl Ui {
             18.,
             MUTED,
         );
+        if cfg!(feature = "accessibility") {
+            f.text(
+                "wait_for_voice_label",
+                "朗读正文前等待配音",
+                [835., 577., 198., 30.],
+                17.,
+                MUTED,
+            );
+            self.settings_toggle(
+                f, "wait_for_voice", 1037., 568.,
+                self.settings.accessibility_wait_for_voice,
+                SettingChange::WaitForVoice,
+            );
+        }
     }
     pub(super) fn settings_scene_image(&self, f: &mut Frame, rect: Rect, preview_art: bool) {
         let [x, y, w, h] = rect;
