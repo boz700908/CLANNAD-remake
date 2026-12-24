@@ -2,6 +2,7 @@
 //! the script clock can pause, seek or fast-forward independently.
 use super::{Action, FontTarget, Frame, Ui, View, contains, text::LanguageBlock};
 
+const EDGE: [f32; 4] = [0., 680., 1280., 40.];
 const EDGE_HEIGHT: f32 = 40.;
 const LAYOUT_MS: u64 = 240;
 

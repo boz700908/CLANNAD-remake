@@ -133,7 +133,7 @@ pub(super) struct Input {
 
 pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) -> io::Result<()> {
     let folder = stage.path();
-    let remaining: u64 = files
+    let _remaining: u64 = files
         .iter()
         .map(|f| f.stamp.bytes)
         .sum();
