@@ -1070,7 +1070,10 @@ impl Ui {
                     e.select_all = select_all;
                 }
             }
-            Control::EraseQuery => s.clear_query(&self.engine, !cfg!(target_os = "android")),
+            Control::EraseQuery => {
+                s.clear_query(&self.engine, false);
+                self.timeline_control(Control::Search);
+            }
             Control::Unfinished | Control::Favorites => {
                 s.show_results();
                 let filter = if matches!(c, Control::Favorites) {

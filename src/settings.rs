@@ -56,6 +56,8 @@ pub struct Settings {
     /// 副屏没挂上、或这里关掉，上屏照旧画完整的对白框——单屏机永远走这条。
     pub subscreen_reader: bool,
     pub accessibility_reader_handoff: bool,
+    /// Preserve the original voice before narrating the displayed dialogue.
+    pub accessibility_wait_for_voice: bool,
     /// 副屏纸面的取色方式，见 [`SubscreenTheme`]。
     pub subscreen_theme: SubscreenTheme,
     pub skip_unread: bool,
@@ -86,6 +88,7 @@ impl Default for Settings {
             show_date: true,
             subscreen_reader: true,
             accessibility_reader_handoff:true,
+            accessibility_wait_for_voice: true,
             subscreen_theme: SubscreenTheme::Auto,
             skip_unread: false,
             mark_choices: true,
@@ -173,6 +176,14 @@ pub struct ReadProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn voice_wait_setting_migrates_and_round_trips_without_losing_opt_out() {
+        let default: Settings = serde_json::from_str("{}").unwrap();
+        assert!(default.accessibility_wait_for_voice);
+        let settings: Settings = serde_json::from_str(r#"{"accessibility_wait_for_voice":false}"#).unwrap();
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(!restored.accessibility_wait_for_voice);
+    }
     #[test]
     fn spoiler_protection_defaults_on_and_respects_explicit_opt_out() {
         assert!(Settings::default().hide_spoilers);

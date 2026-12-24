@@ -6,9 +6,13 @@ use super::{Action,Ui,View,FontTarget};
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 enum Target { Timeline,Review,FontQuery,FontSize(FontTarget),LegacyPath }
-struct Pending { job:Job,target:Target,view:View,focus:Option<String>,was_suspended:bool }
+struct Pending { job:Job,target:Target,view:View,focus:Option<String> }
 #[derive(Default)]
-pub(super) struct State { pending:Option<Pending> }
+pub(super) struct State {
+    pending:Option<Pending>,
+    #[cfg(test)]
+    intercept_requests:bool,
+}
 impl State {pub fn active(&self)->bool {self.pending.is_some()} }
 
 impl Ui {
@@ -30,31 +34,41 @@ impl Ui {
         Some((target,dialog))
     }
     pub(super) fn native_input_action(&mut self,action:&Action)->bool {
-        // Model/IME unit tests do not open OS windows. The request/result
-        // pipeline is tested separately with an injected channel result.
-        if cfg!(test) {return false;}
+        // Legacy model/IME tests keep their inline editor. Transaction tests
+        // exercise these same production entry points with a queued OS reply.
+        #[cfg(test)]
+        if !self.native_input.intercept_requests {return false;}
         let Some((target,dialog))=self.native_input_spec(action) else {return false;};
         self.clear_held_inputs();
-        let was_suspended=self.accessibility.is_suspended();
-        self.accessibility_suspend(true);
         let focus=self.accessibility.navigation_focus().map(str::to_owned);
-        match open(dialog) {
-            Ok(job)=>self.native_input.pending=Some(Pending{job,target,view:self.view,focus,was_suspended}),
-            Err(error)=>{self.accessibility_suspend(was_suspended);self.notify(error);}
+        #[cfg(test)]
+        let request:Result<Job,String>=Ok(enqueue(dialog));
+        #[cfg(not(test))]
+        let request=open(dialog);
+        match request {
+            Ok(job)=>{
+                self.native_input.pending=Some(Pending{job,target,view:self.view,focus});
+                self.accessibility_update_suspension();
+            }
+            Err(error)=>self.notify(error),
         }
         true
     }
     pub(crate) fn poll_native_input(&mut self) {
         let Some(result)=self.native_input.pending.as_mut().and_then(|pending|pending.job.poll()) else {return;};
         let pending=self.native_input.pending.take().unwrap();
-        self.accessibility_suspend(pending.was_suspended);
-        if self.view!=pending.view {return;}
-        match result {
-            Ok(Some(value))=>self.apply_native_input(pending.target,value),
-            Ok(None)=>{},
-            Err(error)=>self.notify(error),
+        // Apply while game narration is still suspended. Only the fresh model
+        // and restored focus may be announced when ownership returns to us.
+        if self.view==pending.view {
+            match result {
+                Ok(Some(value))=>self.apply_native_input(pending.target,value),
+                Ok(None)=>{},
+                Err(error)=>self.notify(error),
+            }
+            if let Some(focus)=pending.focus {self.accessibility_focus(&focus);}
         }
-        if let Some(focus)=pending.focus {self.accessibility_focus(&focus);}
+        self.clear_held_inputs();
+        self.accessibility_update_suspension();
         self.reset_frame_clock();
     }
     fn apply_native_input(&mut self,target:Target,value:String) {
@@ -131,12 +145,15 @@ fn complete(id: u64, result: ResultValue) {
     #[cfg(target_os="android")]
     crate::runtime::wake_android();
 }
-pub(crate) fn open(dialog: Dialog) -> Result<Job,String> {
+fn enqueue(dialog:Dialog)->Job {
     let id=NEXT.fetch_add(1,Ordering::Relaxed);
     let (send,receive)=mpsc::channel();
     waiting().lock().unwrap_or_else(|e|e.into_inner()).insert(id,send);
-    let job=Job { id, dialog: dialog.clone(), receive };
-    platform_open(id,dialog)?;
+    Job { id, dialog, receive }
+}
+pub(crate) fn open(dialog: Dialog) -> Result<Job,String> {
+    let job=enqueue(dialog);
+    platform_open(job.id,job.dialog.clone())?;
     Ok(job)
 }
 
@@ -266,6 +283,58 @@ fn platform_open(id:u64,dialog:Dialog)->Result<(),String> {
 mod tests {
     use super::*;
     #[test]
+    fn native_input_clear_search_reopens_the_standard_transaction() {
+        let (mut ui,path)=super::super::tests::temporary_ui("native-input-clear-search");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::Timeline));
+        ui.native_input.intercept_requests=true;
+        ui.perform(Action::Timeline(super::super::timeline::Control::Search));
+        let id=ui.native_input.pending.as_ref().unwrap().job.id;
+        complete(id,Ok(Some("古河".into())));
+        ui.poll_native_input();
+        assert_eq!(ui.native_timeline_query(),"古河");
+        assert!(!ui.text_search_active());
+        ui.perform(Action::Timeline(super::super::timeline::Control::EraseQuery));
+        let pending=ui.native_input.pending.as_ref().expect("clear search fell back to the inline editor");
+        assert!(pending.job.dialog.value.is_empty());
+        assert!(!ui.text_search_active());
+        complete(pending.job.id,Ok(None));
+        ui.poll_native_input();
+        assert!(ui.native_timeline_query().is_empty());
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.perform(Action::FontSearch);
+        let id=ui.native_input.pending.as_ref().unwrap().job.id;
+        complete(id,Ok(Some("Noto".into())));
+        ui.poll_native_input();
+        assert_eq!(ui.native_font_query(),"Noto");
+        assert!(!ui.native_input.active());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn native_input_freezes_story_and_never_overrides_external_suspension() {
+        let (mut ui,path)=super::super::tests::temporary_ui("native-input-focus-ownership");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Jump("hill.question".into()));
+        let (target,dialog)=ui.native_input_spec(&Action::FontSearch).unwrap();
+        let id=NEXT.fetch_add(1,Ordering::Relaxed);
+        let (send,receive)=mpsc::channel();
+        waiting().lock().unwrap().insert(id,send);
+        ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:None});
+        ui.accessibility_update_suspension();
+        let before=ui.director.snapshot();
+        ui.last_tick=std::time::Instant::now()-std::time::Duration::from_secs(10);
+        ui.update();
+        assert_eq!(ui.director.snapshot(),before);
+        ui.accessibility_suspend(true);
+        complete(id,Ok(None));
+        ui.poll_native_input();
+        assert!(ui.accessibility.is_suspended());
+        ui.accessibility_suspend(false);
+        assert!(!ui.accessibility.is_suspended());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
     fn native_dialog_results_preserve_unicode_cancellation_and_request_identity() {
         let dialog=Dialog::text("标题","提示","原值".into(),8);
         let (sender,receive)=mpsc::channel();
@@ -295,8 +364,8 @@ mod tests {
             let id=NEXT.fetch_add(1,Ordering::Relaxed);
             let (send,receive)=mpsc::channel();
             waiting().lock().unwrap().insert(id,send);
-            ui.accessibility_suspend(true);
-            ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:focus.clone(),was_suspended:false});
+            ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:focus.clone()});
+            ui.accessibility_update_suspension();
             assert!(ui.native_input.active());
             let story=ui.director.snapshot();
             ui.key_pressed(&winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
@@ -327,7 +396,7 @@ mod tests {
         let (target,dialog)=ui.native_input_spec(&Action::FontSearch).unwrap();
         let id=NEXT.fetch_add(1,Ordering::Relaxed);
         let (send,receive)=mpsc::channel();waiting().lock().unwrap().insert(id,send);
-        ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:None,was_suspended:false});
+        ui.native_input.pending=Some(Pending{job:Job{id,dialog,receive},target,view:ui.view,focus:None});
         ui.type_font_query("must-not-leak");
         ui.search_preedit("no".into());
         ui.type_font_size("99");

@@ -260,7 +260,9 @@ impl Ui {
     }
 
     pub(super) fn legacy_import_control(&mut self, control: Control) -> Signal {
-        if matches!(control,Control::Focus)
+        if !self.legacy_import.running()
+            && (matches!(control,Control::Focus)
+                || (!cfg!(target_os="android") && matches!(control,Control::Browse)))
             && self.native_input_action(&Action::LegacyImport(Control::Focus)) {return Signal::None;}
         let state = &mut self.legacy_import;
         if state.running() {
@@ -323,6 +325,13 @@ impl Ui {
     pub(super) fn legacy_import_key(&mut self, key: &Key) -> Option<Signal> {
         use NamedKey::*;
         let ctrl = self.settings_ctrl();
+        if matches!(self.legacy_import.stage, Stage::Editing)
+            && (matches!(key, Key::Named(Tab))
+                || (ctrl && matches!(key,Key::Character(text) if text.eq_ignore_ascii_case("v"))))
+            && self.native_input_action(&Action::LegacyImport(Control::Focus))
+        {
+            return Some(Signal::None);
+        }
         let state = &mut self.legacy_import;
         if state.running() {
             return Some(Signal::None);

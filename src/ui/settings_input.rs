@@ -354,6 +354,7 @@ impl Ui {
                 self.settings.wheel_advance = d.wheel_advance;
                 self.settings.show_date = d.show_date;
                 self.settings.audio.continue_voice = d.audio.continue_voice;
+                self.settings.accessibility_wait_for_voice = d.accessibility_wait_for_voice;
             }
             ResetScope::Page(2) => {
                 self.settings.audio.volumes = d.audio.volumes;

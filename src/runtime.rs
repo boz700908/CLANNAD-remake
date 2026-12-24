@@ -411,7 +411,7 @@ impl ApplicationHandler for App {
             WindowEvent::Occluded(value) => {
                 self.occluded = value;
                 #[cfg(not(target_os = "android"))]
-                self.ui.accessibility_suspend(value);
+                self.ui.accessibility_suspend(value || self.renderer.as_ref().is_none_or(|r| !r.window.has_focus()));
                 #[cfg(target_os = "android")]
                 self.sync_android_accessibility();
                 self.next_frame = Instant::now();

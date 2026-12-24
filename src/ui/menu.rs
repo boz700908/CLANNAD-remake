@@ -79,6 +79,7 @@ struct Layer {
     quads: Vec<Quad>,
     text: Vec<Text>,
     overlay: Option<(usize, usize)>,
+    modal: Option<usize>,
     pause: bool,
     stationary: Option<(usize, usize)>,
 }
@@ -795,6 +796,7 @@ impl Ui {
                 quads: f.quads.split_off(start.0),
                 text: f.text.split_off(start.1),
                 overlay,
+                modal: f.accessible_modal_start.take().map(|text| text - start.1),
                 pause: self.view == View::Pause,
                 stationary: self
                     .menu
@@ -859,6 +861,9 @@ impl Ui {
 impl Layer {
     fn paint(&self, f: &mut Frame, amount: f32, transform: SurfaceTransform, outgoing: bool) {
         let start = (f.quads.len(), f.text.len());
+        if !outgoing {
+            f.accessible_modal_start = self.modal.map(|text| start.1 + text);
+        }
         if let Some((q, t)) = self.overlay {
             f.overlay_start = Some((start.0 + q, start.1 + t));
         }

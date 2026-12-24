@@ -352,6 +352,7 @@ impl Ui {
     pub(super) fn clear_review_query(&mut self) {
         self.review_browser.query.clear();
         self.review_query_changed();
+        self.focus_review_search();
     }
     pub(super) fn native_review_query(&self)->String {self.review_browser.query.clone()}
     pub(super) fn apply_native_review_query(&mut self,value:String) {

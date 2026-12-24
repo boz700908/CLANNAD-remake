@@ -82,6 +82,10 @@ impl Ui {
             ContinueVoice => {
                 self.settings.audio.continue_voice = !self.settings.audio.continue_voice
             }
+            WaitForVoice => {
+                self.settings.accessibility_wait_for_voice =
+                    !self.settings.accessibility_wait_for_voice;
+            }
             CharacterVolume(character, delta) => {
                 if let Some(volume) = self.settings.audio.character_volumes.get_mut(character) {
                     *volume += delta;
