@@ -486,21 +486,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires CLANNAD_TRANSFER_INSTALL with original saves and CLANNAD_TRANSFER_PROFILE"]
     fn portable_directory_round_trip() -> Result<()> {
-        let (Some(root), Some(profile)) = (
-            std::env::var_os("CLANNAD_TRANSFER_INSTALL"),
-            std::env::var_os("CLANNAD_TRANSFER_PROFILE"),
-        ) else {
-            return Ok(());
-        };
-        let root = PathBuf::from(root);
-        let profile = PathBuf::from(profile);
+        let root = PathBuf::from(std::env::var_os("CLANNAD_TRANSFER_INSTALL")
+            .context("set CLANNAD_TRANSFER_INSTALL to the matching original installation/save source")?);
+        let profile = PathBuf::from(std::env::var_os("CLANNAD_TRANSFER_PROFILE")
+            .context("set CLANNAD_TRANSFER_PROFILE to a current remake story save directory")?);
+        let source = std::env::var_os("CLANNAD_LEGACY_SAVES").map(PathBuf::from)
+            .unwrap_or_else(|| root.clone());
         let mut engine = Engine::embedded()?;
         engine.bind_text(&clannad_legacy::local_text::Catalogue::load(&root, || {
             false
         })?)?;
         let mut director = Director::embedded()?;
-        let mut data = Export::prepare(&root, None, profile, &engine.story.id, &director)?;
+        let mut data = Export::prepare(&source, Some(&root), profile, &engine.story.id, &director)?;
         data.bind(&engine);
         for row in &data.rows {
             eprintln!(

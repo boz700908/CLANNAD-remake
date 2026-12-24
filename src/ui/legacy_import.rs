@@ -135,6 +135,7 @@ impl Default for State {
 }
 
 impl State {
+    pub(super) fn native_window_open(&self) -> bool { self.picker.is_some() }
     fn path_title(&self) -> &'static str {
         match self.stage {
             Stage::Installation => "选择原版存档来源",
@@ -331,8 +332,7 @@ impl Ui {
 
     pub(super) fn legacy_import_control(&mut self, control: Control) -> Signal {
         if !self.legacy_import.running()
-            && (matches!(control,Control::Focus)
-                || (!cfg!(target_os="android") && matches!(control,Control::Browse)))
+            && matches!(control,Control::Focus)
             && self.native_input_action(&Action::LegacyImport(Control::Focus)) {return Signal::None;}
         let state = &mut self.legacy_import;
         if state.running() {
@@ -472,6 +472,7 @@ impl Ui {
             }
             Control::Apply => self.legacy_import_apply(),
         }
+        self.accessibility_update_suspension();
         Signal::None
     }
 
@@ -741,22 +742,22 @@ impl Ui {
     pub(super) fn legacy_import_tick(&mut self) {
         self.poll_export();
         let state = &mut self.legacy_import;
-        if let Some(event) = state
+        if let Some(result) = state
             .picker
             .as_ref()
-            .and_then(|picker| picker.receiver.try_recv().ok())
+            .and_then(setup::Job::directory_result)
         {
             state.picker = None;
             if matches!(
                 state.stage,
                 Stage::Editing | Stage::Installation | Stage::Export(_)
             ) {
-                match event {
-                    setup::Event::Picked(Ok(Some(path))) => {
+                match result {
+                    Ok(Some(path)) => {
                         state.root = display_path(&path);
                         state.note.clear();
                     }
-                    setup::Event::Picked(Err(error)) => state.note = error,
+                    Err(error) => state.note = error,
                     _ => {}
                 }
             }
@@ -1463,6 +1464,31 @@ fn field_tail(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn interrupted_import_picker_restores_navigation_and_displays_the_error() {
+        use super::*;
+        let (mut ui,path)=super::super::tests::temporary_ui("import-picker-interruption");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(Control::Import));
+        ui.frame();
+        let (sender,receiver)=std::sync::mpsc::channel();
+        ui.legacy_import.picker=Some(setup::Job{receiver,cancel:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))});
+        drop(sender);
+        ui.accessibility_update_suspension();
+        assert!(ui.native_window_active());
+        ui.update();
+        assert!(!ui.native_window_active());
+        assert!(!ui.accessibility.is_suspended());
+        let frame=ui.frame();
+        assert!(frame.text.iter().any(|text|text.value.contains("中断")));
+        if cfg!(feature="accessibility") {
+            assert!(ui.accessibility.targets().iter().any(|target|target.name.contains("中断")));
+        }
+        ui.perform(Action::Back);
+        assert!(matches!(ui.legacy_import.stage,Stage::Home));
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[cfg(feature = "accessibility")]
     #[test]
     fn accessibility_all_transfer_stages_exclude_outer_and_outgoing_layers() {

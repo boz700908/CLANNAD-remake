@@ -255,6 +255,7 @@ pub(super) struct State {
     live_status: String,
     activation_feedback: bool,
     pending_controls: Vec<String>,
+    pending_notification: Option<String>,
     touch_target: Option<String>,
     pub(super) disabled: std::collections::HashSet<String>,
     line_changed: bool,
@@ -300,6 +301,7 @@ impl Default for State {
             live_status: String::new(),
             activation_feedback: false,
             pending_controls: Vec::new(),
+            pending_notification: None,
             touch_target: None,
             disabled: Default::default(),
             line_changed: true,
@@ -2054,6 +2056,28 @@ mod tests {
         );
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn accessibility_suspended_notifications_only_resume_the_latest_visible_result() {
+        let (mut ui,path)=temporary_ui("a11y-suspended-result");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::Settings));
+        ui.frame();
+        ui.accessibility_suspend(true);
+        ui.notify("过期结果");
+        ui.toast.as_mut().unwrap().1=Instant::now()-toast::LIFETIME-std::time::Duration::from_secs(1);
+        ui.accessibility.output.take_recorded();
+        ui.accessibility_suspend(false);
+        assert!(!spoken(&mut ui).iter().any(|text|text=="过期结果"));
+        ui.accessibility_suspend(true);
+        ui.notify("已被替代的结果");
+        ui.notify("目前屏幕上的结果");
+        ui.accessibility.output.take_recorded();
+        ui.accessibility_suspend(false);
+        let result=spoken(&mut ui);
+        assert!(!result.iter().any(|text|text=="已被替代的结果"));
+        assert_eq!(result.iter().filter(|text|text.as_str()=="目前屏幕上的结果").count(),1);
+        std::fs::remove_dir_all(path).unwrap();
+    }
     fn spoken(ui: &mut Ui) -> Vec<String> {
         ui.accessibility_test_complete_speech();
         ui.accessibility
@@ -2273,6 +2297,10 @@ mod tests {
     #[test]
     fn accessibility_art_style_confirm_and_arrows_share_the_same_field() {
         let (mut ui, path) = temporary_ui("a11y-art-style");
+        // Exercise cancelling the asynchronous scan. A system folder picker
+        // owns keyboard input until it returns; its isolation is tested in
+        // native_input instead of cancelling it through the covered page.
+        ui.artwork_directory(Some(&path));
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.frame();
@@ -2804,7 +2832,7 @@ mod tests {
 
 impl Ui {
     pub(crate) fn accessibility_input_blocked(&self) -> bool {
-        cfg!(feature = "accessibility") && self.accessibility.suspended
+        self.native_window_active() || (cfg!(feature = "accessibility") && self.accessibility.suspended)
     }
 
     pub(crate) fn accessibility_context(&mut self, active: bool, resources_ready: bool) {
@@ -3016,6 +3044,11 @@ impl Ui {
             self.accessibility_select(id.to_owned(), true);
         }
     }
+    pub(super) fn accessibility_request_focus(&mut self, id: String) {
+        if cfg!(feature = "accessibility") {
+            self.accessibility.pending_focus = Some(id);
+        }
+    }
     pub(super) fn accessibility_slider_name(target: settings_input::SliderTarget) -> String {
         use settings_input::SliderTarget as S;
         match target {
@@ -3088,7 +3121,9 @@ impl Ui {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        if !self.accessibility.suspended && !self.accessibility.refreshing {
+        if self.accessibility.suspended {
+            self.accessibility.pending_notification = Some(text.to_owned());
+        } else if !self.accessibility.refreshing {
             // Only the first result of an actual input interrupts. Async job
             // completion and other later status notifications wait in order.
             let now = self.accessibility.now();
@@ -3326,7 +3361,7 @@ impl Ui {
         self.accessibility_update_suspension();
     }
     pub(super) fn accessibility_update_suspension(&mut self) {
-        let suspended = self.accessibility.external_suspended || self.native_input.active();
+        let suspended = self.accessibility.external_suspended || self.native_window_active();
         if !cfg!(feature = "accessibility") {
             return;
         }
@@ -3349,14 +3384,26 @@ impl Ui {
             self.set_skip_held(false);
         }
         if !suspended {
+            // Only replay a notification still displayed by the game. Coalesce
+            // older background results, and keep it behind the restored focus.
+            let notification=self.accessibility.pending_notification.take().filter(|text| {
+                self.toast.as_ref().is_some_and(|(visible,since)| {
+                    visible==text && since.elapsed()<toast::LIFETIME
+                })
+            });
             self.accessibility_refresh();
             self.accessibility_announce();
+            if let Some(text)=notification {
+                let now=self.accessibility.now();
+                self.accessibility.output.automatic(text,now);
+            }
         }
     }
     pub(super) fn accessibility_frame(&mut self, frame: &mut Frame) {
         if !cfg!(feature = "accessibility") {
             return;
         }
+        self.accessibility_update_suspension();
         if menu::is_menu(self.view) && !self.menu.pointer_ready() {
             let a = &mut self.accessibility;
             if let Some(focus) = a.focus.take() { a.saved.insert(a.scope.clone(), focus); }
@@ -3877,6 +3924,7 @@ impl Ui {
                 binding_capture_focus = capture_focus;
             }
         }
+        let update_focus = self.accessibility_updates_control();
         let a = &mut self.accessibility;
         let old_index = a
             .targets
@@ -3898,6 +3946,16 @@ impl Ui {
             a.live_announced.clear();
             a.region_notice = self.view == View::Timeline;
             a.focus = a.saved.get(&a.scope).cloned();
+            if let Some(control) = update_focus {
+                a.focus = Some(control.id());
+            }
+            if a.focus.is_none()
+                && let Some(control) = self.art_editor.as_ref().and_then(art_editor::Editor::default_control)
+            {
+                a.focus = targets.iter().find(|target| {
+                    matches!(target.action, Action::Customize(candidate) if candidate == control)
+                }).map(|target| target.id.clone());
+            }
             if self.view == View::Title {
                 a.focus = Some(format!("title/{}", self.title.selection));
             }
@@ -4414,7 +4472,7 @@ impl Ui {
         Some(result)
     }
     pub(super) fn accessibility_key(&mut self, key: &Key) -> Option<Signal> {
-        if cfg!(feature = "accessibility") && self.accessibility.suspended {
+        if self.accessibility_input_blocked() {
             return Some(Signal::None);
         }
         if self.view == View::Play

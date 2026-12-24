@@ -588,6 +588,7 @@ impl Ui {
                 ))
     }
     pub fn pointer_moved(&mut self, pointer: (f32, f32)) {
+        if self.accessibility_input_blocked() { return; }
         if !self.controller.presentation.pointer(pointer) {
             return;
         }

@@ -160,6 +160,10 @@ python3 packaging/ios/build.py --accessibility
 | CLANNAD_TIMESTAMP_URL | 可选 Windows 签名时间戳服务，需要网络。 |
 | CLANNAD_ORIGINAL_GAME_DIR、CLANNAD_TEST_ORIGINAL、CLANNAD_ORIGINAL | 原版素材实测目录；tools/test_current_game.py --original 会为测试进程设置三者，不能假定其他电脑已有该环境。只用玩家授权的本地素材。 |
 | CLANNAD_NWA_REFERENCE_DECODER | 全量素材检查的独立 NWA 参考解码器，用于比较解码输出。通过测试脚本 --nwa-reference-decoder 显式指定，不能把本机二进制默认视作仓库依赖。 |
+| CLANNAD_LEGACY_SAVES | 当前原版存档目录，须有 global.sav 和至少一个编号 .sav；通过 --legacy-saves 指定。可与安装目录分开，不再要求私人 .legacy-ref 布局。 |
+| CLANNAD_LEGACY_INSTALL、CLANNAD_TRANSFER_INSTALL | 上述存档匹配的原版安装目录；测试入口会设置为 --original，用于现有导入/导出的兼容性检查。 |
+| CLANNAD_TRANSFER_PROFILE | 当前 remake 的故事存档子目录，须有可导出的有效存档；通过 --transfer-profile 指定。测试只在独立临时目录写入导出包。 |
+| CLANNAD_LEGACY_STEAM_STATS | 可选，原版 Steam 统计文件。显式设置后必须存在；未提供时检查成就不伪造时间。 |
 | CLANNAD_RELEASE_P12_BASE64、CLANNAD_RELEASE_PASSWORD | CI Secrets，不是开发二进制的编译前提，不能提交源码。 |
 | HTTP_PROXY、HTTPS_PROXY | 网络需要时设置；Git/Cargo/SDK Manager/npm/Homebrew 可能各有独立代理配置。 |
 
@@ -167,16 +171,20 @@ signing.json 包含 keystore、password_file、alias，相对路径按配置文�
 
 国内镜像只用于加速，需记录实际 Cargo source replacement 和代理；不提交含个人路径、账号、令牌的全局配置。报错应附分支提交、OS/架构、工具版本、完整命令和可选变量，隐藏密码令牌。
 
-本轮 Windows 主机使用 Rust 1.97.1、Python 3.14.7、Node.js 26.15.1；Android Java 检查使用 JDK 23，而 CI 仍使用 JDK 17。这些是实测环境记录，不是新增最低版本。本机 Cargo 全局配置将 crates.io 替换为 `sparse+https://rsproxy.cn/index/`，其他开发者可使用官方源；仓库内 `.cargo/config.toml` 的 Windows `+crt-static` 则会随 clone 生效。GitHub 连接需要加速时，本机使用系统代理 `127.0.0.1:2080`，此地址只属于本机，不是其他电脑的构建前提。
+本轮 Windows 主机使用 Rust 1.97.1、Python 3.14.7、Node.js 26.15.1；早期 Android Java 检查使用 JDK 23，随后本机 SDK/D8 特殊路径检查使用 PATH 中的 JDK 25.0.5.1，CI 仍使用 JDK 17。它们是分项实测记录，不是新增最低版本，也不代表三个 JDK 均完成了整包构建。本机 Cargo 全局配置将 crates.io 替换为 `sparse+https://rsproxy.cn/index/`，其他开发者可使用官方源；仓库内 `.cargo/config.toml` 的 Windows `+crt-static` 则会随 clone 生效。GitHub 连接需要加速时，本机使用系统代理 `127.0.0.1:2080`，此地址只属于本机，不是其他电脑的构建前提。
 
 本轮 SDL 的构建实际由 CMake crate 自动找到 Visual Studio 2022 Community 自带的 CMake/MSBuild，而非依赖 PATH 中的 `cmake`。本机另有 Python 安装的 CMake 3.31.6/Ninja 1.13.2，可按上文方法显式启用。没有安装 Visual Studio 对应组件的主机不能假定这种自动探测也会成功。
 
 需要当前原版素材的全量实测使用以下入口，并将示例路径替换成自己拥有且授权的目录/程序。此脚本包含被标注 ignored 的素材检查，普通 cargo test 不等价：
 
 ```text
-python tools/test_current_game.py --original /actual/game --nwa-reference-decoder /actual/decoder --tv-ending-cache /actual/writable/cache
+python tools/test_current_game.py --original /actual/game --nwa-reference-decoder /actual/decoder --tv-ending-cache /actual/writable/cache --legacy-saves /actual/original/saves --transfer-profile /actual/remake/story-saves
 ```
 
-尚未准备原版素材或参考解码器时，可编译和运行不依赖它们的检查，但必须记录素材实测未完成，不能删除测试或将其计为已通过。
+入口覆盖整个 Cargo workspace 的库、程序和已注册集成目标，包含需要真实数据的 ignored 检查。完整运行缺少存档输入会在启动 Cargo 前失败。单独使用 cargo test 时，真实存档检查会明确列为 ignored；用 --include-ignored 运行它们时缺少输入会失败，不再直接返回成功。各项数量依据当前输入和当前上游表核对，不假定开发者私人目录中的旧 41 槽存档。
+
+尚未准备原版素材、参考解码器或有效存档时，可用 --filter 运行不依赖缺失数据的专项，但必须记录完整实测未完成，不能删除测试或将其计为已通过。真实存档检查只读取源目录，导入、导出和冲突检查写入测试自己的临时目录；仍建议先保留玩家存档备份。
 
 构建文档验证、主机测试、原生编译、系统对话框实操、读屏听感、震动和全流程玩家验收分别记录，不能互相替代。普通/无障碍版须保持应用标识、版本、程序名、内部目录、存档和签名身份相同，仅附件名区分。新代码未重建和验收前，旧包不能证明通过。
+
+Windows 原生输入实测入口为 `python tools/check_native_input_windows.py`。它会运行 5 项真实 WinForms 检查，并以当前 Cargo.lock 的 windows-sys 版本临时编译同一生产生命周期模块；因此除了 Python/PowerShell 还需要 Rust/Cargo、MSVC 链接器，首次可能需要联网获取这两个小依赖。临时 target 目录由工具明确指定，不受个人 CARGO_TARGET_DIR 影响，测试后清理；不构建或复制游戏素材，也不代表读屏听感已验收。

@@ -41,7 +41,7 @@ fn refresh_icon(f: &mut Frame, x: f32, y: f32) {
 
 impl Ui {
     fn update_button(&mut self, f: &mut Frame, rect: Rect, control: Control, captions: &[&str]) {
-        let id = format!("updates/{control:?}");
+        let id = control.id();
         let mut button: Option<Button> = None;
         for text in f.text.iter_mut().filter(|text| captions.contains(&text.id.as_str())) {
             if let Some(button) = &mut button { button.add_caption(text); }

@@ -22,7 +22,7 @@ const PAUSE_MENU_FADE_MS: f32 = 250.;
 const MUSIC_PREVIEW_FADE_MS: f32 = 200.;
 const MUSIC_SWITCH_MS: f32 = 100.;
 
-// Clamp to the target so interrupted fades reverse from their current level.
+// Reuse CPyMO's interaction cues with per-clip loudness equalization.
 fn accessibility_clip(kind: u8) -> (&'static [u8], f32) {
     match kind {
         0 => (include_bytes!("../assets/accessibility/enter.wav"), 4.),
@@ -467,12 +467,12 @@ impl Audio {
                 .with_seekable(true)
                 .build();
             match source {
-                Ok(source) => {
+                Ok(mut source) => {
                     let player = Player::connect_new(device.mixer());
                     player.set_volume(self.music_output_gain());
                     if elapsed_ms > 0
                         && let Err(error) =
-                            player.try_seek(std::time::Duration::from_millis(elapsed_ms))
+                            source.try_seek(std::time::Duration::from_millis(elapsed_ms))
                     {
                         eprintln!("TV ending seek failed: {error}");
                     }
@@ -1258,8 +1258,9 @@ pub(crate) fn check_original_audio() -> anyhow::Result<()> {
         VOICE_IDS.len()
     );
     let mut ids: Vec<_> = (0..VOICE_CHARACTERS.len())
-        .filter_map(voice_preview_id)
-        .collect();
+        .map(|group| voice_preview_id(group).with_context(||
+            format!("Original character sample missing: {}", VOICE_CHARACTERS[group].name)))
+        .collect::<anyhow::Result<_>>()?;
     ids.extend(
         VOICE_IDS
             .iter()
@@ -1458,6 +1459,29 @@ fn effect_data(id: &str) -> Option<Cow<'static, [u8]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires the bundled TV ending soundtrack and an audio output device"]
+    fn tv_ending_restore_uses_the_saved_offset_without_restarting() -> anyhow::Result<()> {
+        let decoded = decode_audio(music_bytes(TV_ENDING))?;
+        let samples_per_second = u64::from(decoded.channels().get()) * u64::from(decoded.sample_rate().get());
+        let duration_ms = decoded.count() as u64 * 1000 / samples_per_second;
+        anyhow::ensure!(duration_ms > 1000, "bundled soundtrack is truncated");
+        let mut audio = Audio::inactive();
+        audio.open_feedback_device();
+        anyhow::ensure!(audio.available(), "audio output device unavailable");
+        audio.start_score(TV_ENDING, duration_ms - 150, false, 1.);
+        let player = audio.music.as_ref().context("restored movie player missing")?;
+        anyhow::ensure!(!player.empty(), "no restored audio was queued");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while !player.empty() {
+            anyhow::ensure!(std::time::Instant::now() < deadline,
+                "restoring near the end replayed the soundtrack from an earlier position");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires CLANNAD_TEST_ORIGINAL, an audio device and an isolated process"]

@@ -4,9 +4,10 @@ use crate::{
     render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE, TextStyle},
 };
 use std::{path::PathBuf, time::Instant};
-use unicode_segmentation::UnicodeSegmentation;
+use super::native_input;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
+const PATH_LABEL: &str = "原版游戏位置";
 const INPUT: Rect = [298., 220., 575., 56.];
 const ACCENT: [u8; 4] = [56, 98, 73, 255];
 const INK: [u8; 4] = [45, 66, 55, 255];
@@ -54,11 +55,7 @@ pub struct State {
     page_notice: String,
     notice_pending: bool,
     feedback: Option<u8>,
-    accessible_clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     path: String,
-    caret: usize,
-    anchor: Option<usize>,
-    preedit: String,
     focus: usize,
     window_focused: bool,
     modifiers: ModifiersState,
@@ -78,6 +75,7 @@ pub struct State {
     searching: bool,
     worker: Option<Job>,
     picker: Option<Job>,
+    input: Option<native_input::Job>,
     config: PathBuf,
     force: bool,
     import_audio: bool,
@@ -136,11 +134,7 @@ impl State {
             page_notice: String::new(),
             notice_pending: true,
             feedback: None,
-            accessible_clipboard: Default::default(),
-            caret: path.len(),
             path,
-            anchor: None,
-            preedit: String::new(),
             focus: 0,
             window_focused: true,
             modifiers: ModifiersState::empty(),
@@ -160,6 +154,7 @@ impl State {
             searching: false,
             worker: None,
             picker: None,
+            input: None,
             config,
             force: force || show,
             import_audio: resume,
@@ -191,7 +186,6 @@ impl State {
         self.details = false;
         self.candidates.clear();
         self.scroll = 0.;
-        self.preedit.clear();
     }
     fn changed(&mut self) {
         self.previous_import = None;
@@ -210,8 +204,6 @@ impl State {
         match setup::normalize_path(&self.path) {
             Ok(root) => {
                 self.path = root.to_string_lossy().into_owned();
-                self.caret = self.path.len();
-                self.anchor = None;
                 self.start(Some(root), true);
             }
             Err(error) => {
@@ -233,13 +225,25 @@ impl State {
         !self.busy && !self.progress.errors.is_empty()
     }
     pub fn set_input(&mut self, value: String) {
+        self.input = None;
         self.path = value;
-        self.caret = self.path.len();
-        self.anchor = None;
-        self.preedit.clear();
         self.changed();
     }
     pub fn poll(&mut self) -> Option<Verified> {
+        if let Some(job)=&mut self.input {
+            let Some(result)=job.poll() else {return None;};
+            self.input=None;
+            match result {
+                Ok(Some(value))=>self.set_input(value),
+                Ok(None)=>{},
+                Err(error)=>self.progress.message=error,
+            }
+            self.spoken_focus=None;
+            self.pressed=None;
+            self.modifiers=ModifiersState::empty();
+            self.tick=Instant::now();
+            return None;
+        }
         let dt = self.tick.elapsed().as_secs_f32().min(0.1);
         self.tick = Instant::now();
         let target = if self.help { 1. } else { 0. };
@@ -323,22 +327,15 @@ impl State {
                 Event::Picked(_) => {}
             }
         }
-        let picked: Vec<_> = self
-            .picker
-            .as_ref()
-            .map(|j| j.receiver.try_iter().collect())
-            .unwrap_or_default();
-        for event in picked {
-            if let Event::Picked(result) = event {
-                self.picker = None;
-                match result {
-                    Ok(Some(root)) => {
-                        self.set_input(root.to_string_lossy().into_owned());
-                        self.start(Some(root), true);
-                    }
-                    Ok(None) => {}
-                    Err(error) => self.progress.message = error,
+        if let Some(result)=self.picker.as_ref().and_then(Job::directory_result) {
+            self.picker = None;
+            match result {
+                Ok(Some(root)) => {
+                    self.set_input(root.to_string_lossy().into_owned());
+                    self.start(Some(root), true);
                 }
+                Ok(None) => {}
+                Err(error) => self.progress.message = error,
             }
         }
         None
@@ -350,7 +347,6 @@ impl State {
         }
         self.window_focused = focused;
         if !focused {
-            self.preedit.clear();
             self.modifiers = ModifiersState::empty();
         }
     }
@@ -366,20 +362,27 @@ impl State {
     pub fn modifiers(&mut self, modifiers: ModifiersState) {
         self.modifiers = modifiers;
     }
-    pub fn text_rect(&self) -> Option<Rect> {
-        (self.editing_input() && self.window_focused).then_some([
-            INPUT[0],
-            INPUT[1] - self.scroll,
-            INPUT[2],
-            INPUT[3],
-        ])
-    }
-    pub fn preedit(&mut self, text: String) {
-        if self.editing_input() {
-            self.preedit = text;
+    // The OS dialog owns text input; the game has no inline IME target.
+    pub fn text_rect(&self) -> Option<Rect> { None }
+    fn native_window_open(&self) -> bool { self.input.is_some() || self.picker.is_some() }
+    fn open_path_editor(&mut self) {
+        let dialog=native_input::Dialog::text("输入原版游戏位置",PATH_LABEL,self.path.clone(),4096);
+        #[cfg(test)]
+        let request:Result<native_input::Job,String>=Ok(native_input::enqueue(dialog));
+        #[cfg(not(test))]
+        let request=native_input::open(dialog);
+        match request {
+            Ok(job)=>{
+                self.input=Some(job);
+                self.speech.clear();
+                self.pressed=None;
+                self.modifiers=ModifiersState::empty();
+            }
+            Err(error)=>self.progress.message=error,
         }
     }
     pub fn pointer(&mut self, point: (f32, f32)) {
+        if self.native_window_open() {return;}
         self.pointer = point;
     }
     fn hit(&self) -> Option<Control> {
@@ -396,9 +399,11 @@ impl State {
         self.hit().is_some()
     }
     pub fn mouse_down(&mut self) {
+        if self.native_window_open() {return;}
         self.pressed = self.hit();
     }
     pub fn mouse_up(&mut self) -> bool {
+        if self.native_window_open() {return false;}
         let hit = self.hit();
         if self.pressed.take() != hit {
             return false;
@@ -411,6 +416,7 @@ impl State {
         false
     }
     fn activate(&mut self, control: Control) -> bool {
+        if self.native_window_open() {return false;}
         if cfg!(feature = "accessibility") {
             self.feedback = Some(if self.disabled_controls.contains(&control) {
                 1
@@ -427,9 +433,8 @@ impl State {
 
         match control {
             Control::Input => {
-                self.focus = 0;
-                self.caret = self.path.len();
-                self.anchor = None;
+                self.focus=0;
+                self.open_path_editor();
             }
             Control::Choose => {
                 if self.picker.is_none() {
@@ -442,6 +447,8 @@ impl State {
                             ..Default::default()
                         };
                     }
+                    self.speech.clear();
+                    self.pressed=None;
                     self.picker = Some(setup::choose_directory(
                         setup::normalize_path(&self.path).ok(),
                         self.window.clone(),
@@ -497,176 +504,19 @@ impl State {
         }
         false
     }
-    fn selection(&self) -> Option<std::ops::Range<usize>> {
-        self.anchor
-            .filter(|a| *a != self.caret)
-            .map(|a| a.min(self.caret)..a.max(self.caret))
-    }
-    fn erase_selection(&mut self) -> bool {
-        if let Some(range) = self.selection() {
-            self.caret = range.start;
-            self.path.replace_range(range, "");
-            self.anchor = None;
-            true
-        } else {
-            self.anchor = None;
-            false
-        }
-    }
-    pub fn insert(&mut self, text: &str) {
-        if !self.editing_input() {
-            return;
-        }
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        let selected = self.selection().map_or(0, |r| r.len());
-        if self.path.len() - selected + text.len() > 16_384 {
-            self.progress.message = "路径过长，请重新选择目录。".into();
-            return;
-        }
-        self.erase_selection();
-        self.path.insert_str(self.caret, &text);
-        self.caret += text.len();
-        self.preedit.clear();
-        self.changed();
-    }
-    fn editing_input(&self) -> bool {
-        self.focus == 0
-            && (!cfg!(feature = "accessibility")
-                || self
-                    .accessible_focus
-                    .is_none_or(|focus| focus == Control::Input))
-    }
-    fn clipboard(&mut self, write: Option<String>) -> Result<String, String> {
-        if let Some(text) = write {
-            self.accessible_clipboard.write(&text)?;
-            Ok(String::new())
-        } else {
-            self.accessible_clipboard.read()
-        }
-    }
     pub fn key(&mut self, key: &Key) -> bool {
-        if let Some(result) = self.accessible_key(key) {
-            return result;
-        }
-        if matches!(key, Key::Named(NamedKey::Tab)) {
-            self.focus = (self.focus
-                + if self.modifiers.shift_key() {
-                    FOCUS.len() - 1
-                } else {
-                    1
-                })
-                % FOCUS.len();
-            self.preedit.clear();
-            return false;
-        }
-        if matches!(key, Key::Named(NamedKey::Escape)) {
-            if self.busy {
-                return self.activate(Control::Cancel);
-            }
-            self.preedit.clear();
-            return false;
-        }
-        if !self.preedit.is_empty() {
-            return false;
-        }
-        if matches!(key, Key::Named(NamedKey::Enter)) {
-            let control = match FOCUS[self.focus] {
-                Control::Input => Control::Check,
-                Control::Check if self.busy => Control::Cancel,
-                control => control,
+        if self.native_window_open() {return false;}
+        if let Some(result)=self.accessible_key(key) {return result;}
+        if matches!(key,Key::Named(NamedKey::Tab)) {
+            self.focus=(self.focus+if self.modifiers.shift_key() {FOCUS.len()-1} else {1})%FOCUS.len();
+        } else if matches!(key,Key::Named(NamedKey::Escape)) && self.busy {
+            return self.activate(Control::Cancel);
+        } else if matches!(key,Key::Named(NamedKey::Enter|NamedKey::Space)) {
+            let control=match FOCUS[self.focus] {
+                Control::Check if self.busy=>Control::Cancel,
+                control=>control,
             };
             return self.activate(control);
-        }
-        if FOCUS[self.focus] == Control::Import
-            && (matches!(key, Key::Named(NamedKey::Space))
-                || matches!(key, Key::Character(c) if c == " "))
-        {
-            return self.activate(Control::Import);
-        }
-        if !self.editing_input() {
-            return false;
-        }
-        let shortcut = self.modifiers.control_key() || self.modifiers.super_key();
-        if let Key::Character(text) = key {
-            if shortcut {
-                match text.to_lowercase().as_str() {
-                    "a" => {
-                        self.anchor = Some(0);
-                        self.caret = self.path.len();
-                    }
-                    "v" => match self.clipboard(None) {
-                        Ok(text) => self.insert(&text),
-                        Err(_) => {
-                            self.progress.message =
-                                "暂时无法读取剪贴板，请手动输入或选择文件夹。".into()
-                        }
-                    },
-                    "c" | "x" => {
-                        if let Some(range) = self.selection() {
-                            let value = self.path[range].to_string();
-                            if self.clipboard(Some(value)).is_ok() && text.eq_ignore_ascii_case("x")
-                            {
-                                self.erase_selection();
-                                self.changed();
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            } else if !self.modifiers.alt_key() {
-                self.insert(text);
-            }
-            return false;
-        }
-        let old = self.caret;
-        let previous = || {
-            self.path[..old]
-                .grapheme_indices(true)
-                .next_back()
-                .map_or(0, |(i, _)| i)
-        };
-        let next = || {
-            self.path[old..]
-                .graphemes(true)
-                .next()
-                .map_or(old, |g| old + g.len())
-        };
-        match key {
-            Key::Named(
-                NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Home | NamedKey::End,
-            ) => {
-                let target = match key {
-                    Key::Named(NamedKey::Home) => 0,
-                    Key::Named(NamedKey::End) => self.path.len(),
-                    Key::Named(NamedKey::ArrowLeft) => previous(),
-                    _ => next(),
-                };
-                if self.modifiers.shift_key() {
-                    self.anchor.get_or_insert(old);
-                } else {
-                    self.anchor = None;
-                }
-                self.caret = target;
-            }
-            Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
-                let range = self.selection().unwrap_or_else(|| {
-                    if matches!(key, Key::Named(NamedKey::Backspace)) {
-                        previous()..old
-                    } else {
-                        old..next()
-                    }
-                });
-                self.caret = range.start;
-                self.path.replace_range(range, "");
-                self.anchor = None;
-                self.changed();
-            }
-            Key::Named(NamedKey::Insert) if self.modifiers.shift_key() => {
-                if let Ok(text) = self.clipboard(None) {
-                    self.insert(&text);
-                }
-            }
-            _ => {}
         }
         false
     }
@@ -701,7 +551,7 @@ impl State {
         }
         match control {
             Control::Input => format!(
-                "原版游戏位置，{}",
+                "{PATH_LABEL}，{}",
                 if self.path.is_empty() {
                     "未填写"
                 } else {
@@ -778,7 +628,7 @@ impl State {
         parts.join("。")
     }
     fn accessible_tick(&mut self) {
-        if !cfg!(feature = "accessibility") || !self.window_focused || self.picker.is_some() {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.native_window_open() {
             return;
         }
         let now = self.started.elapsed().as_millis() as u64;
@@ -934,7 +784,7 @@ impl State {
             self.accessible_tick();
             return Some(false);
         }
-        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && current != Control::Input
+        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space))
         {
             let result = self.activate(current);
             self.spoken_focus = None;
@@ -944,6 +794,7 @@ impl State {
         None
     }
     pub fn wheel(&mut self, delta: f32) {
+        if self.native_window_open() {return;}
         if !self.candidates.is_empty() {
             self.candidate_scroll = (self.candidate_scroll as i32 - delta.signum() as i32)
                 .clamp(0, self.candidates.len().saturating_sub(4) as i32)
@@ -1029,7 +880,7 @@ impl State {
         self.disabled_controls.clear();
         frame.text(
             "audio-setup-label",
-            "原版游戏位置",
+            PATH_LABEL,
             [298., y + 127., 180., 27.],
             14.,
             INK,
@@ -1450,73 +1301,14 @@ impl State {
         }
     }
     fn draw_input(&self, frame: &mut Frame, rect: Rect) {
-        let width = rect[2] - 28.;
-        let caret_width = estimate(&self.path[..self.caret]);
-        let mut start = 0;
-        for (index, _) in self.path[..self.caret].grapheme_indices(true) {
-            if caret_width - estimate(&self.path[..index]) <= width - 8. {
-                start = index;
-                break;
-            }
-        }
-        if caret_width <= width - 8. {
-            start = 0;
-        }
-        let value = if self.path.is_empty() {
-            "输入或粘贴原版游戏安装目录".into()
-        } else {
-            format!(
-                "{}{}{}",
-                &self.path[start..self.caret],
-                self.preedit,
-                &self.path[self.caret..]
-            )
-        };
-        if let Some(selection) = self.selection() {
-            let x = rect[0] + 14. + estimate(&self.path[start..selection.start.max(start)]);
-            let end = rect[0] + 14. + estimate(&self.path[start..selection.end.max(start)]);
-            frame.rect(
-                [
-                    x,
-                    rect[1] + 12.,
-                    (end.min(rect[0] + rect[2] - 5.) - x).max(0.),
-                    30.,
-                ],
-                [0.22, 0.38, 0.29, 0.16],
-            );
-        }
-        frame.text(
-            "audio-setup-input",
-            value,
-            [rect[0] + 14., rect[1] + 14., width, 30.],
-            16.,
-            if self.path.is_empty() {
-                [128, 144, 134, 255]
-            } else {
-                INK
-            },
-        );
-        frame
-            .text
-            .last_mut()
-            .unwrap()
-            .set_fixed_font("Noto Sans CJK SC");
-        frame.text.last_mut().unwrap().clip = Some(rect);
-        if self.focus == 0 && self.window_focused && self.started.elapsed().as_millis() % 1000 < 550
-        {
-            let x =
-                rect[0] + 14. + estimate(&self.path[start..self.caret]) + estimate(&self.preedit);
-            frame.rect(
-                [x.min(rect[0] + rect[2] - 5.), rect[1] + 15., 1., 25.],
-                [0.22, 0.38, 0.29, 1.],
-            );
-        }
+        frame.text("audio-setup-input",
+            if self.path.is_empty() {"输入或粘贴原版游戏安装目录"} else {&self.path},
+            [rect[0]+14.,rect[1]+14.,rect[2]-28.,30.],16.,
+            if self.path.is_empty() {[128,144,134,255]} else {INK});
+        let text=frame.text.last_mut().unwrap();
+        text.set_fixed_font("Noto Sans CJK SC");
+        text.clip=Some(rect);
     }
-}
-fn estimate(text: &str) -> f32 {
-    text.graphemes(true)
-        .map(|g| if g.is_ascii() { 8.2 } else { 16. })
-        .sum()
 }
 fn contains(rect: Rect, p: (f32, f32)) -> bool {
     p.0 >= rect[0] && p.1 >= rect[1] && p.0 < rect[0] + rect[2] && p.1 < rect[1] + rect[3]
@@ -1591,6 +1383,21 @@ pub(super) fn text(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interrupted_directory_picker_releases_setup_and_exposes_the_failure() {
+        let mut state=State::new(PathBuf::from("/nonexistent/audio-picker-interruption.json"),None,false,true);
+        let (sender,receiver)=std::sync::mpsc::channel();
+        state.picker=Some(Job{receiver,cancel:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))});
+        drop(sender);
+        assert!(state.native_window_open());
+        assert!(state.poll().is_none());
+        assert!(!state.native_window_open());
+        assert!(state.progress.message.contains("中断"));
+        state.frame(false,None);
+        if cfg!(feature="accessibility") {
+            assert!(state.accessible_controls().iter().any(|control|state.accessible_name(*control).contains("中断")));
+        }
+    }
     #[cfg(feature = "accessibility")]
     #[test]
     fn accessibility_setup_orders_real_controls_and_reports_disabled_actions() {
@@ -1742,22 +1549,39 @@ mod tests {
         assert_eq!(count_rows(&mut state), 0);
     }
     #[test]
-    fn editing_utf8_invalidates_validation_and_handles_selection() {
-        let mut state = State::new(
-            PathBuf::from("/nonexistent/audio-setup-test.json"),
-            None,
-            false,
-            true,
-        );
-        state.insert("/games/中文 目录");
-        state.key(&Key::Named(NamedKey::Backspace));
-        assert_eq!(state.path, "/games/中文 目");
-        state.modifiers(ModifiersState::CONTROL);
-        state.key(&Key::Character("a".into()));
-        state.modifiers(ModifiersState::empty());
-        state.insert("/games/CLANNAD");
-        assert_eq!(state.path, "/games/CLANNAD");
+    fn native_path_editor_commits_unicode_cancels_and_owns_setup_navigation() {
+        let mut state=State::new(PathBuf::from("/nonexistent/audio-setup-test.json"),None,false,true);
+        state.set_input("D:/原版 目录".into());
+        state.frame(false,None);
+        assert!(!state.key(&Key::Named(NamedKey::Enter)));
+        let job=state.input.as_ref().expect("the path field must open the standard dialog");
+        assert_eq!(job.test_dialog().prompt,PATH_LABEL);
+        assert_eq!(job.test_dialog().value,"D:/原版 目录");
+        state.key(&Key::Named(NamedKey::ArrowDown));
+        state.wheel(-1.);
+        state.mouse_down();
+        state.mouse_up();
+        state.speech.take_recorded();
+        state.frame(false,None);
+        assert!(state.speech.take_recorded().is_empty(),"setup spoke behind the native editor");
+        assert_eq!(state.focus,0);
+        assert!(state.poll().is_none());
+        state.input.as_ref().unwrap().test_answer(Ok(Some("D:/新目录/中文 日本語".into())));
+        assert!(state.poll().is_none());
+        assert_eq!(state.path,"D:/新目录/中文 日本語");
         assert!(!state.busy);
+        state.frame(false,None);
+        if cfg!(feature="accessibility") {
+            let spoken:Vec<_>=state.speech.take_recorded().into_iter().filter_map(|effect| {
+                if let clannad_remake::accessibility::Effect::Speak(text)=effect {Some(text)} else {None}
+            }).collect();
+            assert_eq!(spoken,vec![format!("{PATH_LABEL}，D:/新目录/中文 日本語")]);
+        }
+        state.activate(Control::Input);
+        state.input.as_ref().unwrap().test_answer(Ok(None));
+        state.poll();
+        assert_eq!(state.path,"D:/新目录/中文 日本語");
+        assert!(state.input.is_none());
     }
     #[test]
     fn card_uses_sharp_background_and_keeps_top_fixed_when_help_opens() {
@@ -1891,7 +1715,11 @@ mod tests {
             .send(Event::Finished(Ok(setup::test_verified(directory.clone()))))
             .ok()
             .unwrap();
-        state.insert("/games/new");
+        state.activate(Control::Input);
+        assert!(state.poll().is_none(),"a queued success escaped the native input window");
+        assert!(!config.exists());
+        state.input.as_ref().unwrap().test_answer(Ok(Some("/games/new".into())));
+        assert!(state.poll().is_none());
         assert!(state.poll().is_none());
         assert!(!config.exists());
     }

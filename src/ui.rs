@@ -640,11 +640,7 @@ impl Ui {
                         self.audio.play_voice(None);
                         self.audio.stop_effects();
                     }
-                    self.audio
-                        .restore_music(theme, 0, self.director.state.music.looping);
-                    if self.audio.available() {
-                        self.heard_music(theme);
-                    }
+                    self.deferred_music = true;
                 }
                 Cue::Voice(id) if passing => self.deferred_voice = Some(id),
                 Cue::Voice(id) => {
@@ -781,7 +777,7 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
-        if self.native_input.active() && !matches!(action, Action::Quit) { return Signal::None; }
+        if self.native_window_active() && !matches!(action, Action::Quit) { return Signal::None; }
         self.accessibility_before_action(&action);
         if self.loader.busy() {
             match action {
@@ -794,7 +790,6 @@ impl Ui {
                 _ => return Signal::None,
             }
         }
-        self.accessibility_before_action(&action);
         if !matches!(action, Action::FontSizeInput) {
             self.finish_font_size_edit();
         }
@@ -1425,7 +1420,10 @@ impl Ui {
     }
     pub fn update(&mut self) {
         self.poll_native_input();
-        if self.native_input.active() {
+        self.poll_artwork();
+        self.legacy_import_tick();
+        self.accessibility_update_suspension();
+        if self.native_window_active() {
             self.reset_frame_clock();
             return;
         }
@@ -1433,13 +1431,11 @@ impl Ui {
         if self.poll_load() {
             return;
         }
-        self.poll_artwork();
         self.poll_hd_import();
         self.poll_updates();
         self.poll_art_editor();
         self.poll_timeline_import();
         self.poll_timeline_entry();
-        self.legacy_import_tick();
         let now = Instant::now();
         let micros = now
             .duration_since(self.last_tick)

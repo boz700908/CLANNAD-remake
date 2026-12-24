@@ -106,6 +106,7 @@ impl Ui {
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
+        if self.accessibility_input_blocked() { return; }
         self.accessibility_note_input();
         if let Some(editor) = &mut self.art_editor {
             if button == MouseButton::Left { editor.press(self.cursor); }
@@ -176,6 +177,7 @@ impl Ui {
         artwork: &[PresentedArtwork],
         output: &mut impl Write,
     ) -> Signal {
+        if self.accessibility_input_blocked() { return Signal::None; }
         if button == MouseButton::Left && self.art_editor.as_mut().is_some_and(|editor| editor.end_drag()) {
             return Signal::None;
         }
@@ -965,22 +967,21 @@ mod tests {
             .as_deref()
             .or(ui.engine.node().voice.as_deref())
             .unwrap();
-        let asset = ui
+        let track = ui
             .audio
             .diagnostics()
             .into_iter()
             .find(|track| track.channel == "voice" && track.id == clip)
-            .expect("actual current voice track")
-            .asset;
+            .expect("actual current voice track");
         assert!(
-            text.contains("voice_id=041400020") && text.contains(&asset),
+            text.contains("voice_id=041400020") && text.contains(track.source_path()),
             "{text}"
         );
         assert!(text.contains("result=text_revealed"));
         let original = ui
             .diagnostics
             .audio_sources
-            .get(&asset)
+            .get(&track.asset)
             .map(String::as_str)
             .unwrap_or("unknown");
         assert!(text.contains(&format!("original={original} state=unavailable")));

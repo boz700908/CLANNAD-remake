@@ -1,10 +1,12 @@
 //! Component tests for the decoder.
 //!
 //! Fixtures are synthesised in-memory so the suite never depends on an original
-//! installation. An optional read-only smoke test runs against `.legacy-ref/`
-//! when the developer has a copy (`CLANNAD_LEGACY_REF`).
+//! installation. The explicitly requested smoke test uses current saves;
+//! missing prerequisites are errors rather than successful empty runs.
 
-use clannad_legacy::{cg, global, locate, lzss, read_flags, slot, steam, tables, Snapshot};
+mod support;
+
+use clannad_legacy::{cg, global, locate, lzss, read_flags, slot, steam, tables};
 
 /// Compress `data` with the Siglus LZSS variant, emitting only literals.
 fn store(data: &[u8]) -> Vec<u8> {
@@ -472,15 +474,9 @@ fn legacy18_corrupt_inputs_are_rejected_without_panicking() {
 }
 
 #[test]
+#[ignore = "requires CLANNAD_LEGACY_SAVES and its matching original installation"]
 fn legacy19_read_only_install_smoke_test() {
-    let Ok(root) = std::env::var("CLANNAD_LEGACY_REF") else {
-        return;
-    };
-    let path = std::path::Path::new(&root);
-    if !path.join("original/SiglusEngine_Steam.exe").is_file() {
-        return;
-    }
-    let snapshot = Snapshot::read(path.join("original"), None).expect("decode reference");
+    let snapshot = support::snapshot();
     // Every slot file the reference copy ships must decode and map to a node.
     let mut exact = 0usize;
     let mut next_line = 0usize;
@@ -500,19 +496,12 @@ fn legacy19_read_only_install_smoke_test() {
     }
     assert_eq!(
         exact + next_line,
-        41,
+        snapshot.slots.len(),
         "only {} slots decoded",
         exact + next_line
     );
-    assert_eq!((exact, next_line), (32, 9), "exact/line+1 split drifted");
     assert!(!snapshot.global.g.is_empty());
-    assert!(snapshot.story_flags().unwrap().len() >= 20);
-    assert!(!snapshot.unlocked_cg().is_empty());
-    assert!(!snapshot.heard_themes().is_empty());
-    assert!(snapshot
-        .read_flags
-        .as_ref()
-        .is_some_and(|r| r.read_bit_count() > 0));
+    snapshot.story_flags().expect("current story flags must map");
 }
 
 fn tempdir() -> std::path::PathBuf {

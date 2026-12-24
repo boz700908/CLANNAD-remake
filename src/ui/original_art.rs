@@ -23,6 +23,7 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    pub(super) fn native_window_open(&self) -> bool { self.picker.is_some() }
     pub(super) fn busy(&self) -> bool {
         self.scan.is_some() || self.picker.is_some()
     }
@@ -66,6 +67,7 @@ impl Ui {
             self.scan_artwork(path, interactive, false);
         } else if interactive {
             self.artwork.picker = Some(setup::choose_directory(None, None));
+            self.accessibility_update_suspension();
         } else {
             self.artwork_error("请选择原版游戏目录以使用原版美术".into());
         }
@@ -117,11 +119,11 @@ impl Ui {
         self.notify(message);
     }
     pub(super) fn poll_artwork(&mut self) {
-        if let Some(setup::Event::Picked(result)) = self
+        if let Some(result) = self
             .artwork
             .picker
             .as_ref()
-            .and_then(|j| j.receiver.try_recv().ok())
+            .and_then(setup::Job::directory_result)
         {
             self.artwork.picker = None;
             match result {
@@ -130,14 +132,19 @@ impl Ui {
                 Err(e) => self.notify(e),
             }
         }
-        if let Some((path, result)) = self.artwork.scan.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        let scanned=self.artwork.scan.as_ref().and_then(|rx|match rx.try_recv() {
+            Ok((path,result))=>Some((Some(path),result)),
+            Err(mpsc::TryRecvError::Empty)=>None,
+            Err(mpsc::TryRecvError::Disconnected)=>Some((None,Err(anyhow::anyhow!("读取原版美术的任务已中断，请重试。")))),
+        });
+        if let Some((path, result)) = scanned {
             self.artwork.scan = None;
             let gallery = std::mem::take(&mut self.artwork.scan_gallery);
             match result {
                 Ok(pack) => {
                     self.artwork.pack = Some(Arc::new(pack));
                     if !gallery {
-                        self.settings.original_art_directory = Some(path);
+                        if let Some(path)=path { self.settings.original_art_directory = Some(path); }
                         self.settings.original_art = true;
                         self.save_settings();
                     }
@@ -153,7 +160,7 @@ impl Ui {
                     } else {
                         self.artwork_error(format!("原版美术不可用：{e}"));
                         if self.artwork.choose_on_failure {
-                            self.artwork.picker = Some(setup::choose_directory(Some(path), None));
+                            self.artwork.picker = Some(setup::choose_directory(path, None));
                         }
                     }
                 }
@@ -275,6 +282,51 @@ impl Frame {
         }
         self.rect([0., 0., 160., 720.], [0., 0., 0., 1.]);
         self.rect([1120., 0., 160., 720.], [0., 0., 0., 1.]);
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::*;
+    #[test]
+    fn interrupted_artwork_scan_releases_busy_state_and_keeps_gallery_changes_local() {
+        use crate::ui::{Action,View,tests::temporary_ui};
+        for gallery in [false,true] {
+            let (mut ui,path)=temporary_ui(if gallery {"gallery-scan-interruption"} else {"art-scan-interruption"});
+            ui.settings.no_window_animation=true;
+            ui.perform(Action::Open(if gallery {View::CgGallery} else {View::Settings}));
+            ui.settings.original_art=true;
+            let (sender,receiver)=mpsc::channel();
+            ui.artwork.scan=Some(receiver);
+            ui.artwork.scan_gallery=gallery;
+            drop(sender);
+            ui.update();
+            assert!(!ui.artwork.busy());
+            assert_eq!(ui.settings.original_art,gallery);
+            assert!(ui.toast.as_ref().is_some_and(|(message,_)|message.contains("中断")));
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+    #[test]
+    fn interrupted_artwork_picker_returns_input_and_keeps_the_current_style() {
+        use crate::ui::{Action,View,tests::temporary_ui};
+        let (mut ui,path)=temporary_ui("art-picker-interruption");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::Settings));
+        ui.frame();
+        let (sender,receiver)=mpsc::channel();
+        ui.artwork.picker=Some(setup::Job{receiver,cancel:Arc::new(std::sync::atomic::AtomicBool::new(false))});
+        drop(sender);
+        ui.accessibility_update_suspension();
+        assert!(ui.native_window_active());
+        ui.update();
+        assert!(!ui.native_window_active());
+        assert!(!ui.accessibility.is_suspended());
+        assert!(!ui.settings.original_art);
+        assert!(ui.toast.as_ref().is_some_and(|(message,_)|message.contains("中断")));
+        ui.perform(Action::Open(View::Extras));
+        assert_eq!(ui.view,View::Extras);
+        std::fs::remove_dir_all(path).unwrap();
     }
 }
 

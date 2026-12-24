@@ -261,6 +261,7 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
+        if self.accessibility_input_blocked() { return Signal::None; }
         if y != 0. {
             self.accessibility_note_input();
         }
@@ -468,6 +469,16 @@ mod tests {
                 "automatic reading must wait for TTS"
             );
             ui.frame();
+            // Enabling auto first reports its new state. Only after that
+            // response ends may the pending body be submitted to TTS.
+            ui.accessibility_test_complete_speech();
+            ui.update();
+            assert_eq!(
+                ui.engine.node().id,
+                "hill.question",
+                "finishing the auto-state response must not skip body speech"
+            );
+            assert!(!ui.accessibility_auto_ready());
             ui.accessibility_test_complete_speech();
             ui.update();
         }

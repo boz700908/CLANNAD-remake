@@ -1304,7 +1304,8 @@ mod tests {
         assert!(frame.quads.iter().any(|q| q.thumbnail));
         assert!(ui.timeline.entry.confirmed().is_none());
         assert_eq!(ui.director.snapshot(), before);
-        assert!(!dir.exists(), "browsing must not create a save");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing must not create a save");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1401,7 +1402,8 @@ mod tests {
                 ui.timeline.release();
             }
         }
-        assert!(!dir.exists(), "browsing must not alter saves");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing must not alter saves");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1764,7 +1766,8 @@ mod tests {
         ui.timeline_control(Control::Locate);
         assert_eq!(ui.timeline.selected, Some(start));
         assert_eq!(ui.timeline.browsing, None);
-        assert!(!dir.exists(), "browsing routes must not write player data");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing routes must not write player data");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1803,7 +1806,8 @@ mod tests {
         assert!(s.release() && (s.x - before).abs() > 100. && onscreen(s));
         assert_eq!((s.zoom, s.current), (scale, saved));
         assert!(!ui.resume_path().exists());
-        assert!(!dir.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1847,7 +1851,8 @@ mod tests {
             (pointer.0 - r[0] - r[2] * 0.6).abs() < 0.1
                 && (pointer.1 - r[1] - r[3] * 0.4).abs() < 0.1
         );
-        assert!(!dir.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

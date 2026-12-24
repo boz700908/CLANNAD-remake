@@ -20,6 +20,9 @@ pub enum Control {
     CancelPatch,
     Close,
 }
+impl Control {
+    pub(super) fn id(self) -> String { format!("updates/{self:?}") }
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Pane {
@@ -147,6 +150,9 @@ fn open_in_browser(url: &str) -> bool {
 impl Ui {
     pub(super) fn accessibility_updates_scope(&self) -> Option<String> {
         self.updates.pane.map(|pane| format!("/updates/{pane:?}"))
+    }
+    pub(super) fn accessibility_updates_control(&self) -> Option<Control> {
+        self.updates.open().then_some(self.updates.focus).flatten()
     }
     pub(super) fn accessibility_updates_focus(&mut self, control: Control) {
         self.menu.keyboard = true;
@@ -306,6 +312,9 @@ impl Ui {
                         .copied()
                         .map(Control::Details)
                 };
+                if let Some(control) = self.updates.focus {
+                    self.accessibility_request_focus(control.id());
+                }
             }
         }
         if let Some(rx) = &self.updates.browser {
@@ -385,7 +394,11 @@ impl Ui {
                 self.updates.patch_message = None;
                 self.updates.focus = Some(Close);
             }
-            (Some(Pane::Detail(Kind::Patch)), ImportPatch) => self.start_patch(false),
+            (Some(Pane::Detail(Kind::Patch)), ImportPatch) => {
+                self.begin_native_dialog();
+                self.start_patch(false);
+                self.end_native_dialog();
+            },
             (Some(Pane::Detail(Kind::Patch)), Download) => self.start_patch(true),
             (Some(Pane::Detail(Kind::Patch)), PatchRelease) if self.updates.patch_fallback() => {
                 self.open_release(Kind::Patch);

@@ -89,6 +89,7 @@ impl Ui {
         }
     }
     pub fn controller_key(&mut self, key: &Key) -> bool {
+        if self.accessibility_input_blocked() { return true; }
         self.controller_leave_page();
         if self.controller.pending.is_some() {
             if cfg!(feature = "accessibility") {

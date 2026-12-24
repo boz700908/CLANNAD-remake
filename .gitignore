@@ -78,6 +78,7 @@ __pycache__/
 
 !/tools/test_android_accessibility.py
 !/tools/test_current_game.py
+!/tools/test_current_game_runner.py
 !/tools/sync_upstream.py
 !/tools/test_sync_upstream.py
 !/tools/check_native_input_windows.py

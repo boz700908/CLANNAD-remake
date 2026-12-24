@@ -117,6 +117,16 @@ impl Editor {
         format!("/art/{:?}/{}/{}", self.page, self.more, self.details)
     }
     pub(super) fn accessibility_focus(&mut self, control: Control) { self.focus = Some(control); }
+    pub(super) fn default_control(&self) -> Option<Control> {
+        if self.page != Page::Select || self.more || self.job.is_some() {
+            return None;
+        }
+        if self.from_settings {
+            Some(Control::Pick)
+        } else {
+            self.items.get(self.selected).map(|_| Control::Select(self.selected))
+        }
+    }
     fn new(frame: &Frame, original: bool) -> Self {
         let mut items = Vec::new();
         if !original {
@@ -489,6 +499,8 @@ impl Ui {
         if !matches!(self.view, View::Pause | View::Settings) {
             return;
         }
+        let native = self.art_editor.is_some() && matches!(control, Control::Pick | Control::Export(_));
+        if native { self.begin_native_dialog(); }
         if let Some(editor) = &mut self.art_editor {
             if editor.control(control) {
                 self.art_editor = None;
@@ -518,6 +530,7 @@ impl Ui {
             self.art_editor = Some(editor);
         }
         self.buttons.clear();
+        if native { self.end_native_dialog(); }
     }
     pub(super) fn poll_art_editor(&mut self) {
         if let Some(editor) = &mut self.art_editor
@@ -531,6 +544,7 @@ impl Ui {
         }
     }
     pub(crate) fn art_drop(&mut self, path: PathBuf) {
+        if self.native_window_active() { return; }
         if let Some(e) = &mut self.art_editor
             && e.job.is_none()
             && (e.from_settings || !e.items.is_empty())
@@ -592,12 +606,8 @@ impl Ui {
             Key::Named(Enter | Space) => {
                 if let Some(c) = editor.focus.filter(|c| controls.contains(c)) {
                     c
-                } else if editor.page == Page::Select && !editor.more {
-                    if editor.from_settings {
-                        Control::Pick
-                    } else {
-                        Control::Select(editor.selected)
-                    }
+                } else if let Some(control) = editor.default_control() {
+                    control
                 } else {
                     return;
                 }
@@ -612,6 +622,22 @@ impl Ui {
 mod tests {
     use super::*;
     use clannad_remake::assets::art;
+    #[test]
+    fn native_window_prevents_background_art_drops_and_restores_the_same_editor() {
+        let (mut ui,path)=super::super::tests::temporary_ui("art-native-drop-owner");
+        ui.settings.no_window_animation=true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::Customize(Control::Open));
+        assert!(ui.art_editor.as_ref().unwrap().from_settings);
+        let image=path.join("CGNG10.png");
+        ui.begin_native_dialog();
+        ui.art_drop(image.clone());
+        assert!(ui.art_editor.as_ref().unwrap().drops.is_empty());
+        ui.end_native_dialog();
+        ui.art_drop(image.clone());
+        assert_eq!(ui.art_editor.as_ref().unwrap().drops,vec![image]);
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[cfg(feature = "accessibility")]
     #[test]
     fn accessibility_art_import_reuses_captions_and_excludes_settings_behind_it() {
@@ -735,6 +761,8 @@ mod tests {
         assert_eq!(e.items.len(), 3);
         assert_eq!(e.items[0].resource, "CGNG10");
         assert!(frame.text.iter().any(|t| t.value == "替换图片"));
+        #[cfg(feature = "accessibility")]
+        assert_eq!(ui.accessibility.navigation_focus(), Some("art/Select(0)"));
         ui.menu_key(&Key::Named(NamedKey::Enter));
         ui.frame();
         assert!(matches!(
