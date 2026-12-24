@@ -42,6 +42,10 @@ jobs:
       - name: Run speech, gesture and all accessibility UI contracts
         run: |
           bash tools/build.sh test --locked --lib --bin clannad-remake --features accessibility accessibility -- --test-threads=1
+      - name: Test native input transactions and persisted settings
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
         run: |

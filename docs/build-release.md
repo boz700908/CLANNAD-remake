@@ -1,6 +1,6 @@
 # 构建与发行说明
 
-六个平台分支使用同一版本号和同一仓库发布者签名。普通版和无障碍版的应用标识、程序名称、内部目录、存档路径、原生资源格式和签名身份相同；无障碍版只启用 `accessibility` feature。为了让同一发行版能同时提供两种包，附件文件名分别使用普通版名称和带 `-accessibility` 后缀的名称。
+先按 [构建环境与可复现条件](build-environments.md) 安装依赖、选择平台分支并设置实际路径。下方仅为打包摘要，各分支脚本参数不同。正式发行需核对六个平台版本，不能据此假定当前分支已经一致。普通版和无障碍版须保持应用标识、程序名称、内部目录、存档路径和签名身份相同；无障碍版启用 `accessibility` feature，附件名加 `-accessibility`。
 
 ## 本地构建
 
@@ -11,11 +11,11 @@ python tools/package.py --profile release --target x86_64-pc-windows-msvc --sign
 python tools/package.py --accessibility --profile release --target x86_64-pc-windows-msvc --signing-config <signing.json>
 ```
 
-安卓使用 `packaging/android/build.py`。需要 Android SDK、NDK、JDK 和当前资源缓存：
+安卓在 `android_platform` 使用 `packaging/android/build.py`。需要 SDK 35、Build Tools 35.0.0、NDK 27.2.12479018、JDK 17、Pillow、FFmpeg 和 helper 构建环境。缓存可自动生成，正式包须提供自己的签名配置：
 
 ```powershell
-python packaging/android/build.py --profile android --release-key
-python packaging/android/build.py --profile android --accessibility --release-key
+python packaging/android/build.py --profile android --release-key --signing-config <signing.json>
+python packaging/android/build.py --profile android --accessibility --release-key --signing-config <signing.json>
 ```
 
 Linux、macOS、iOS 和 Switch 保留各分支的原生工具链与打包脚本。CI 的 `Accessibility contracts` 工作流会先执行 `cargo fix --bin clannad-remake -p clannad-remake`，再运行共享无障碍测试；原生工作流负责目标平台的窗口、音频、触摸、手柄、震动和签名检查。Switch 的 TTS 无声是已知例外。

@@ -8,6 +8,7 @@
 
 # Local development records, with exceptions for user and release guides
 /docs/**
+!/docs/build-environments.md
 !/docs/settings.md
 !/docs/windows.md
 !/docs/windows-signing.md
