@@ -1,21 +1,22 @@
-//! Upload only artwork used by the current frame; keep a small GPU cache.
+//! Prioritize the current scene and use spare capacity for bounded lookahead.
 use super::{
     PresentedArtwork, Quad, hd_art,
     ArtKey, original_art::Pack,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use image::RgbaImage;
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
-    sync::{Arc, mpsc},
+    sync::Arc,
 };
 use wgpu::util::DeviceExt;
-mod thumbnails;
+mod hd;
+mod hd_request;
 mod scene;
+mod thumbnails;
 
-const HD_CACHE_BYTES: u64 = 192 * 1024 * 1024;
-const HD_PENDING_LIMIT: usize = 1;
+use hd::{HdCache, HdTexture};
 
 /// 场景色相指纹：资源名（`BG031`）→ 主色相 + 平均亮度。
 ///
@@ -173,109 +174,8 @@ fn tint_of(image: &RgbaImage) -> SceneTint {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct HdKey {
-    entry: usize,
-    edge: u32,
-}
-
-struct HdRequest {
-    key: HdKey,
-    standard: &'static [u8],
-    source: Option<&'static str>,
-}
-
-struct HdTexture {
-    group: wgpu::BindGroup,
-    scale: u32,
-    bytes: u64,
-    last_used: u64,
-}
-
-struct HdCache {
-    pack: Arc<hd_art::Pack>,
-    entries: Vec<Option<usize>>,
-    requests: mpsc::Sender<HdRequest>,
-    results: mpsc::Receiver<(HdKey, Result<RgbaImage>)>,
-    pending: HashSet<HdKey>,
-    unavailable: HashSet<usize>,
-    textures: HashMap<HdKey, HdTexture>,
-    edge: u32,
-}
-
-impl HdCache {
-    fn new(pack: Arc<hd_art::Pack>, sources: &[Option<&str>]) -> Option<Self> {
-        let (requests, work) = mpsc::channel::<HdRequest>();
-        let (completed, results) = mpsc::channel();
-        let worker_pack = pack.clone();
-        std::thread::Builder::new()
-            .name("hd-artwork".into())
-            .spawn(move || {
-                while let Ok(HdRequest {
-                    key,
-                    standard,
-                    source,
-                }) = work.recv()
-                {
-                    if completed
-                        .send((
-                            key,
-                            worker_pack.decode(key.entry, standard, source, key.edge),
-                        ))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .ok()?;
-        Some(Self {
-            pack: pack.clone(),
-            entries: sources
-                .iter()
-                .map(|source| source.and_then(|path| pack.entry(path)))
-                .collect(),
-            requests,
-            results,
-            pending: HashSet::new(),
-            unavailable: HashSet::new(),
-            textures: HashMap::new(),
-            edge: 0,
-        })
-    }
-
-    fn key(&self, quad: &Quad) -> Option<HdKey> {
-        if self.edge == 0 || quad.original.is_some() || quad.standard_art || quad.thumbnail {
-            return None;
-        }
-        Some(HdKey {
-            entry: self.entries.get(quad.texture).copied().flatten()?,
-            edge: self.edge,
-        })
-    }
-
-    fn trim(&mut self, active: &HashSet<HdKey>, limit: u64) {
-        let mut resident: u64 = self.textures.values().map(|texture| texture.bytes).sum();
-        if resident <= limit {
-            return;
-        }
-        let mut candidates = self
-            .textures
-            .iter()
-            .filter(|(key, _)| !active.contains(key))
-            .map(|(&key, texture)| (texture.last_used, key))
-            .collect::<Vec<_>>();
-        candidates.sort_unstable_by_key(|&(last_used, _)| last_used);
-        for (_, key) in candidates {
-            resident -= self.textures.remove(&key).unwrap().bytes;
-            if resident <= limit {
-                break;
-            }
-        }
-    }
-}
-
 pub(super) struct TextureCache {
+    edit_preview: std::sync::Weak<RgbaImage>,
     picture_source: std::sync::Weak<crate::audio::sources::Sources>,
     movie: Option<crate::movie_stream::Playback>,
     movie_frame: Option<wgpu::BindGroup>,
@@ -287,11 +187,16 @@ pub(super) struct TextureCache {
     last_used: Vec<u64>,
     frame: u64,
     hd: Option<HdCache>,
+    patch: Option<Arc<hd_art::patch::Layer>>,
     thumbnails: thumbnails::Cache,
     scene: scene::Cache,
 }
 
 impl TextureCache {
+    pub(super) fn bind_snapshot(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> wgpu::BindGroup {
+        bind_texture(device, &self.layout, &self.sampler, texture)
+    }
+
     pub fn new(
         layout: wgpu::BindGroupLayout,
         sampler: wgpu::Sampler,
@@ -300,6 +205,7 @@ impl TextureCache {
     ) -> Result<Self> {
         let count = bytes.len();
         Ok(Self {
+            edit_preview: Default::default(),
             picture_source: Default::default(),
             movie: None,
             movie_frame: None,
@@ -307,6 +213,7 @@ impl TextureCache {
             sampler,
             bytes,
             hd: hd_art::installed().and_then(|pack| HdCache::new(pack, &sources)),
+            patch: hd_art::patch::active(),
             artwork_paths: sources,
             groups: (0..count).map(|_| None).collect(),
             last_used: vec![0; count],
@@ -319,9 +226,11 @@ impl TextureCache {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        edit_preview: &Option<Arc<RgbaImage>>,
         quads: &[Quad],
         dialog_portrait: Option<usize>,
         upcoming: &[ArtKey],
+        story_hints: usize,
         fast_forward: bool,
         refine_thumbnails: bool,
         original_pack: &Option<Arc<Pack>>,
@@ -329,6 +238,11 @@ impl TextureCache {
         scale: f32,
     ) -> Result<bool> {
         self.frame += 1;
+        let preview = edit_preview.as_ref().map(Arc::downgrade).unwrap_or_default();
+        if !self.edit_preview.ptr_eq(&preview) {
+            self.groups[super::EDIT_PREVIEW_TEXTURE] = None;
+            self.edit_preview = preview;
+        }
         #[cfg(target_os = "android")]
         let budget = hd_art::android::budget_bytes();
         #[cfg(not(target_os = "android"))]
@@ -345,13 +259,18 @@ impl TextureCache {
                 self.hd = installed.and_then(|pack| HdCache::new(pack, &self.artwork_paths));
             }
         }
+        let patch = hd_art::patch::active();
+        if self.patch.as_ref().map(Arc::as_ptr) != patch.as_ref().map(Arc::as_ptr) {
+            self.thumbnails = thumbnails::Cache::new()?;
+            self.patch = patch;
+            self.scene = scene::Cache::new(48 << 20)?;
+            self.groups.fill(None);
+            self.hd = hd_art::installed().and_then(|pack| HdCache::new(pack, &self.artwork_paths));
+        }
         self.thumbnails.prepare(device, queue, &self.layout, &self.sampler, quads, &self.bytes, self.frame);
-        if let Some(hd) = &mut self.hd {
-            // Choose a sampling size for the current viewport. Decode one source
-            // at a time off the render thread while the bundled art remains visible.
+        let target = self.hd.as_mut().and_then(|hd| {
             let desired = super::W * scale * 1.25;
-            hd.edge = if hd_enabled && budget > 0 {
-                // Pack sources can be up to 2048 px before upscaling.
+            let edge = if hd_enabled && budget > 0 {
                 [2160, 2880, 4096]
                     .into_iter()
                     .find(|&edge| edge as f32 >= desired)
@@ -361,97 +280,9 @@ impl TextureCache {
             } else {
                 0
             };
-            hd.textures.retain(|key, _| {
-                key.edge == hd.edge && hd.pack.fits(key.entry, budget)
-            });
-            // 一边收集活跃的 HD key，一边记住「图集条目 → 普通贴图索引」：
-            // 色相指纹要靠它换回 `artwork_paths` 里的资源名。
-            let mut active = HashSet::new();
-            let tint_enabled = crate::dualscreen::attached();
-            let mut entry_texture = HashMap::new();
-            for quad in quads {
-                if let Some(key) = hd.key(quad)
-                    && hd.pack.fits(key.entry, budget)
-                {
-                    active.insert(key);
-                    if tint_enabled {
-                        entry_texture.insert(key.entry, quad.texture);
-                    }
-                }
-            }
-            while let Ok((key, result)) = hd.results.try_recv() {
-                hd.pending.remove(&key);
-                match result {
-                    Ok(image) if active.contains(&key) => {
-                        #[cfg(debug_assertions)]
-                        eprintln!(
-                            "HD artwork: {} ({}x{})",
-                            hd.pack.path(key.entry).display(),
-                            image.width(),
-                            image.height()
-                        );
-                        // 背景默认走 HD 路径：这一支才是真正在屏上的那张图，
-                        // 指纹必须在这里算，否则 `used` 循环根本不会碰它。
-                        // 资源名优先从 `artwork_paths` 反查（打包资源和 HD 图共用
-                        // 一套索引），查不到再退回图集自己的相对路径。
-                        if tint_enabled {
-                            let path = hd.pack.path(key.entry).to_string_lossy();
-                            let source = entry_texture.get(&key.entry)
-                                .and_then(|&texture| self.artwork_paths.get(texture).copied().flatten())
-                                .filter(|path| !path.is_empty())
-                                .unwrap_or(&path);
-                            cache_tint(art_key(source), &image);
-                        }
-                        hd.textures.insert(
-                            key,
-                            HdTexture {
-                                bytes: u64::from(image.width()) * u64::from(image.height()) * 4,
-                                group: upload(device, queue, &self.layout, &self.sampler, &image),
-                                scale: hd.pack.scale(key.entry),
-                                last_used: self.frame,
-                            },
-                        );
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        #[cfg(debug_assertions)]
-                        eprintln!(
-                            "HD fallback: {}: {error}",
-                            hd.pack.path(key.entry).display()
-                        );
-                        let _ = error;
-                        hd.unavailable.insert(key.entry);
-                    }
-                }
-            }
-            hd.trim(&active, HD_CACHE_BYTES.min(budget / 2));
-            for quad in quads {
-                let Some(key) = hd.key(quad) else { continue };
-                if !active.contains(&key) {
-                    continue;
-                }
-                if let Some(texture) = hd.textures.get_mut(&key) {
-                    texture.last_used = self.frame;
-                } else if !fast_forward && hd.pending.len() < HD_PENDING_LIMIT
-                    && !hd.unavailable.contains(&key.entry)
-                    && let Some(standard) = self.bytes[quad.texture]
-                    && hd.pending.insert(key)
-                {
-                    if hd
-                        .requests
-                        .send(HdRequest {
-                            key,
-                            standard,
-                            source: self.artwork_paths[quad.texture],
-                        })
-                        .is_err()
-                    {
-                        hd.pending.remove(&key);
-                        hd.unavailable.insert(key.entry);
-                    }
-                }
-            }
-        }
+            let hints = &upcoming[..story_hints.min(upcoming.len())];
+            hd.schedule(quads, hints, &self.bytes, edge, budget, fast_forward, self.frame)
+        });
         // Discard placeholders from setup and textures from a previous installation.
         let picture_source = crate::audio::sources::current();
         let source_key = std::sync::Arc::downgrade(&picture_source);
@@ -471,6 +302,9 @@ impl TextureCache {
         }
         let mut active = Vec::new();
         let mut hints = upcoming.to_vec();
+        if story_hints > 0 && let Some(hd) = &self.hd {
+            hints.retain(|&key| !hd.cached(key));
+        }
         if let Some(index) = dialog_portrait {
             hints.push(ArtKey::Bundled(index));
         }
@@ -494,10 +328,18 @@ impl TextureCache {
                 }
             }
         }
-        if !self.scene.prepare(
+        let scene_ready = self.scene.prepare(
             device, queue, &self.layout, &self.sampler, original_pack,
             &active, &hints, &self.bytes, self.frame, &self.artwork_paths,
-        )? {
+        )?;
+        if let Some(hd) = &mut self.hd {
+            hd.advance(
+                target, scene_ready, self.scene.uploaded,
+                device, queue, &self.layout, &self.sampler,
+                &self.bytes, &self.artwork_paths, self.frame,
+            );
+        }
+        if !scene_ready {
             return Ok(false);
         }
         let used: HashSet<_> = quads
@@ -544,7 +386,9 @@ impl TextureCache {
             if self.groups[index].is_some() {
                 continue;
             }
-            let image = if index == super::TITLE_LETTERS_TEXTURE {
+            let image = if index == super::EDIT_PREVIEW_TEXTURE {
+                Cow::Borrowed(edit_preview.as_deref().context("缺少美术预览")?)
+            } else if index == super::TITLE_LETTERS_TEXTURE {
                 Cow::Borrowed(&crate::title_lettering::ATLAS.image)
             } else if (super::TIMELINE_NAV_TEXTURE..super::TIMELINE_NAV_TEXTURE + 3)
                 .contains(&index)
@@ -556,8 +400,9 @@ impl TextureCache {
                 ..clannad_remake::credits::texture_start() + clannad_remake::credits::PHOTO_COUNT)
                 .contains(&index)
             {
-                Cow::Owned(clannad_remake::credits::photo_image(
+                Cow::Owned(clannad_remake::credits::photo_image_with(
                     index - clannad_remake::credits::texture_start(),
+                    hd_art::patch::image,
                 )?)
             } else if let Some(picture) = super::original_art::required::picture(index) {
                 if picture_source.original_path.is_none() {
@@ -646,8 +491,7 @@ impl TextureCache {
     }
 
     fn hd_texture(&self, quad: &Quad) -> Option<&HdTexture> {
-        let hd = self.hd.as_ref()?;
-        hd.textures.get(&hd.key(quad)?)
+        self.hd.as_ref()?.get(quad)
     }
     pub fn get(&self, quad: &Quad, presented: &mut Vec<PresentedArtwork>) -> &wgpu::BindGroup {
         let hd = self.hd_texture(quad);
@@ -663,6 +507,7 @@ impl TextureCache {
                     Some(texture) if texture.scale == 4 => "4x",
                     Some(texture) if texture.scale == 2 => "2x",
                     Some(_) => "1x-pack",
+                    None if self.patch.is_some() && hd_art::patch::contains(quad.texture) => "art-patch",
                     None => "standard",
                 }
             };
@@ -712,6 +557,15 @@ fn upload(
         wgpu::util::TextureDataOrder::LayerMajor,
         image.as_raw(),
     );
+    bind_texture(device, layout, sampler, &texture)
+}
+
+fn bind_texture(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    texture: &wgpu::Texture,
+) -> wgpu::BindGroup {
     let view = texture.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("cached artwork"),

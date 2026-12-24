@@ -23,19 +23,41 @@ impl<R: Read + Seek> Archive<R> {
     }
 
     pub(super) fn read(&mut self, name: &str, limit: usize) -> Result<Vec<u8>> {
+        self.read_cancellable(name, limit, &|| false)?
+            .ok_or_else(|| anyhow::anyhow!("ZIP read cancelled"))
+    }
+
+    pub(super) fn read_cancellable(
+        &mut self,
+        name: &str,
+        limit: usize,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Option<Vec<u8>>> {
+        if cancelled() {
+            return Ok(None);
+        }
         ensure!(limit <= 64 * 1024 * 1024, "ZIP read limit exceeded");
-        let file = self.zip.by_name(name)?;
+        let mut file = self.zip.by_name(name)?;
         ensure!(
             !file.is_dir() && file.size() <= limit as u64,
             "ZIP entry is missing or too large"
         );
-        let mut bytes = Vec::with_capacity(file.size() as usize);
-        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        let length = file.size() as usize;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(length)?;
+        bytes.resize(length, 0);
+        for chunk in bytes.chunks_mut(64 * 1024) {
+            if cancelled() {
+                return Ok(None);
+            }
+            file.read_exact(chunk)?;
+        }
+        // Read through EOF for the ZIP CRC check, even at exactly the declared size.
         ensure!(
-            bytes.len() <= limit,
-            "ZIP entry exceeded its declared limit"
+            file.read(&mut [0])? == 0,
+            "ZIP entry exceeded its declared length"
         );
-        Ok(bytes)
+        Ok(Some(bytes))
     }
 }
 
@@ -46,13 +68,17 @@ mod tests {
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
     fn fixture(method: CompressionMethod) -> Vec<u8> {
+        with_contents(method, b"four")
+    }
+
+    fn with_contents(method: CompressionMethod, contents: &[u8]) -> Vec<u8> {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file(
             "art-upscaled/4x/a.webp",
             SimpleFileOptions::default().compression_method(method),
         )
         .unwrap();
-        zip.write_all(b"four").unwrap();
+        zip.write_all(contents).unwrap();
         zip.add_directory("directory/", SimpleFileOptions::default())
             .unwrap();
         zip.finish().unwrap().into_inner()
@@ -69,6 +95,24 @@ mod tests {
             assert!(archive.read("missing", 4).is_err());
             assert!(archive.read("directory/", 4).is_err());
             assert!(archive.read("art-upscaled/4x/a.webp", 3).is_err());
+        }
+    }
+
+    #[test]
+    fn cancelled_read_releases_the_entry_for_retry() {
+        let data = vec![42; 192 * 1024];
+        for method in [CompressionMethod::Stored, CompressionMethod::Deflated] {
+            let mut archive = Archive::new(Cursor::new(with_contents(method, &data))).unwrap();
+            let polls = std::cell::Cell::new(0);
+            let name = "art-upscaled/4x/a.webp";
+            let result = archive
+                .read_cancellable(name, data.len(), &|| {
+                    polls.set(polls.get() + 1);
+                    polls.get() == 3
+                })
+                .unwrap();
+            assert!(result.is_none());
+            assert_eq!(archive.read(name, data.len()).unwrap(), data);
         }
     }
 

@@ -121,6 +121,10 @@ pub struct Panel {
     pub skipping: bool,
     #[serde(rename = "au")]
     pub automatic: bool,
+    #[serde(rename = "clean")]
+    pub clean_reading: bool,
+    #[serde(rename = "noAnim")]
+    pub no_window_animation: bool,
 }
 
 /// 一条历史对白。键名压到一个字母——40 条乘两个键，也够跨 20 Hz 的 JNI 了。

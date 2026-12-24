@@ -390,6 +390,10 @@ final class Subscreen implements DisplayManager.DisplayListener {
         private boolean historyDirty = true;
         private boolean skipping;
         private boolean automatic;
+        private boolean cleanReading;
+        private boolean noWindowAnimation;
+        private long barUntil;
+        private long barStart;
         private String notice = "等待游戏画面";
         private boolean validPanel;
         /**
@@ -459,6 +463,11 @@ final class Subscreen implements DisplayManager.DisplayListener {
                 selected = panel.has("sel") && !panel.isNull("sel") ? panel.optInt("sel", -1) : -1;
                 skipping = panel.optBoolean("sk", false);
                 automatic = panel.optBoolean("au", false);
+                cleanReading = panel.optBoolean("clean", false);
+                noWindowAnimation = panel.optBoolean("noAnim", false);
+                if (!cleanReading || !("story".equals(mode) || "choice".equals(mode))) {
+                    barUntil = 0;
+                }
                 theme = panel.optString("th", theme);
                 String nextLine = panel.optString("ln", "");
                 if (!nextLine.equals(lineId)) {
@@ -959,6 +968,33 @@ final class Subscreen implements DisplayManager.DisplayListener {
             drawMeta(canvas, width, u);
             drawPage(canvas, width, height, u);
             drawReading(canvas, u);
+            // 留住正文和选项的位置。resetBar 已清除上一帧的按钮命中区。
+            barTop = height - BAR_H * u;
+            if (cleanReading) {
+                long now = SystemClock.uptimeMillis();
+                long remaining = barUntil - now;
+                if (barUntil == 0 || remaining <= (noWindowAnimation ? 0 : -200)) {
+                    if (automatic || skipping) {
+                        String status = skipping ? "快进中" : "自动阅读";
+                        accent.setColor(cAccent);
+                        accent.setTextSize(BAR_FONT * u);
+                        canvas.drawText(status, width - META_PAD * u - accent.measureText(status),
+                                height - 24f * u, accent);
+                    }
+                    return;
+                }
+                float t = noWindowAnimation ? 1f : Math.min(1f, Math.min(
+                        (now - barStart) / 200f, 1f + remaining / 200f));
+                if (t < 1f || remaining == 0) {
+                    int layer = canvas.saveLayerAlpha(0, barTop, width, height, Math.round(255f * t));
+                    canvas.translate(0, (1f - t) * 10f * u);
+                    drawBar(canvas, width, height, u);
+                    canvas.restoreToCount(layer);
+                    if (remaining <= 0 || t < 0.5f) resetBar(BAR_LABELS, BAR_COMMANDS, BAR_ICONS);
+                    postInvalidateOnAnimation();
+                    return;
+                }
+            }
             drawBar(canvas, width, height, u);
         }
 
@@ -1648,6 +1684,16 @@ final class Subscreen implements DisplayManager.DisplayListener {
                 touchLastY = y;
                 dragging = false;
                 pressBar = barAt(x, y);
+                if (cleanReading && !frozen && y >= getHeight() - BAR_H * unit()) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now >= barUntil || pressBar < 0) {
+                        // 只唤出底栏，抬手时不能点到刚出现的按钮。
+                        pressBar = -1;
+                        barStart = now;
+                    }
+                    barUntil = now + 3000;
+                    postInvalidateDelayed(3000);
+                }
                 pressReplay = !replay.isEmpty() && replay.contains(x, y);
                 pressTheme = themeDot.contains(x, y);
                 pressIndex = -1;
@@ -1715,7 +1761,11 @@ final class Subscreen implements DisplayManager.DisplayListener {
             }
             if (!frozen && bodyBox.contains(x, y)) {
                 // 选项界面里点正文不推进——那会把玩家的选择吞掉。
-                if (choices.isEmpty()) activity.subscreenTap("advance");
+                if (choices.isEmpty()) {
+                    if (cleanReading && skipping) activity.subscreenTap("skip");
+                    else if (cleanReading && automatic) activity.subscreenTap("auto");
+                    else activity.subscreenTap("advance");
+                }
                 return true;
             }
             return true;

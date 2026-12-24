@@ -1,4 +1,4 @@
-//! SAF owns the ZIP descriptors; only one requested WebP crosses JNI at a time.
+//! SAF owns the ZIP descriptors; only the archive ID crosses JNI when loading a picture.
 use crate::android_bridge::with_env;
 use super::zip_reader::Archive;
 use super::{INSTALLED, MAX_FILE_BYTES, Pack};
@@ -195,28 +195,38 @@ pub(crate) fn request_import(supplement: bool) -> Result<()> {
     })
 }
 
-pub(super) fn read(generation: i64, path: &str, bytes: u64) -> Result<Vec<u8>> {
+pub(super) fn read(
+    generation: i64,
+    scale: u32,
+    path: &str,
+    bytes: u64,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Option<Vec<u8>>> {
     ensure!(
         (1..=MAX_FILE_BYTES).contains(&bytes),
         "Invalid HD file length"
     );
-    with_env(|env, activity| {
+    let id = with_env(|env, activity| {
         let name = env.new_string(path)?;
-        let value = env
+        Ok(env
             .call_method(
                 activity,
-                "readHdAsset",
-                "(JLjava/lang/String;I)[B",
-                &[
-                    JValue::Long(generation),
-                    JValue::Object(&name),
-                    JValue::Int(bytes as i32),
-                ],
+                "hdAssetZip",
+                "(JLjava/lang/String;)J",
+                &[JValue::Long(generation), JValue::Object(&name)],
             )?
-            .l()?;
-        ensure!(!value.is_null(), "HD ZIP is no longer accessible");
-        Ok(env.convert_byte_array(JByteArray::from(value))?)
-    })
+            .j()?)
+    })?;
+    // The cloned handle keeps the descriptor alive if a new pack replaces it.
+    let handle = zip_handle(id)?;
+    let mut zip = handle
+        .lock()
+        .map_err(|_| anyhow::anyhow!("ZIP read lock poisoned"))?;
+    zip.read_cancellable(
+        &format!("art-upscaled/{scale}x/{path}"),
+        bytes as usize,
+        cancelled,
+    )
 }
 
 #[unsafe(no_mangle)]

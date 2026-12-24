@@ -31,6 +31,10 @@ pub fn slot_snapshot(
         director.state.flags.remove(&name);
     }
     slot.restore_local_flags(&mut director.state.flags);
+    if !slot.return_stack.is_empty() {
+        super::tables::return_sites(&slot.return_stack, &slot.scene)?;
+        director.state.return_stack.clone_from(&slot.return_stack);
+    }
     director.validate_snapshot(&director.snapshot(), node_id)?;
     let mut snapshot = engine.bookmark_snapshot(node_id)?;
     snapshot.direction = Some(director.snapshot());

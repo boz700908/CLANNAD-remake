@@ -1,6 +1,9 @@
 //! The same save import dialog is available after original resource setup and in Extras.
 
+mod management;
+mod transfer;
 use super::*;
+use crate::audio::setup;
 use clannad_legacy::apply::{self, Applied};
 use clannad_legacy::plan::{self, Conflict, ImportPlan, Selection};
 use clannad_remake::{legacy, legacy_cli};
@@ -10,6 +13,14 @@ use winit::keyboard::{Key, NamedKey};
 
 #[derive(Clone, Debug)]
 pub enum Control {
+    Import,
+    Export,
+    Template,
+    Prepare,
+    Write,
+    Read,
+    Global,
+    All,
     Focus,
     Browse,
     Detect,
@@ -17,10 +28,17 @@ pub enum Control {
     Toggle(usize),
     Edit,
     Apply,
+    Undo,
     Retry,
 }
 
 enum Stage {
+    Home,
+    Installation,
+    Preparing(std::thread::JoinHandle<anyhow::Result<transfer::Export>>),
+    Export(Box<transfer::Export>),
+    Writing(std::thread::JoinHandle<(Box<transfer::Export>, anyhow::Result<PathBuf>)>),
+    Exported(PathBuf, usize),
     Editing,
     Preview(Box<Preview>),
     Running(Box<Run>),
@@ -52,8 +70,7 @@ impl Preview {
         {
             self.selected.insert(index);
         }
-        self.plan
-            .allocate(&self.selected, Conflict::Append, &self.occupied);
+        self.allocate();
     }
 
     fn selection_valid(&self) -> bool {
@@ -89,6 +106,10 @@ pub struct State {
     stage: Stage,
     note: String,
     first_run: bool,
+    undo: Option<apply::Undo>,
+    undo_confirm: bool,
+    include_read: bool,
+    include_global: bool,
     input_focused: bool,
     #[cfg(target_os = "android")]
     picker: bool,
@@ -99,7 +120,11 @@ impl Default for State {
         Self {
             original_root: None,
             root: String::new(),
-            stage: Stage::Editing,
+            stage: Stage::Home,
+            undo: None,
+            undo_confirm: false,
+            include_read: true,
+            include_global: true,
             note: String::new(),
             first_run: false,
             input_focused: false,
@@ -110,8 +135,31 @@ impl Default for State {
 }
 
 impl State {
+    pub(super) fn native_window_open(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.picker }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+    fn path_title(&self) -> &'static str {
+        match self.stage {
+            Stage::Installation => "选择原版存档来源",
+            Stage::Export(_) => "导出存档",
+            _ => "游戏存档导入",
+        }
+    }
+    fn path_label(&self) -> &'static str {
+        match self.stage {
+            Stage::Installation => "游戏或存档目录",
+            Stage::Export(_) => "保存位置",
+            _ => "原存档位置",
+        }
+    }
     pub(super) fn running(&self) -> bool {
-        matches!(self.stage, Stage::Running(_))
+        matches!(
+            self.stage,
+            Stage::Running(_) | Stage::Preparing(_) | Stage::Writing(_)
+        )
     }
 }
 
@@ -143,16 +191,47 @@ fn scroll_list(scroll: &mut usize, count: usize, delta: isize) {
 }
 
 impl Ui {
-    pub(super) fn native_legacy_path(&self)->String {self.legacy_import.root.clone()}
-    pub(super) fn apply_native_legacy_path(&mut self,value:String) {
-        if matches!(self.legacy_import.stage,Stage::Editing) {
-            self.legacy_import.root=value;
+    pub(super) fn native_legacy_path(&self) -> String {
+        self.legacy_import.root.clone()
+    }
+    pub(super) fn native_legacy_field(&self) -> (&'static str, &'static str) {
+        (
+            self.legacy_import.path_title(),
+            self.legacy_import.path_label(),
+        )
+    }
+    pub(super) fn accessibility_legacy_toggle(&self, control: &Control) -> Option<bool> {
+        match control {
+            Control::Global => Some(self.legacy_import.include_global),
+            Control::Read => Some(match &self.legacy_import.stage {
+                Stage::Export(data) => data.read,
+                _ => self.legacy_import.include_read,
+            }),
+            _ => None,
+        }
+    }
+    pub(super) fn apply_native_legacy_path(&mut self, value: String) {
+        if matches!(
+            self.legacy_import.stage,
+            Stage::Editing | Stage::Installation | Stage::Export(_)
+        ) {
+            self.legacy_import.root = value;
             self.legacy_import.note.clear();
-            self.legacy_import.input_focused=false;
+            self.legacy_import.input_focused = false;
         }
     }
     pub(super) fn accessibility_legacy_reveal(&mut self, id: &str) {
         match &mut self.legacy_import.stage {
+            Stage::Export(data) => {
+                if let Some(index) = id
+                    .strip_prefix("transfer/slot/")
+                    .and_then(|id| id.parse::<usize>().ok())
+                    .filter(|index| *index < data.rows.len())
+                {
+                    data.focus = Some(index);
+                    focus_list_row(&mut data.focus, &mut data.scroll, data.rows.len(), 0);
+                }
+            }
             Stage::Preview(preview) => {
                 if let Some(index) = id
                     .strip_prefix("import/slot/")
@@ -189,6 +268,18 @@ impl Ui {
             _ => return None,
         };
         match &mut self.legacy_import.stage {
+            Stage::Export(data) => {
+                let at = id.strip_prefix("transfer/slot/")?.parse::<usize>().ok()?;
+                if at >= data.rows.len()
+                    || (delta < 0 && at == 0)
+                    || (delta > 0 && at + 1 == data.rows.len())
+                {
+                    return None;
+                }
+                data.focus = Some(at);
+                focus_list_row(&mut data.focus, &mut data.scroll, data.rows.len(), delta);
+                Some(format!("transfer/slot/{}", data.focus?))
+            }
             Stage::Preview(preview) => {
                 let number = id.strip_prefix("import/slot/")?.parse::<u32>().ok()?;
                 let at = preview
@@ -239,6 +330,7 @@ impl Ui {
     pub(crate) fn offer_legacy_import(&mut self) {
         self.reset_legacy_import();
         self.legacy_import.first_run = true;
+        self.legacy_import.stage = Stage::Editing;
         self.perform(Action::Open(View::LegacyImport));
     }
 
@@ -249,7 +341,11 @@ impl Ui {
             .as_deref()
             .map(display_path)
             .unwrap_or_default();
-        state.stage = Stage::Editing;
+        state.stage = Stage::Home;
+        state.undo = None;
+        state.undo_confirm = false;
+        state.include_read = true;
+        state.include_global = true;
         state.note.clear();
         state.first_run = false;
         state.input_focused = false;
@@ -261,19 +357,77 @@ impl Ui {
 
     pub(super) fn legacy_import_control(&mut self, control: Control) -> Signal {
         if !self.legacy_import.running()
-            && (matches!(control,Control::Focus)
-                || (!cfg!(target_os="android") && matches!(control,Control::Browse)))
-            && self.native_input_action(&Action::LegacyImport(Control::Focus)) {return Signal::None;}
+            && matches!(control, Control::Focus)
+            && self.native_input_action(&Action::LegacyImport(Control::Focus))
+        {
+            return Signal::None;
+        }
         let state = &mut self.legacy_import;
         if state.running() {
             return Signal::None;
         }
         match control {
+            Control::Import => {
+                self.reset_legacy_import();
+                self.legacy_import.stage = Stage::Editing;
+            }
+            Control::Export => {
+                self.reset_legacy_import();
+                self.legacy_import.stage = Stage::Installation;
+                if !self.legacy_import.root.is_empty() {
+                    self.prepare_export();
+                }
+            }
+            Control::Template => {
+                state.stage = Stage::Installation;
+                state.root.clear();
+                state.note = "可选其他设备的原版存档目录，或先在原版普通对白处保存一次。".into();
+                state.input_focused = false;
+            }
+            Control::Prepare => self.prepare_export(),
+            Control::Write => self.write_export(),
+            Control::Read => match &mut state.stage {
+                Stage::Export(data) if data.read_available => data.read = !data.read,
+                Stage::Preview(_) => state.include_read = !state.include_read,
+                _ => {}
+            },
+            Control::Global => state.include_global = !state.include_global,
+            Control::All => match &mut state.stage {
+                Stage::Export(data) => {
+                    if data.selected.is_empty() {
+                        data.selected = data
+                            .rows
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, row)| row.data.is_ok())
+                            .map(|(i, _)| i)
+                            .collect()
+                    } else {
+                        data.selected.clear()
+                    }
+                }
+                Stage::Preview(p) => {
+                    if p.selected.is_empty() {
+                        p.selected = p
+                            .plan
+                            .slots
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, s)| s.selectable())
+                            .map(|(i, _)| i)
+                            .collect()
+                    } else {
+                        p.selected.clear()
+                    }
+                    p.allocate();
+                }
+                _ => {}
+            },
             Control::Focus => state.input_focused = true,
             Control::Browse => {
                 #[cfg(target_os = "android")]
                 if !state.picker {
-                    match android::choose() {
+                    match android::choose(matches!(state.stage, Stage::Export(_))) {
                         Ok(()) => state.picker = true,
                         Err(error) => state.note = error.to_string(),
                     }
@@ -296,6 +450,9 @@ impl Ui {
                 }
             }
             Control::Toggle(index) => {
+                if let Stage::Export(data) = &mut state.stage {
+                    data.toggle(index);
+                }
                 if let Stage::Preview(preview) = &mut state.stage {
                     preview.toggle(index);
                     state.note = if preview.selection_valid() {
@@ -317,17 +474,44 @@ impl Ui {
                     self.legacy_import_analyse(Selection::Slots(slots));
                 }
             }
+            Control::Undo => {
+                if !matches!(state.stage, Stage::Done { .. }) {
+                    return Signal::None;
+                }
+                if let Some(undo) = &state.undo {
+                    if !state.undo_confirm {
+                        state.note = "撤销后会移除本次导入的档位，恢复导入前的进度。".into();
+                        state.undo_confirm = true;
+                    } else if let Err(e) = undo.restore() {
+                        state.note = format!("无法撤销：{e}");
+                    } else {
+                        state.undo = None;
+                        state.stage = Stage::Done {
+                            failures: vec![],
+                            scroll: 0,
+                        };
+                        state.note = "已恢复导入前的本机存档和进度。".into();
+                        self.reload_imported_progress();
+                    }
+                }
+            }
             Control::Apply => self.legacy_import_apply(),
         }
+        self.accessibility_update_suspension();
+        self.accessibility_update_suspension();
         Signal::None
     }
 
     pub(super) fn legacy_import_key(&mut self, key: &Key) -> Option<Signal> {
-        use NamedKey::*;
+        use NamedKey::{
+            ArrowDown, ArrowUp, Backspace, Enter, Escape, PageDown, PageUp, Space, Tab,
+        };
         let ctrl = self.settings_ctrl();
-        if matches!(self.legacy_import.stage, Stage::Editing)
-            && (matches!(key, Key::Named(Tab))
-                || (ctrl && matches!(key,Key::Character(text) if text.eq_ignore_ascii_case("v"))))
+        if matches!(
+            self.legacy_import.stage,
+            Stage::Editing | Stage::Installation | Stage::Export(_)
+        ) && (matches!(key, Key::Named(Tab))
+            || (ctrl && matches!(key,Key::Character(text) if text.eq_ignore_ascii_case("v"))))
             && self.native_input_action(&Action::LegacyImport(Control::Focus))
         {
             return Some(Signal::None);
@@ -340,8 +524,51 @@ impl Ui {
             return Some(self.perform(Action::Back));
         }
         match &mut state.stage {
-            Stage::Editing => match key {
-                Key::Named(Enter) => self.legacy_import_analyse(Selection::All),
+            Stage::Home => match key {
+                Key::Named(Enter) => return Some(self.legacy_import_control(Control::Import)),
+                Key::Character(s) if s.eq_ignore_ascii_case("e") => {
+                    return Some(self.legacy_import_control(Control::Export));
+                }
+                _ => {}
+            },
+            Stage::Export(data) if !state.input_focused => match key {
+                Key::Named(Enter) => self.write_export(),
+                Key::Named(Tab) => state.input_focused = true,
+                Key::Named(ArrowUp | ArrowDown) if !data.rows.is_empty() => {
+                    let delta = if matches!(key, Key::Named(ArrowDown)) {
+                        1
+                    } else {
+                        -1
+                    };
+                    let i = data
+                        .focus
+                        .map_or(data.scroll, |n| n.saturating_add_signed(delta))
+                        .min(data.rows.len() - 1);
+                    data.focus = Some(i);
+                    data.scroll = data.scroll.min(i).max((i + 1).saturating_sub(VISIBLE_ROWS));
+                }
+                Key::Named(Space) => {
+                    if let Some(i) = data.focus {
+                        data.toggle(i);
+                    }
+                }
+                Key::Character(s) if ctrl && s.eq_ignore_ascii_case("v") => {
+                    if let Ok(path) = clipboard_text() {
+                        state.root = path.trim().to_owned();
+                        state.input_focused = true;
+                    }
+                }
+                _ => {}
+            },
+            Stage::Exported(..) if matches!(key, Key::Named(Enter)) => {
+                return Some(self.perform(Action::Back));
+            }
+            Stage::Editing | Stage::Installation | Stage::Export(_) => match key {
+                Key::Named(Enter) => match state.stage {
+                    Stage::Installation => self.prepare_export(),
+                    Stage::Export(_) => state.input_focused = false,
+                    _ => self.legacy_import_analyse(Selection::All),
+                },
                 Key::Named(Tab) => state.input_focused = !state.input_focused,
                 Key::Named(Backspace) if state.input_focused => {
                     if ctrl {
@@ -405,18 +632,28 @@ impl Ui {
                 crate::audio::setup::normalize_path(&state.root).map_err(anyhow::Error::msg)?;
             #[cfg(target_os = "android")]
             let staged = is_document_tree(&root)
-                .then(|| android::copy_source(&root))
+                .then(|| android::copy_source(&root, state.original_root.as_deref(), false))
                 .transpose()?;
             #[cfg(target_os = "android")]
-            let root = staged.as_ref().map_or(root.as_path(), |copy| copy.path());
-            let mut snapshot = legacy::Snapshot::read(&root, None)?;
+            let root = staged
+                .as_ref()
+                .map_or(root.as_path(), |(copy, _)| copy.path());
+            let source =
+                legacy::Source::open_with_installation(&root, state.original_root.as_deref())?;
+            let mut snapshot = legacy::Snapshot::from_source(source, None)?;
             legacy_cli::protect_source(&snapshot.source, &self.save_dir)?;
-            let stats = find_stats(&snapshot.source.root).and_then(|path| {
-                snapshot.steam = legacy::steam::Stats::read(&path).ok();
-                snapshot.steam.as_ref().map(|_| path)
-            });
+            let installed =
+                snapshot.source.save_dir.parent() == Some(snapshot.source.root.as_path());
+            let stats = installed
+                .then(|| find_stats(&snapshot.source.root))
+                .flatten()
+                .and_then(|path| {
+                    snapshot.steam = legacy::steam::Stats::read(&path).ok();
+                    snapshot.steam.as_ref().map(|_| path)
+                });
             let occupied = apply::occupied_slots(&self.save_dir);
             let mut plan = plan::build(&snapshot, &selection, Conflict::Append, &occupied)?;
+            management::skip_duplicates(&mut plan, &self.save_dir, &occupied);
             if retry {
                 plan.progress = Default::default();
             }
@@ -427,7 +664,7 @@ impl Ui {
                 .filter(|(_, slot)| slot.importable())
                 .map(|(index, _)| index)
                 .collect();
-            Ok::<_, anyhow::Error>(Preview {
+            let mut result = Preview {
                 plan,
                 selected,
                 occupied,
@@ -442,7 +679,9 @@ impl Ui {
                     .into_owned(),
                 stats,
                 retry,
-            })
+            };
+            result.allocate();
+            Ok::<_, anyhow::Error>(result)
         })();
         match result {
             Ok(preview) => {
@@ -455,21 +694,52 @@ impl Ui {
 
     fn legacy_import_apply(&mut self) {
         let state = &mut self.legacy_import;
-        let Stage::Preview(preview) = &state.stage else {
+        let Stage::Preview(preview) = &mut state.stage else {
             return;
         };
         if !preview.selection_valid() {
             state.note = "所选存档无法分配档位，请重新检查。".into();
             return;
         }
-        let applied = if preview.retry {
+        let with_read = state.include_read && !preview.plan.progress.read_nodes.is_empty();
+        if preview.selected.is_empty() && (preview.retry || !state.include_global && !with_read) {
+            return;
+        }
+        let undo = match apply::Undo::capture(&self.save_dir, &preview.plan) {
+            Ok(undo) => undo,
+            Err(error) => {
+                state.note = format!("无法备份当前进度：{error}");
+                return;
+            }
+        };
+        let applied = if preview.retry || !state.include_global && !with_read {
             if preview.selected.is_empty() {
                 return;
             }
+            preview.plan.progress = Default::default();
             Applied::default()
         } else {
-            match apply::apply_progress(&preview.plan, &self.save_dir) {
-                Ok(applied) => applied,
+            let mut partial = preview.plan.progress.clone();
+            if !state.include_global {
+                partial = plan::PlanProgress {
+                    read_nodes: partial.read_nodes,
+                    ..Default::default()
+                };
+            }
+            if !with_read {
+                partial.read_nodes.clear();
+                partial.read_bits = 0;
+                partial.read_scenes = 0;
+            }
+            let incoming = ImportPlan {
+                progress: partial,
+                ..Default::default()
+            };
+            match apply::apply_progress(&incoming, &self.save_dir) {
+                Ok(applied) => {
+                    preview.plan.progress = incoming.progress;
+                    applied
+                }
                 Err(error) => {
                     state.note = format!("导入进度失败：{error:#}");
                     return;
@@ -480,6 +750,8 @@ impl Ui {
             unreachable!()
         };
         state.note.clear();
+        state.undo = Some(undo);
+        state.undo_confirm = false;
         state.stage = Stage::Running(Box::new(Run {
             queue: preview.selected.iter().copied().collect(),
             applied,
@@ -490,6 +762,7 @@ impl Ui {
 
     pub(super) fn legacy_import_list_hit(&self, pointer: (f32, f32)) -> bool {
         match self.legacy_import.stage {
+            Stage::Export(_) => contains(management::EXPORT_ROWS, pointer),
             Stage::Preview(_) => contains(PLAN_ROWS, pointer),
             Stage::Done { ref failures, .. } => {
                 !failures.is_empty() && contains(FAILURE_ROWS, pointer)
@@ -504,6 +777,7 @@ impl Ui {
         }
         let delta = if y > 0. { -1 } else { 1 };
         match &mut self.legacy_import.stage {
+            Stage::Export(data) => scroll_list(&mut data.scroll, data.rows.len(), delta),
             Stage::Preview(preview) if contains(PLAN_ROWS, self.cursor) => preview.scroll(delta),
             Stage::Done { failures, scroll } if contains(FAILURE_ROWS, self.cursor) => {
                 scroll_list(scroll, failures.len(), delta);
@@ -513,13 +787,17 @@ impl Ui {
     }
 
     pub(super) fn legacy_import_tick(&mut self) {
+        self.poll_export();
         let state = &mut self.legacy_import;
         #[cfg(target_os = "android")]
         if state.picker
             && let Some(result) = android::picked()
         {
             state.picker = false;
-            if matches!(state.stage, Stage::Editing) {
+            if matches!(
+                state.stage,
+                Stage::Editing | Stage::Installation | Stage::Export(_)
+            ) {
                 match result {
                     Ok(Some(uri)) => {
                         state.root = display_path(&uri);
@@ -573,6 +851,12 @@ impl Ui {
             &legacy_cli::now_stamp(),
         ) {
             eprintln!("无法保存导入清单：{error}");
+        }
+        if let Some(undo) = &mut state.undo
+            && let Err(error) = undo.finish(&run.applied)
+        {
+            state.undo = None;
+            state.note.push_str(&format!(" 无法启用撤销：{error}"));
         }
         state.stage = Stage::Done {
             failures: std::mem::take(&mut run.applied.skipped),
@@ -635,7 +919,7 @@ fn display_path(path: &std::path::Path) -> String {
 }
 
 fn clipboard_text() -> Result<String, String> {
-    Err("请直接选择原版游戏文件夹。".into())
+    Err("请使用系统选择器选择文件夹。".into())
 }
 
 fn is_document_tree(path: &Path) -> bool {
@@ -650,6 +934,9 @@ mod android;
 
 impl Ui {
     pub(super) fn draw_legacy_import(&mut self, f: &mut Frame) {
+        if self.draw_management(f) {
+            return;
+        }
         if self.navigation.last() == Some(&View::Extras) {
             self.draw_extras(f);
         } else {
@@ -661,7 +948,7 @@ impl Ui {
         let buttons = &mut self.buttons;
         let cursor = self.cursor;
         let footer_y = match state.stage {
-            Stage::Editing => 372.,
+            Stage::Editing | Stage::Installation => 372.,
             Stage::Preview(_) => 558.,
             Stage::Done { ref failures, .. } if !failures.is_empty() => 470.,
             _ => 284.,
@@ -670,7 +957,7 @@ impl Ui {
         label(
             f,
             "import.heading",
-            "游戏存档导入",
+            state.path_title(),
             [298., 95., 714., 46.],
             29.,
             INK,
@@ -679,10 +966,12 @@ impl Ui {
         label(
             f,
             "import.intro",
-            if state.first_run && !state.root.is_empty() {
+            if matches!(state.stage, Stage::Installation) {
+                "选择 Steam 中文版目录，或使用其他设备的 savedata_zh 提供存档格式。"
+            } else if state.first_run && !state.root.is_empty() {
                 "已沿用刚才选择的原版游戏目录，可以继续导入存档。"
             } else {
-                "从原版游戏安装目录导入存档、成就和图鉴记录。"
+                "选择原版安装目录，或从其他设备带来的 savedata_zh 文件夹。"
             },
             [298., 150., 714., 30.],
             16.,
@@ -691,11 +980,11 @@ impl Ui {
         );
 
         let (note, secondary, primary) = match &state.stage {
-            Stage::Editing => {
+            Stage::Editing | Stage::Installation => {
                 label(
                     f,
                     "import.source",
-                    "原存档位置",
+                    state.path_label(),
                     [298., 191., 180., 27.],
                     14.,
                     INK,
@@ -715,15 +1004,9 @@ impl Ui {
                 f.rect(field, [0.973, 0.980, 0.965, 1.]);
                 outline(f, field, if state.input_focused { ACCENT } else { BORDER });
                 let input = [299., 221., 573., 54.];
-                buttons.push(Button::named(
-                    "import/source",
-                    format!("原存档位置，{}", state.root),
-                    input,
-                    Action::LegacyImport(Control::Focus),
-                ));
                 let placeholder = state.root.is_empty();
                 let path = if placeholder {
-                    "输入或粘贴原版安装目录或存档文件夹".to_owned()
+                    "选择原版安装目录或存档文件夹".to_owned()
                 } else {
                     field_tail(&state.root)
                 };
@@ -735,6 +1018,13 @@ impl Ui {
                     16.,
                     if placeholder { MUTED } else { INK },
                     false,
+                );
+                path_input(
+                    f,
+                    buttons,
+                    "import/source",
+                    input,
+                    ["import.source", "import.path"],
                 );
                 f.rect([873., 221., 138., 54.], [0.937, 0.957, 0.922, 1.]);
                 import_button(
@@ -770,11 +1060,23 @@ impl Ui {
                         },
                         Action::Back,
                     )),
-                    Some(("预览导入", Action::LegacyImport(Control::Analyse))),
+                    Some(if matches!(state.stage, Stage::Installation) {
+                        ("预览导出", Action::LegacyImport(Control::Prepare))
+                    } else {
+                        ("预览导入", Action::LegacyImport(Control::Analyse))
+                    }),
                 )
             }
             Stage::Preview(preview) => {
-                draw_preview(f, buttons, cursor, preview, state.note.is_empty());
+                draw_preview(
+                    f,
+                    buttons,
+                    cursor,
+                    preview,
+                    state.note.is_empty(),
+                    state.include_global,
+                    state.include_read,
+                );
                 import_button(
                     f,
                     buttons,
@@ -795,15 +1097,20 @@ impl Ui {
                         },
                         Action::Back,
                     )),
-                    (preview.selection_valid() && (!preview.retry || !preview.selected.is_empty()))
-                        .then_some((
-                            if preview.selected.is_empty() {
-                                "仅导入进度"
-                            } else {
-                                "确认导入"
-                            },
-                            Action::LegacyImport(Control::Apply),
-                        )),
+                    (preview.selection_valid()
+                        && (!preview.selected.is_empty()
+                            || !preview.retry
+                                && (state.include_global
+                                    || state.include_read
+                                        && !preview.plan.progress.read_nodes.is_empty())))
+                    .then_some((
+                        if preview.selected.is_empty() {
+                            "仅导入进度"
+                        } else {
+                            "确认导入"
+                        },
+                        Action::LegacyImport(Control::Apply),
+                    )),
                 )
             }
             Stage::Running(run) => (
@@ -816,6 +1123,22 @@ impl Ui {
                 None,
             ),
             Stage::Done { failures, scroll } => {
+                if state.undo.is_some() {
+                    import_button(
+                        f,
+                        buttons,
+                        cursor,
+                        "import.undo",
+                        if state.undo_confirm {
+                            "确认撤销"
+                        } else {
+                            "撤销本次导入"
+                        },
+                        [267., footer_y + 15., 156., 46.],
+                        Action::LegacyImport(Control::Undo),
+                        false,
+                    );
+                }
                 if !failures.is_empty() {
                     draw_failures(f, failures, *scroll);
                 }
@@ -826,6 +1149,7 @@ impl Ui {
                     Some(("完成", Action::Back)),
                 )
             }
+            _ => unreachable!(),
         };
         if !state.note.is_empty() {
             label(
@@ -895,6 +1219,8 @@ fn draw_preview(
     cursor: (f32, f32),
     preview: &Preview,
     show_hint: bool,
+    global: bool,
+    read: bool,
 ) {
     label(
         f,
@@ -909,6 +1235,7 @@ fn draw_preview(
         INK,
         true,
     );
+    management::selectors(f, buttons, cursor, preview, global, read);
     for (index, (name, count)) in [
         ("存档位", preview.selected.len()),
         ("成就", preview.plan.progress.achievements.len()),
@@ -916,7 +1243,7 @@ fn draw_preview(
         ("音乐", preview.plan.progress.music.len()),
     ]
     .into_iter()
-    .take(if preview.retry { 1 } else { 4 })
+    .take(if preview.retry || !global { 1 } else { 4 })
     .enumerate()
     {
         let x = 267. + 187. * index as f32;
@@ -1013,7 +1340,9 @@ fn draw_preview(
             "—".to_owned()
         };
         let status = if !available || (selected && !slot.importable()) {
-            if slot.scene.is_empty() {
+            if slot.blocked.as_deref() == Some("已有相同存档") {
+                "已有相同存档"
+            } else if slot.scene.is_empty() {
                 "无法读取存档"
             } else if slot.node_id.is_some() {
                 "无法分配档位"
@@ -1072,7 +1401,7 @@ fn draw_preview(
         label(
             f,
             "import.conflict_hint",
-            "按原存档顺序依次填入空位，保留已有存档。",
+            "优先保留编号，冲突时另排空位，已有存档不会被覆盖。",
             [267., 496., 746., 28.],
             14.,
             MUTED,
@@ -1163,6 +1492,27 @@ fn import_button(
     buttons.push(Button::named(id, caption, rect, action));
 }
 
+fn path_input(f: &mut Frame, buttons: &mut Vec<Button>, id: &str, rect: Rect, captions: [&str; 2]) {
+    let mut input: Option<Button> = None;
+    for text in f
+        .text
+        .iter_mut()
+        .filter(|text| captions.contains(&text.id.as_str()))
+    {
+        if let Some(input) = &mut input {
+            input.add_caption(text);
+        } else {
+            input = Some(Button::captioned(
+                id,
+                rect,
+                Action::LegacyImport(Control::Focus),
+                text,
+            ));
+        }
+    }
+    buttons.push(input.expect("path field must draw its label and value"));
+}
+
 fn field_tail(value: &str) -> String {
     let mut width = 0.;
     for (offset, ch) in value.char_indices().rev() {
@@ -1177,6 +1527,73 @@ fn field_tail(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_all_transfer_stages_exclude_outer_and_outgoing_layers() {
+        let (mut ui, path) = super::super::tests::temporary_ui("a11y-transfer-layers");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::LegacyImport));
+        let stages = [
+            Stage::Home,
+            Stage::Editing,
+            Stage::Installation,
+            Stage::Preparing(std::thread::spawn(|| {
+                Err(anyhow::anyhow!("fixture result"))
+            })),
+            Stage::Done {
+                failures: vec![(1, "示例失败原因".into())],
+                scroll: 0,
+            },
+            Stage::Exported(path.join("savedata_zh"), 1),
+        ];
+        for stage in stages {
+            ui.legacy_import.stage = stage;
+            let mut frame = Frame::default();
+            frame.text(
+                "outer-page",
+                "外层页面不应出现在当前焦点",
+                [0., 0., 600., 60.],
+                20.,
+                [255; 4],
+            );
+            ui.draw_legacy_import(&mut frame);
+            assert!(frame.accessible_modal_start.is_some_and(|start| start > 0));
+            frame.text(
+                "menu_outgoing_sheet:old-page",
+                "已退出页面的内容不应被聚焦",
+                [0., 90., 600., 60.],
+                20.,
+                [255; 4],
+            );
+            ui.accessibility_frame(&mut frame);
+            assert!(
+                ui.accessibility
+                    .targets()
+                    .iter()
+                    .all(|target| !target.name.contains("不应"))
+            );
+            assert!(ui.accessibility.targets().iter().all(|target| matches!(
+                target.action,
+                Action::LegacyImport(_) | Action::Back | Action::Ignore
+            )));
+            if matches!(ui.legacy_import.stage, Stage::Editing | Stage::Installation) {
+                let input = ui
+                    .accessibility
+                    .targets()
+                    .iter()
+                    .find(|target| target.id == "import/source")
+                    .unwrap();
+                assert!(input.name.starts_with(ui.legacy_import.path_label()));
+                assert!(
+                    !ui.accessibility
+                        .targets()
+                        .iter()
+                        .any(|target| target.id == "screen/text/import.source")
+                );
+            }
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[cfg(feature = "accessibility")]
     #[test]
     fn accessibility_import_lists_scroll_through_unavailable_rows_and_failure_details() {
@@ -1257,44 +1674,83 @@ mod tests {
         for from_extras in [false, true] {
             let (mut ui, path) = super::super::tests::temporary_ui(if from_extras {
                 "a11y-import-extras-background"
-            } else { "a11y-import-first-background" });
+            } else {
+                "a11y-import-first-background"
+            });
             ui.settings.no_window_animation = true;
             if from_extras {
                 ui.perform(Action::Open(View::Extras));
                 ui.extras.progress = 1.;
                 ui.frame();
                 ui.perform(Action::Open(View::LegacyImport));
-            } else { ui.offer_legacy_import(); }
+            } else {
+                ui.offer_legacy_import();
+            }
             for stage in 0..3 {
                 if stage == 1 {
                     ui.legacy_import.stage = Stage::Preview(Box::new(Preview {
-                        plan: ImportPlan { slots: vec![PlanSlot { source_index: 7, ..Default::default() }], ..Default::default() },
-                        selected: Default::default(), occupied: Default::default(), scroll: 0,
-                        focused: None, save_root: "savedata_zh".into(), stats: None, retry: false,
+                        plan: ImportPlan {
+                            slots: vec![PlanSlot {
+                                source_index: 7,
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        },
+                        selected: Default::default(),
+                        occupied: Default::default(),
+                        scroll: 0,
+                        focused: None,
+                        save_root: "savedata_zh".into(),
+                        stats: None,
+                        retry: false,
                     }));
                 } else if stage == 2 {
-                    ui.legacy_import.stage = Stage::Done { failures: vec![(7, "导入失败说明".into())], scroll: 0 };
+                    ui.legacy_import.stage = Stage::Done {
+                        failures: vec![(7, "导入失败说明".into())],
+                        scroll: 0,
+                    };
                 }
                 let frame = ui.frame();
                 let foreground = frame.accessible_modal_start.expect("import modal boundary");
                 for text in &frame.text[..foreground] {
-                    assert!(!ui.accessibility.targets().iter().any(|target|
-                        target.id == format!("screen/text/{}", text.id)),
-                        "outer text leaked into import stage {stage}: {}", text.id);
+                    assert!(
+                        !ui.accessibility
+                            .targets()
+                            .iter()
+                            .any(|target| target.id == format!("screen/text/{}", text.id)),
+                        "outer text leaked into import stage {stage}: {}",
+                        text.id
+                    );
                 }
-                assert!(ui.accessibility.targets().iter().all(|target| {
-                    ui.buttons.iter().any(|button| button.semantic.as_ref().is_some_and(|(id,_)| *id==target.id))
-                        || frame.text[foreground..].iter().any(|text| target.id==format!("screen/text/{}",text.id))
-                        || target.id=="screen/status"
-                }), "only current modal controls and descriptions are navigable");
-                for _ in 0..ui.accessibility.targets().len()+2 {
+                assert!(
+                    ui.accessibility.targets().iter().all(|target| {
+                        ui.buttons.iter().any(|button| {
+                            button
+                                .semantic
+                                .as_ref()
+                                .is_some_and(|(id, _)| *id == target.id)
+                        }) || frame.text[foreground..]
+                            .iter()
+                            .any(|text| target.id == format!("screen/text/{}", text.id))
+                            || target.id == "screen/status"
+                    }),
+                    "only current modal controls and descriptions are navigable"
+                );
+                for _ in 0..ui.accessibility.targets().len() + 2 {
                     ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
                     assert!(ui.accessibility.navigation_focus().is_some());
                     assert_eq!(ui.view, View::LegacyImport);
                 }
             }
             ui.perform(Action::Back);
-            assert_eq!(ui.view, if from_extras { View::Extras } else { View::Title });
+            assert_eq!(
+                ui.view,
+                if from_extras {
+                    View::Extras
+                } else {
+                    View::Title
+                }
+            );
             std::fs::remove_dir_all(path).ok();
         }
     }
@@ -1329,9 +1785,11 @@ mod tests {
             .action
             .clone();
         ui.perform(entry);
-        assert_eq!(ui.legacy_import.root, display_path(&original));
         let frame = ui.frame();
-        assert!(frame.text.iter().any(|text| text.value == "特别收录"));
+        assert!(frame.text.iter().any(|text| text.value == "存档管理"));
+        assert!(frame.text.iter().any(|text| text.value == "导出存档"));
+        ui.perform(Action::LegacyImport(Control::Import));
+        let frame = ui.frame();
         assert!(frame.text.iter().any(|text| text.value == "取消"));
         assert!(
             !ui.buttons
@@ -1339,12 +1797,14 @@ mod tests {
                 .any(|button| matches!(button.action, Action::Open(_)))
         );
         ui.perform(Action::Back);
+        assert!(matches!(ui.legacy_import.stage, Stage::Home));
+        ui.perform(Action::Back);
         assert_eq!(ui.view, View::Extras);
         std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
-    fn checked_rows_fill_free_slots_in_order_and_compact_after_deselection() {
+    fn checked_rows_keep_original_numbers_and_leave_unselected_gaps() {
         let (mut ui, path) = super::super::tests::temporary_ui("legacy-capacity");
         std::fs::create_dir_all(&ui.save_dir).unwrap();
         std::fs::write(ui.slot(1), b"existing").unwrap();
@@ -1377,8 +1837,8 @@ mod tests {
             panic!("preview")
         };
         assert!(preview.selection_valid());
-        assert_eq!(preview.plan.slots[0].target_slot, 2);
-        assert_eq!(preview.plan.slots[119].target_slot, 121);
+        assert_eq!(preview.plan.slots[0].target_slot, 4);
+        assert_eq!(preview.plan.slots[119].target_slot, 2384);
         assert!(preview.selected.contains(&0));
         assert!(!ui.save_dir.join("story-progress.json").exists());
 
@@ -1387,10 +1847,10 @@ mod tests {
             panic!("preview")
         };
         assert!(preview.selection_valid());
-        assert_eq!(preview.plan.slots[0].target_slot, 2);
+        assert_eq!(preview.plan.slots[0].target_slot, 4);
         assert_eq!(preview.plan.slots[79].target_slot, 0);
-        assert_eq!(preview.plan.slots[80].target_slot, 81);
-        assert_eq!(preview.plan.slots[119].target_slot, 120);
+        assert_eq!(preview.plan.slots[80].target_slot, 1604);
+        assert_eq!(preview.plan.slots[119].target_slot, 2384);
         assert!(ui.legacy_import.note.is_empty());
         ui.perform(Action::LegacyImport(Control::Toggle(79)));
         ui.perform(Action::LegacyImport(Control::Apply));
@@ -1398,13 +1858,19 @@ mod tests {
             ui.legacy_import_tick();
         }
         assert_eq!(std::fs::read(ui.slot(1)).unwrap(), b"existing");
-        assert_eq!(apply::occupied_slots(&ui.save_dir), (1..=121).collect());
+        assert_eq!(
+            apply::occupied_slots(&ui.save_dir),
+            std::iter::once(1)
+                .chain((0..120).map(|i| 4 + 20 * i))
+                .collect()
+        );
         assert!(ui.legacy_import.note.contains("已导入 120 个存档"));
         let manifest = legacy::manifest::Manifest::load(&ui.save_dir).unwrap();
-        assert!(manifest.slots.iter().enumerate().all(|(i, record)|
-            record.slot == i + 2 && record.source_index == 3 + i as u32 * 20));
+        assert!(manifest.slots.iter().enumerate().all(
+            |(i, record)| record.slot == 4 + 20 * i && record.source_index == 3 + i as u32 * 20
+        ));
         ui.perform(Action::Back);
-        ui.perform(Action::Load(121));
+        ui.perform(Action::Load(2384));
         assert_eq!(ui.engine.node().id, "chapter2.ryou.02002430");
         std::fs::remove_dir_all(path).unwrap();
     }
@@ -1424,6 +1890,7 @@ mod tests {
                         line_adjusted: false,
                         day: Some(419),
                         local_flags: Default::default(),
+                        return_stack: vec![],
                         target_slot: if source_index == 0 {
                             0
                         } else {

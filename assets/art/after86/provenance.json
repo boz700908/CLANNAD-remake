@@ -114,14 +114,19 @@
       "people": [
         "Akio Furukawa"
       ],
-      "prompt": "沿用完整头型、细呆毛与红棕发束，按原版核对浅蓝翻领衬衫及棕色纽扣和表情。",
-      "generator": "built-in image_gen",
-      "generated_source": "~/.codex/generated_images/01a2535c-9573-7a62-a243-b2c689304e95/exec-54c3df7d-7536-4c5a-ae8e-ea4c84da7de0.png",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after86/CGAK10P.png",
       "reference_inputs": [
         {
-          "path": "assets/art/april16-18/CGAK10.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "31e5065cdd2cda082bb2463bca0dbaaa049440ae078e7cae6803a245ca53e2f1"
+          "path": "assets/art/after86/CGAK10P.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak10p/cgak10p.png",
@@ -129,8 +134,8 @@
           "sha256": "4bbbb0b4a9095bde6b6e5f980aad98391fda3f899f1a49a435941487108c5d8d"
         }
       ],
-      "generation_reference": "assets/art/april16-18/CGAK10.png",
-      "generation_reference_sha256": "31e5065cdd2cda082bb2463bca0dbaaa049440ae078e7cae6803a245ca53e2f1",
+      "generation_reference": "assets/art/after86/CGAK10P.png",
+      "generation_reference_sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c",
       "source_g00": "g00/cgak10p.g00",
       "source_g00_sha256": "3c01566aa318b025798afda7ab4f1c93dd047b8a23a602a90cb3a8f00e7b684f",
       "size": [
@@ -149,22 +154,23 @@
         1051,
         960
       ],
-      "sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c",
-      "raw_generated_png_preserved": true,
+      "sha256": "e02277c976697b5879db76d26f25ba6e55d5a642b2cc77537d8b37ae9dcc5984",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "screen_top": 19.8895,
       "screen_bottom": 720.0,
       "source_layout": "保留透明画布中完整头顶的留白，并维持人物底部锚点。",
-      "previous_sha256": "ee9bcd3eea602a6d8c0d9eaa9a1fb47dab6ac52cb625875dcfc8fe691f01e0a6",
+      "previous_sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c",
       "references": [
-        "assets/art/april16-18/CGAK10.png",
+        "assets/art/after86/CGAK10P.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak10p/cgak10p.png"
       ],
       "mode": "RGBA",
-      "revision": "akio-cgak10p-blue-shirt-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-cgak10p-blue-shirt-v1"
     },
     {
       "resource": "CGAK18PT",

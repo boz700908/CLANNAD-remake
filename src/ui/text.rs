@@ -112,9 +112,23 @@ pub(super) fn language_blocks(
         .collect()
 }
 
-pub(super) fn story_dialogue_blocks(zh: &str, ja: &str, mode: TextMode, size: f32, fonts: &FontPreferences) -> Vec<LanguageBlock> {
-    let height = text_height(zh, ja, mode, 1080., size, 2, fonts).min(360.);
-    language_blocks(zh, ja, mode, [100., 669. - height, 1080., height], size, 2, fonts)
+pub(super) fn story_dialogue_blocks(
+    zh: &str, ja: &str, mode: TextMode, size: f32, fonts: &FontPreferences, clean: bool,
+) -> Vec<LanguageBlock> {
+    // Lay out the entire line once, independent of typewriter progress or toolbar visibility.
+    let min_lines = if clean { 1 } else { 2 };
+    let height = text_height(zh, ja, mode, 1080., size, min_lines, fonts).min(360.);
+    let bottom = if clean { 679. } else { 669. };
+    let mut blocks = language_blocks(
+        zh, ja, mode, [100., bottom - height, 1080., height], size, min_lines, fonts,
+    );
+    if clean && let Some(primary) = blocks.last() && primary.rect[3] <= primary.size * 1.5 {
+        let inset = primary.size * 0.18;
+        for block in &mut blocks {
+            block.rect[1] -= inset;
+        }
+    }
+    blocks
 }
 
 pub(super) fn draw_blocks(
@@ -237,7 +251,8 @@ impl Ui {
         let node = self.engine.node();
         let zh = self.resolve_node_names(node, &node.text, false);
         let ja = self.resolve_node_names(node, node.japanese(), true);
-        story_dialogue_blocks(&zh, &ja, self.settings.text_mode, node.text_size, &self.font_preferences)
+        story_dialogue_blocks(&zh, &ja, self.settings.text_mode, node.text_size,
+            &self.font_preferences, self.settings.clean_reading)
     }
     pub(super) fn dialogue_speaker(&self, node: &Node) -> String {
         let zh = self.resolve_node_names(node, &node.speaker, false);

@@ -5,6 +5,7 @@ use crate::{audio::AudioBus, render::Rect};
 
 #[derive(Clone, Debug)]
 pub enum SettingChange {
+    ArtComparison(f32),
     FontSize(crate::fonts::FontTarget, f32),
     FontColor(
         crate::fonts::FontTarget,
@@ -18,6 +19,7 @@ pub enum SettingChange {
     TransitionSpeed(usize),
     WindowOpacity(f32),
     ShowDate,
+    CleanReading,
     SkipUnread,
     MarkChoices,
     WheelAdvance,
@@ -60,6 +62,9 @@ impl Ui {
         self.accessibility.choice_groups.clear();
         self.draw_settings_tabs(f);
         self.settings_footer(f);
+        if self.settings_tab == 4 {
+            self.draw_update_entry(f);
+        }
         let start = self.settings_content_start(f);
         if self.paint_settings_outgoing(f) {
             return;
@@ -273,7 +278,7 @@ impl Ui {
         self.draw_segmented_choices(
             f,
             "art_style",
-            [375., row_y(1), 216., 40.],
+            [375., row_y(1), 320., 40.],
             [
                 ("重绘", Action::Setting(SettingChange::OriginalArt(false))),
                 (
@@ -284,6 +289,7 @@ impl Ui {
                         Action::Setting(SettingChange::OriginalArt(true))
                     },
                 ),
+                ("自定义", Action::Customize(super::art_editor::Control::Open)),
             ],
             selected,
             motion,
@@ -292,7 +298,7 @@ impl Ui {
             f.text(
                 "original_art_status",
                 "正在读取原版目录…",
-                [605., row_y(1) + 9., 210., 30.],
+                [704., row_y(1) + 9., 135., 30.],
                 16.,
                 MUTED,
             );
@@ -394,7 +400,7 @@ impl Ui {
         }
     }
     fn draw_reading_settings(&mut self, f: &mut Frame) {
-        let row_y = |row: u8| 236. + 46. * f32::from(row);
+        let row_y = |row: u8| 233. + 41.5 * f32::from(row);
         Self::settings_label(f, "text_speed_label", "文字速度", row_y(0));
         self.settings_slider(
             f,
@@ -457,6 +463,12 @@ impl Ui {
                 SettingChange::ShowDate,
             ),
             (
+                "clean_reading",
+                "纯净阅读模式",
+                self.settings.clean_reading,
+                SettingChange::CleanReading,
+            ),
+            (
                 "mark_choices",
                 "标记已选过的选项",
                 self.settings.mark_choices,
@@ -506,6 +518,13 @@ impl Ui {
                 MUTED,
             );
         }
+        f.text(
+            "clean_reading_help",
+            "轻点画面底部唤出工具栏",
+            [510., row_y(if cfg!(target_os = "android") { 6 } else { 7 }) + 8., 306., 30.],
+            18.,
+            MUTED,
+        );
         self.settings_preview(f, "reading", [835., 236., 310., 250.], true);
         self.button(
             f,

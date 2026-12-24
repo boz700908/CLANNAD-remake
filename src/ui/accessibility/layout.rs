@@ -1,6 +1,10 @@
 //! Reading order and text ownership for the controls the game actually draws.
 use super::*;
 
+pub(super) fn foreground_text(frame: &Frame, start: usize) -> impl Iterator<Item = &crate::render::Text> {
+    frame.text.iter().skip(start).filter(|text| !text.id.starts_with("menu_outgoing_"))
+}
+
 /// Only the captions actually used as page/section headings are announced on
 /// entry. A suffix such as `.subtitle` is not a semantic role for arbitrary text.
 pub(super) fn heading_level(view: View, id: &str) -> Option<u8> {
@@ -122,6 +126,10 @@ pub(super) fn screen_order(targets: &mut [Target], visible_list_top: Option<f32>
 }
 
 pub(super) fn owns_text(target: &Target, text: &crate::render::Text) -> bool {
+    if text.id.starts_with("menu_outgoing_") { return false; }
+    if let Some(owner) = &text.accessible_owner {
+        return owner == &target.id;
+    }
     match &target.action {
         Action::FontDropdown(font) => return text.id == "font_family_label"
             || text.id == format!("font_selector{}", font.index())
@@ -328,7 +336,7 @@ pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
         && !target.name.contains(&name)
         && !shortened
         && !already_present
-        && letters(&target.name) != letters(&name)
+        && !letters(&target.name).contains(&letters(&name))
     {
         if !target.name.is_empty() {
             target.name.push('，');
@@ -349,6 +357,20 @@ pub(super) fn merge_text(target: &mut Target, text: &crate::render::Text) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_caption_owner_survives_animation_and_excludes_overlapping_widgets() {
+        let target = Target {
+            id: "updates/Check".into(), name: "检查更新".into(),
+            rect: [100., 100., 200., 80.], action: Action::Back,
+        };
+        let mut frame = Frame::default();
+        frame.text("caption", "检查更新", [700., 600., 100., 30.], 18., [255; 4]);
+        frame.text[0].accessible_owner = Some(target.id.clone());
+        assert!(owns_text(&target, &frame.text[0]));
+        frame.text[0].rect = [110., 110., 100., 30.];
+        frame.text[0].accessible_owner = Some("updates/Other".into());
+        assert!(!owns_text(&target, &frame.text[0]));
+    }
     #[test]
     fn screen_rows_keep_cards_together_and_controls_follow_their_visible_positions() {
         let mut targets = vec![

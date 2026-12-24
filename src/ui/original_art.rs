@@ -43,6 +43,7 @@ impl Drop for Scan {
 }
 
 impl Selection {
+    pub(super) fn native_window_open(&self) -> bool { self.picking }
     pub(super) fn busy(&self) -> bool {
         self.scan.is_some() || self.picking
     }
@@ -74,8 +75,14 @@ impl Ui {
     }
 
     pub(super) fn gallery_artwork_available(&self) -> bool {
-        self.artwork.pack.is_some() || self.artwork.busy() || cfg!(target_os = "android")
-            || self.artwork.candidate.as_ref().is_some_and(|path| path.is_dir())
+        self.artwork.pack.is_some()
+            || self.artwork.busy()
+            || cfg!(target_os = "android")
+            || self
+                .artwork
+                .candidate
+                .as_ref()
+                .is_some_and(|path| path.is_dir())
     }
 
     pub(super) fn prepare_gallery_artwork(&mut self) {
@@ -129,7 +136,10 @@ impl Ui {
     #[cfg(target_os = "android")]
     fn choose_art_directory(&mut self) {
         match picker::choose() {
-            Ok(()) => self.artwork.picking = true,
+            Ok(()) => {
+                self.artwork.picking = true;
+                self.accessibility_update_suspension();
+            },
             Err(e) => self.notify(format!("无法打开文件选择器：{e}")),
         }
     }
@@ -150,7 +160,13 @@ impl Ui {
             .artwork
             .scan
             .as_ref()
-            .and_then(|scan| scan.result.try_recv().ok())
+            .and_then(|scan| match scan.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(anyhow::anyhow!(
+                    "读取原版美术的后台任务已中断，请重试。"
+                ))),
+            })
         {
             let scan = self.artwork.scan.take().unwrap();
             #[cfg(target_os = "android")]
@@ -316,6 +332,70 @@ impl Frame {
                 self.rect(rect, [0., 0., 0., 1.]);
                 self.quads.last_mut().unwrap().placement = Placement::Canvas;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod scan_lifecycle_tests {
+    use super::*;
+    #[test]
+    fn artwork_picker_owns_background_navigation_until_cancelled() {
+        use crate::ui::{Action, View, tests::temporary_ui};
+        use winit::{event::MouseButton, keyboard::{Key, NamedKey}};
+        let (mut ui, path) = temporary_ui("android-artwork-picker-owner");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.frame();
+        // The Java picker callback owns this flag. Inject that OS boundary
+        // without opening a foreground Activity in a host model test.
+        ui.artwork.picking = true;
+        ui.accessibility_update_suspension();
+        let focus = ui.accessibility.navigation_focus().map(str::to_owned);
+        let cursor = ui.cursor;
+        let story = ui.director.snapshot();
+        assert!(ui.native_window_active());
+        ui.pointer_moved((1200., 700.));
+        ui.mouse_pressed(MouseButton::Left);
+        ui.mouse_released(MouseButton::Left, &[]);
+        ui.wheel(-1.);
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        ui.perform(Action::Back);
+        ui.update();
+        assert_eq!(ui.cursor, cursor);
+        assert_eq!(ui.accessibility.navigation_focus(), focus.as_deref());
+        assert_eq!(ui.view, View::Settings);
+        assert_eq!(ui.director.snapshot(), story);
+        ui.cancel_artwork_selection();
+        ui.update();
+        ui.frame();
+        assert!(!ui.native_window_active());
+        assert!(!ui.accessibility.is_suspended());
+        assert_eq!(ui.accessibility.navigation_focus(), focus.as_deref());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn interrupted_artwork_scan_releases_busy_state_and_keeps_gallery_changes_local() {
+        use crate::ui::{Action, View, tests::temporary_ui};
+        for gallery in [false, true] {
+            let (mut ui, path) = temporary_ui(if gallery { "gallery-scan-interruption" } else { "art-scan-interruption" });
+            ui.settings.no_window_animation = true;
+            ui.perform(Action::Open(if gallery { View::CgGallery } else { View::Settings }));
+            ui.settings.original_art = true;
+            let (sender, receiver) = mpsc::channel();
+            ui.artwork.scan = Some(Scan {
+                gallery, result: receiver, cancel: Default::default(),
+                #[cfg(target_os = "android")]
+                picked: None,
+            });
+            drop(sender);
+            ui.update();
+            assert!(!ui.artwork.busy());
+            assert_eq!(ui.settings.original_art, gallery);
+            if !gallery {
+                assert!(ui.toast.as_ref().is_some_and(|(message, _)| message.contains("中断")));
+            }
+            std::fs::remove_dir_all(path).unwrap();
         }
     }
 }

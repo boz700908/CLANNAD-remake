@@ -36,6 +36,7 @@
 !/tools/release_metadata.py
 !/tools/sign_windows_release.py
 !/tools/test_sign_windows_release.py
+!/tools/build_legacy_bookmarks.py
 
 *.log
 *.tmp
@@ -78,3 +79,9 @@ __pycache__/
 
 !/tools/test_android_accessibility.py
 !/tools/test_current_game.py
+!/tools/test_current_game_runner.py
+!/tools/sync_upstream.py
+!/tools/test_sync_upstream.py
+!/tools/check_native_input_windows.py
+!/docs/build-environments.md
+!/docs/upstream-sync.md

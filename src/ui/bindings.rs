@@ -170,7 +170,7 @@ impl Ui {
         self.set_skip_held(false);
     }
     pub fn hold_skip_input(&mut self, key: &str, input: HeldInput) -> bool {
-        if self.view != View::Play
+        if self.accessibility_input_blocked() || self.view != View::Play
             || self.settings.bindings.owner(key).map(|v| v.0) != Some(Shortcut::Skip)
         {
             return false;
@@ -196,7 +196,9 @@ impl Ui {
         })
     }
     pub fn key_pressed(&mut self, key: &Key) -> Signal {
-        if self.native_input.active() {return Signal::None;}
+        if self.native_input.active() {
+            return Signal::None;
+        }
         if let Some(signal) = self.menu_key(key) {
             return signal;
         }

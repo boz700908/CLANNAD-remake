@@ -238,6 +238,7 @@ pub(super) struct State {
     focus_notice: bool,
     live_status: String,
     live_announced: String,
+    pending_notification: Option<String>,
     touch_target: Option<String>,
     pub(super) disabled: std::collections::HashSet<String>,
     line_changed: bool,
@@ -283,6 +284,7 @@ impl Default for State {
             focus_notice: false,
             live_status: String::new(),
             live_announced: String::new(),
+            pending_notification: None,
             touch_target: None,
             disabled: Default::default(),
             line_changed: true,
@@ -303,7 +305,9 @@ impl Default for State {
     }
 }
 impl State {
-    pub(super) fn is_suspended(&self)->bool {self.suspended}
+    pub(super) fn is_suspended(&self) -> bool {
+        self.suspended
+    }
     pub(super) fn navigation_focus(&self) -> Option<&str> {
         self.pending_focus.as_deref().or(self.focus.as_deref())
     }
@@ -330,6 +334,50 @@ impl State {
 
 #[cfg(all(test, feature = "accessibility"))]
 mod tests {
+    #[test]
+    fn accessibility_suspended_notifications_only_resume_the_latest_visible_result() {
+        let (mut ui, path) = temporary_ui("a11y-suspended-result");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.frame();
+        ui.accessibility_suspend(true);
+        ui.notify("过期结果");
+        ui.toast.as_mut().unwrap().1 =
+            Instant::now() - toast::LIFETIME - std::time::Duration::from_secs(1);
+        ui.accessibility.output.take_recorded();
+        ui.accessibility_suspend(false);
+        assert!(!spoken(&mut ui).iter().any(|text| text == "过期结果"));
+        ui.accessibility_suspend(true);
+        ui.notify("已被替代的结果");
+        ui.notify("目前屏幕上的结果");
+        ui.accessibility.output.take_recorded();
+        ui.accessibility_suspend(false);
+        let result = spoken(&mut ui);
+        assert!(!result.iter().any(|text| text == "已被替代的结果"));
+        assert_eq!(
+            result
+                .iter()
+                .filter(|text| text.as_str() == "目前屏幕上的结果")
+                .count(),
+            1
+        );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn accessibility_resource_setup_owns_feedback_while_story_input_is_suspended() {
+        let (mut ui, path) = temporary_ui("a11y-setup-feedback-owner");
+        ui.accessibility_suspend(true);
+        for (kind, duration) in [(0, 60), (1, 150), (2, 60), (3, 60)] {
+            ui.accessibility_setup_feedback(kind, true);
+            assert_eq!(ui.take_accessibility_vibration(), Some(duration));
+            ui.accessibility_feedback(kind);
+            assert!(ui.take_accessibility_vibration().is_none());
+        }
+        ui.accessibility_setup_feedback(2, false);
+        assert!(ui.take_accessibility_vibration().is_none());
+        assert!(ui.accessibility_input_blocked());
+        std::fs::remove_dir_all(path).unwrap();
+    }
     use super::super::tests::temporary_ui;
     use super::*;
     #[test]
@@ -345,13 +393,21 @@ mod tests {
             assert!(frame.accessible_modal_start.is_some());
             assert!(!ui.accessibility.targets.iter().any(|target| matches!(
                 target.action,
-                Action::HistoryRead(_) | Action::HistoryVoice(_) | Action::HistoryJump(_) | Action::FavoriteLine(_)
+                Action::HistoryRead(_)
+                    | Action::HistoryVoice(_)
+                    | Action::HistoryJump(_)
+                    | Action::FavoriteLine(_)
             )));
             ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
         }
         ui.perform(Action::HistoryLanguages);
         ui.frame();
-        assert!(ui.accessibility.targets.iter().any(|target| matches!(target.action, Action::HistoryRead(_))));
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| matches!(target.action, Action::HistoryRead(_)))
+        );
         std::fs::remove_dir_all(path).unwrap();
     }
 
@@ -366,21 +422,50 @@ mod tests {
         ui.perform(Action::SettingsTab(3));
         ui.menu.tick(20, true);
         ui.perform(Action::RequestReset(settings_input::ResetScope::Page(3)));
-        for _ in 0..5 {
+        let mut saw_modal = false;
+        let mut saw_outgoing = false;
+        for _ in 0..20 {
             ui.menu.tick(50, true);
             let frame = ui.frame();
-            let start = frame.accessible_modal_start.expect("modal boundary was lost in menu cache");
+            saw_outgoing |= frame
+                .text
+                .iter()
+                .any(|text| text.id.starts_with("menu_outgoing_"));
+            assert!(
+                !ui.accessibility
+                    .targets
+                    .iter()
+                    .any(|target| target.id.contains("menu_outgoing_"))
+            );
+            if !ui.menu.pointer_ready() {
+                assert!(ui.accessibility.targets.is_empty());
+                continue;
+            }
+            let start = frame
+                .accessible_modal_start
+                .expect("modal boundary was lost in menu cache");
+            saw_modal = true;
             assert_eq!(frame.text[start].id, "reset_heading");
-            assert!(ui.accessibility.targets.iter().all(|target| target.id.starts_with("confirm/")));
+            assert!(
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .all(|target| target.id.starts_with("confirm/"))
+            );
             assert_eq!(ui.accessibility.focus.as_deref(), Some("confirm/false"));
         }
+        assert!(saw_modal && saw_outgoing);
         std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
     fn accessibility_voice_wait_switch_reads_once_in_both_modes() {
         for wait in [true, false] {
-            let (mut ui, path) = temporary_ui(if wait { "a11y-wait-on" } else { "a11y-wait-off" });
+            let (mut ui, path) = temporary_ui(if wait {
+                "a11y-wait-on"
+            } else {
+                "a11y-wait-off"
+            });
             ui.settings.no_window_animation = true;
             ui.settings.accessibility_wait_for_voice = wait;
             ui.perform(Action::Jump("hill.question".into()));
@@ -393,11 +478,17 @@ mod tests {
             ui.accessibility.output.take_recorded();
             ui.frame();
             let during = spoken(&mut ui);
-            assert_eq!(during.iter().filter(|text| text.contains(&body)).count(), usize::from(!wait));
+            assert_eq!(
+                during.iter().filter(|text| text.contains(&body)).count(),
+                usize::from(!wait)
+            );
             ui.audio.test_voice_playback("active-voice", false);
             ui.accessibility_tick();
             let after = spoken(&mut ui);
-            assert_eq!(after.iter().filter(|text| text.contains(&body)).count(), usize::from(wait));
+            assert_eq!(
+                after.iter().filter(|text| text.contains(&body)).count(),
+                usize::from(wait)
+            );
             ui.frame();
             ui.accessibility_tick();
             assert!(!spoken(&mut ui).iter().any(|text| text.contains(&body)));
@@ -435,11 +526,11 @@ mod tests {
     }
     #[test]
     fn accessibility_native_setup_feedback_does_not_unsuspend_story_or_require_original_audio() {
-        let (mut ui,path)=temporary_ui("a11y-setup-feedback-gate");
-        ui.accessibility_context(true,false);
+        let (mut ui, path) = temporary_ui("a11y-setup-feedback-gate");
+        ui.accessibility_context(true, false);
         assert!(ui.accessibility.is_suspended());
-        for kind in [0,1,2,0] {
-            ui.accessibility_setup_feedback(kind,true);
+        for kind in [0, 1, 2, 0] {
+            ui.accessibility_setup_feedback(kind, true);
             assert!(ui.take_accessibility_vibration().is_some());
             assert!(ui.accessibility.is_suspended());
             assert!(!ui.audio.speaking());
@@ -987,6 +1078,7 @@ mod tests {
                 .contains("Music Room")
         );
         ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(legacy_import::Control::Import));
         ui.frame();
         assert!(!ui.accessibility.targets.iter().any(|t| matches!(
             t.id.as_str(),
@@ -1510,7 +1602,14 @@ mod tests {
                 .collect::<String>()
         };
         let [left, top, width, height] = ui.display_bounds;
-        for text in frame.text.iter().skip(frame.accessible_modal_start.unwrap_or(0)) {
+        for text in frame
+            .text
+            .iter()
+            .skip(frame.accessible_modal_start.unwrap_or(0))
+        {
+            if text.id.starts_with("menu_outgoing_") {
+                continue;
+            }
             if ui.view == View::Timeline && text.id.starts_with("timeline/tree/") {
                 continue;
             }
@@ -1682,31 +1781,61 @@ mod tests {
         let (mut ui, path) = temporary_ui("a11y-page-speech-output");
         ui.settings.no_window_animation = true;
         for view in [
-            View::Title, View::Play, View::Pause, View::Save, View::Load,
-            View::Settings, View::Fonts, View::Extras, View::Continue,
-            View::CgGallery, View::MusicRoom, View::Achievements, View::Credits,
-            View::LegacyImport, View::History, View::Timeline, View::Scenes,
-            View::End, View::QuitConfirm, View::TitleConfirm,
+            View::Title,
+            View::Play,
+            View::Pause,
+            View::Save,
+            View::Load,
+            View::Settings,
+            View::Fonts,
+            View::Extras,
+            View::Continue,
+            View::CgGallery,
+            View::MusicRoom,
+            View::Achievements,
+            View::Credits,
+            View::LegacyImport,
+            View::History,
+            View::Timeline,
+            View::Scenes,
+            View::End,
+            View::QuitConfirm,
+            View::TitleConfirm,
         ] {
             ui.perform(Action::Jump("hill.question".into()));
             ui.perform(Action::Open(view));
             ui.title.finish();
-            if matches!(view, View::Save | View::Load) { ui.wait_for_archive_preview(); }
+            if matches!(view, View::Save | View::Load) {
+                ui.wait_for_archive_preview();
+            }
             ui.update();
             let frame = ui.frame();
-            if view != View::Play { assert_visible_words_reachable(&ui, &frame); }
-            let ids:Vec<_> = ui.accessibility.targets.iter()
+            if view != View::Play {
+                assert_visible_words_reachable(&ui, &frame);
+            }
+            let ids: Vec<_> = ui
+                .accessibility
+                .targets
+                .iter()
                 .filter(|target| target.id != "play/body") // Voice-gated body has its own test.
-                .map(|target| target.id.clone()).collect();
+                .map(|target| target.id.clone())
+                .collect();
             for id in ids {
                 ui.accessibility.output.clear();
                 ui.accessibility.output.take_recorded();
                 ui.accessibility_select(id.clone(), true);
-                let expected = ui.accessibility.current().expect("focus disappeared").name.clone();
+                let expected = ui
+                    .accessibility
+                    .current()
+                    .expect("focus disappeared")
+                    .name
+                    .clone();
                 let output = spoken(&mut ui);
                 let expected = clannad_remake::accessibility::speech::clean(&expected);
-                assert!(output.iter().any(|text| text.contains(&expected)),
-                    "focus text never reached speech on {view:?}/{id}: expected {expected:?}, output {output:?}");
+                assert!(
+                    output.iter().any(|text| text.contains(&expected)),
+                    "focus text never reached speech on {view:?}/{id}: expected {expected:?}, output {output:?}"
+                );
                 println!("SPEECH {view:?}/{id}: {output:?}");
             }
         }
@@ -2154,6 +2283,10 @@ mod tests {
     #[test]
     fn accessibility_art_style_confirm_and_arrows_share_the_same_field() {
         let (mut ui, path) = temporary_ui("a11y-art-style");
+        // Exercise cancelling the asynchronous scan. A system folder picker
+        // owns keyboard input until it returns; its isolation is tested in
+        // native_input instead of cancelling it through the covered page.
+        ui.resume_artwork(Some(&path));
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.frame();
@@ -2548,10 +2681,17 @@ mod tests {
         assert!(duck.name.starts_with("配音时音乐音量"), "{}", duck.name);
         assert!(duck.name.contains("75%"), "{}", duck.name);
         assert!(duck.rect[0] > toggle.rect[0]);
-        assert!(!duck.name.contains("开启") && !duck.name.contains("关闭"), "{}", duck.name);
-        assert!(!ui.accessibility.targets.iter().any(|target| {
-            target.id.starts_with("screen/text/audio_label")
-        }));
+        assert!(
+            !duck.name.contains("开启") && !duck.name.contains("关闭"),
+            "{}",
+            duck.name
+        );
+        assert!(
+            !ui.accessibility
+                .targets
+                .iter()
+                .any(|target| { target.id.starts_with("screen/text/audio_label") })
+        );
 
         let visible: Vec<_> = ui
             .accessibility
@@ -2563,8 +2703,7 @@ mod tests {
             let a = pair[0].rect;
             let b = pair[1].rect;
             assert!(
-                a[1] < b[1] - 18.
-                    || (a[1] - b[1]).abs() <= 18. && a[0] <= b[0],
+                a[1] < b[1] - 18. || (a[1] - b[1]).abs() <= 18. && a[0] <= b[0],
                 "settings focus order is not screen order: {:?} then {:?}",
                 pair[0].id,
                 pair[1].id
@@ -2577,7 +2716,13 @@ mod tests {
         let (mut ui, path) = temporary_ui("a11y-field-heading-ownership");
         ui.settings.no_window_animation = true;
         let mut frame = Frame::default();
-        frame.text("retained_label", "保留音量", [100., 100., 150., 30.], 18., INK);
+        frame.text(
+            "retained_label",
+            "保留音量",
+            [100., 100., 150., 30.],
+            18.,
+            INK,
+        );
         frame.text("other_toggle", "开启", [300., 100., 70., 30.], 18., INK);
         assert_eq!(
             Ui::settings_control_heading(&frame, "retained"),
@@ -2586,19 +2731,47 @@ mod tests {
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(2));
         let frame = ui.frame();
-        for (index, caption) in ["试听音乐", "试听语音", "试听音乐与语音"].iter().enumerate() {
+        for (index, caption) in ["试听音乐", "试听语音", "试听音乐与语音"]
+            .iter()
+            .enumerate()
+        {
             let id = format!("audio_preview{index}");
-            assert_eq!(frame.text.iter().find(|text| text.id == id).unwrap().value, *caption);
-            assert_eq!(ui.accessibility.targets.iter().find(|target| target.id == id).unwrap().name, *caption);
+            assert_eq!(
+                frame.text.iter().find(|text| text.id == id).unwrap().value,
+                *caption
+            );
+            assert_eq!(
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .find(|target| target.id == id)
+                    .unwrap()
+                    .name,
+                *caption
+            );
         }
         ui.perform(Action::SettingsTab(4));
         ui.controller.system_pad = true;
         let frame = ui.frame();
         for id in ["pc_deadzone", "pc_scroll"] {
-            let caption = frame.text.iter().find(|text| text.id == format!("{id}_heading")).unwrap();
-            let target = ui.accessibility.targets.iter().find(|target| target.id == id).unwrap();
+            let caption = frame
+                .text
+                .iter()
+                .find(|text| text.id == format!("{id}_heading"))
+                .unwrap();
+            let target = ui
+                .accessibility
+                .targets
+                .iter()
+                .find(|target| target.id == id)
+                .unwrap();
             assert!(target.name.starts_with(&caption.value), "{}", target.name);
-            assert!(!ui.accessibility.targets.iter().any(|target| target.id == format!("screen/text/{id}_heading")));
+            assert!(
+                !ui.accessibility
+                    .targets
+                    .iter()
+                    .any(|target| target.id == format!("screen/text/{id}_heading"))
+            );
         }
         std::fs::remove_dir_all(path).ok();
     }
@@ -2608,10 +2781,30 @@ mod tests {
         ui.view = View::Scenes;
         ui.buttons = vec![Button::new([100., 100., 200., 80.], Action::Back)];
         let mut frame = Frame::default();
-        frame.text("independent_note", "独立说明文字", [110., 110., 150., 25.], 18., INK);
+        frame.text(
+            "independent_note",
+            "独立说明文字",
+            [110., 110., 150., 25.],
+            18.,
+            INK,
+        );
         ui.accessibility_frame(&mut frame);
-        assert_eq!(ui.accessibility.targets.iter().find(|target| target.id == "back").unwrap().name, "返回");
-        assert!(ui.accessibility.targets.iter().any(|target| target.id == "screen/text/independent_note" && target.name == "独立说明文字"));
+        assert_eq!(
+            ui.accessibility
+                .targets
+                .iter()
+                .find(|target| target.id == "back")
+                .unwrap()
+                .name,
+            "返回"
+        );
+        assert!(
+            ui.accessibility
+                .targets
+                .iter()
+                .any(|target| target.id == "screen/text/independent_note"
+                    && target.name == "独立说明文字")
+        );
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
@@ -2812,11 +3005,31 @@ mod tests {
 }
 
 impl Ui {
+    pub(super) fn accessibility_request_focus(&mut self, id: String) {
+        if cfg!(feature = "accessibility") {
+            self.accessibility.pending_focus = Some(id);
+        }
+    }
+    pub(super) fn accessibility_keep_reading_controls(&mut self) {
+        if cfg!(feature = "accessibility")
+            && self.view == View::Play
+            && self.settings.clean_reading
+            && self.accessibility.current().is_some_and(|target| {
+                matches!(
+                    target.action,
+                    Action::Open(_) | Action::Replay | Action::Auto | Action::Skip
+                )
+            })
+        {
+            self.reading.reveal_toolbar();
+        }
+    }
     pub(crate) fn accessibility_context(&mut self, active: bool, resources_ready: bool) {
         self.accessibility_suspend(!active || !resources_ready);
     }
     pub(crate) fn accessibility_input_blocked(&self) -> bool {
-        cfg!(feature = "accessibility") && self.accessibility.suspended
+        self.native_window_active()
+            || (cfg!(feature = "accessibility") && self.accessibility.suspended)
     }
     pub(crate) fn take_accessibility_signal(&mut self) -> Option<Signal> {
         self.accessibility.pending_signal.take()
@@ -2831,11 +3044,16 @@ impl Ui {
     pub fn take_accessibility_vibration(&mut self) -> Option<u32> {
         self.accessibility.vibration.take()
     }
-    pub(crate) fn accessibility_setup_feedback(&mut self, kind:u8, gamepad:bool) {
-        if !cfg!(feature="accessibility") {return;}
+    pub(crate) fn accessibility_setup_feedback(&mut self, kind: u8, gamepad: bool) {
+        if !cfg!(feature = "accessibility") {
+            return;
+        }
         self.accessibility_note_input();
-        if gamepad { self.controller.presentation.pad(); }
-        else { self.controller.presentation.keyboard_mouse(); }
+        if gamepad {
+            self.controller.presentation.pad();
+        } else {
+            self.controller.presentation.keyboard_mouse();
+        }
         self.audio.apply_settings(&self.settings.audio);
         #[cfg(not(test))]
         self.audio.open_feedback_device();
@@ -2905,6 +3123,7 @@ impl Ui {
     pub(super) fn accessibility_slider_name(target: settings_input::SliderTarget) -> String {
         use settings_input::SliderTarget as S;
         match target {
+            S::ArtComparison => "图片对比".into(),
             S::TextSpeed => "文字速度".into(),
             S::Opacity => "对话框不透明度".into(),
             S::Duck => "配音时音乐音量".into(),
@@ -2930,7 +3149,9 @@ impl Ui {
     pub(super) fn accessibility_setting_name(change: &settings::SettingChange) -> String {
         use settings::SettingChange as S;
         match change {
+            S::ArtComparison(_) => "图片对比",
             S::InstantText => "瞬间显示文字",
+            S::CleanReading => "纯净阅读模式",
             S::ShowDate => "显示日期",
             S::SkipUnread => "快进未读",
             S::MarkChoices => "标记已选选项",
@@ -2971,7 +3192,9 @@ impl Ui {
         if !cfg!(feature = "accessibility") {
             return;
         }
-        if !self.accessibility.suspended && !self.accessibility.refreshing {
+        if self.accessibility.suspended {
+            self.accessibility.pending_notification = Some(text.to_owned());
+        } else if !self.accessibility.refreshing {
             // Only the first result of an actual input interrupts. Async job
             // completion and other later status notifications wait in order.
             let now = self.accessibility.now();
@@ -3202,7 +3425,7 @@ impl Ui {
         self.accessibility_update_suspension();
     }
     pub(super) fn accessibility_update_suspension(&mut self) {
-        let suspended = self.accessibility.external_suspended || self.native_input.active();
+        let suspended = self.accessibility.external_suspended || self.native_window_active();
         if !cfg!(feature = "accessibility") {
             return;
         }
@@ -3225,12 +3448,36 @@ impl Ui {
             self.set_skip_held(false);
         }
         if !suspended {
+            // Only replay a notification still displayed by the game. Coalesce
+            // older background results, and keep it behind the restored focus.
+            let notification = self
+                .accessibility
+                .pending_notification
+                .take()
+                .filter(|text| {
+                    self.toast.as_ref().is_some_and(|(visible, since)| {
+                        visible == text && since.elapsed() < toast::LIFETIME
+                    })
+                });
             self.accessibility_refresh();
             self.accessibility_announce();
+            if let Some(text) = notification {
+                let now = self.accessibility.now();
+                self.accessibility.output.automatic(text, now);
+            }
         }
     }
     pub(super) fn accessibility_frame(&mut self, frame: &mut Frame) {
         if !cfg!(feature = "accessibility") {
+            return;
+        }
+        self.accessibility_update_suspension();
+        if menu::is_menu(self.view) && !self.menu.pointer_ready() {
+            let a = &mut self.accessibility;
+            if let Some(focus) = a.focus.take() {
+                a.saved.insert(a.scope.clone(), focus);
+            }
+            a.targets.clear();
             return;
         }
         let mut targets = vec![];
@@ -3243,13 +3490,14 @@ impl Ui {
                 .buttons
                 .iter()
                 .any(|button| matches!(button.action, Action::HistoryLanguage(_)));
-        // Every renderer-owned modal defines its foreground boundary. This
-        // also covers import cards, settings popups and future dialogs; text
-        // left visible behind the modal must never become a focus stop.
+        // Use the renderer's foreground boundary: popup labels must not absorb
+        // text from the covered album, even when their rectangles overlap.
         let foreground_start = frame.accessible_modal_start.unwrap_or_else(|| {
             if gallery_picker || history_language_picker {
                 frame.overlay_start.map_or(0, |(_, text)| text)
-            } else { 0 }
+            } else {
+                0
+            }
         });
         self.accessibility.disabled.clear();
         let previous_notice = std::mem::take(&mut self.accessibility.page_notice);
@@ -3270,6 +3518,9 @@ impl Ui {
             });
         }
         for b in &self.buttons {
+            if !b.focusable {
+                continue;
+            }
             if b.rect[2] <= 0. || b.rect[3] <= 0. {
                 continue;
             }
@@ -3329,9 +3580,7 @@ impl Ui {
                                     caption,
                                     if unavailable { "，不可用" } else { "" },
                                     if group.id == "art_style" {
-                                        frame
-                                            .text
-                                            .iter()
+                                        layout::foreground_text(frame, 0)
                                             .find(|text| text.id == "original_art_status")
                                             .map(|text| format!("，{}", text.value))
                                             .unwrap_or_default()
@@ -3371,11 +3620,14 @@ impl Ui {
             }
         }
         #[cfg(target_os = "android")]
-        if !modal { self.accessibility_subscreen_targets(&mut targets); }
-        if !modal && self.view == View::Play && !targets.iter().any(|target| target.id == "play/date") {
-            for text in frame
-                .text
-                .iter()
+        if !modal {
+            self.accessibility_subscreen_targets(&mut targets);
+        }
+        if !modal
+            && self.view == View::Play
+            && !targets.iter().any(|target| target.id == "play/date")
+        {
+            for text in layout::foreground_text(frame, 0)
                 .filter(|text| text.id == "chapter" && text.color[3] > 0)
             {
                 targets.push(Target {
@@ -3413,7 +3665,7 @@ impl Ui {
                 });
             }
         }
-        if self.view == View::Achievements && frame.accessible_modal_start.is_none() {
+        if self.view == View::Achievements && !modal {
             let mut rows = self.accessibility_achievement_targets();
             targets.retain(|t| {
                 !matches!(
@@ -3439,7 +3691,7 @@ impl Ui {
                 rect: [0.; 4],
                 action: Action::Ignore,
             };
-            for text in frame.text.iter().filter(|text| {
+            for text in layout::foreground_text(frame, 0).filter(|text| {
                 text.color[3] > 0
                     && matches!(text.id.as_str(), "tl-count" | "tl-node-word" | "tl-visited")
             }) {
@@ -3465,8 +3717,6 @@ impl Ui {
                             &Action::SelectVoice(i),
                             character.name.into(),
                         ),
-                        // The renderer supplies hit rectangles for visible
-                        // characters. Offscreen rows are keyboard stops only.
                         rect: [0.; 4],
                         action: Action::SelectVoice(i),
                     });
@@ -3481,12 +3731,19 @@ impl Ui {
         if !scope.ends_with("/confirm") && targets.iter().any(|t| t.id.starts_with("confirm/")) {
             scope.push_str("/confirm");
         }
-        if modal && !scope.ends_with("/confirm")
-            && !gallery_picker && !history_language_picker && self.font_color_picker.is_none()
+        if modal
+            && self.art_editor.is_none()
+            && !self.updates.open()
+            && !scope.ends_with("/confirm")
+            && !gallery_picker
+            && !history_language_picker
+            && self.font_color_picker.is_none()
         {
             // The draw-owned boundary is the authority, including dialogs
             // that have no confirmation action or page-specific ID family.
-            let id = frame.text.get(foreground_start).map_or("empty", |text| text.id.as_str());
+            let id = layout::foreground_text(frame, foreground_start)
+                .next()
+                .map_or("empty", |text| text.id.as_str());
             scope.push_str(&format!("/modal/{id}"));
         }
         if scope.ends_with("/confirm") {
@@ -3500,10 +3757,7 @@ impl Ui {
                 rect: [0.; 4],
                 action: Action::Ignore,
             };
-            for text in frame
-                .text
-                .iter()
-                .skip(foreground_start)
+            for text in layout::foreground_text(frame, foreground_start)
                 .filter(|text| text.color[3] > 0 && frame.accessible_status.contains(&text.id))
             {
                 if status.name.is_empty() {
@@ -3517,11 +3771,8 @@ impl Ui {
         }
         // Reuse each widget's visible label and value as one hit area. A label
         // that has already supplied the widget name must not become another stop.
-        for text in frame
-            .text
-            .iter()
-            .skip(foreground_start)
-            .filter(|text| text.color[3] > 0)
+        for text in
+            layout::foreground_text(frame, foreground_start).filter(|text| text.color[3] > 0)
         {
             if let Some(target) = targets
                 .iter_mut()
@@ -3539,7 +3790,7 @@ impl Ui {
                 .iter()
                 .map(|target| clannad_remake::accessibility::speech::clean(&target.name))
                 .collect();
-            for text in frame.text.iter().skip(foreground_start) {
+            for text in layout::foreground_text(frame, foreground_start) {
                 if self.font_color_picker.is_some() && !text.id.starts_with("color_") {
                     continue;
                 }
@@ -3548,7 +3799,8 @@ impl Ui {
                         text.id.as_str(),
                         "tl-results" | "tl-results-count" | "tl-empty-results" | "tl-shield-note"
                     );
-                if scope.ends_with("/confirm") && !modal
+                if scope.ends_with("/confirm")
+                    && !modal
                     && !text.id.starts_with("confirm")
                     && !(self.controller_swap_pending()
                         && matches!(text.id.as_str(), "pc_pad_hint" | "pc_capture_tip"))
@@ -3642,7 +3894,13 @@ impl Ui {
                 targets = content;
             }
             let modal = scope.ends_with("/confirm");
-            let is_page_title = |id: &str| layout::heading_level(self.view, id) == Some(0);
+            let heading_level = |id: &str| {
+                layout::foreground_text(frame, 0)
+                    .find(|text| text.id == id)
+                    .and_then(|text| text.accessible_heading)
+                    .or_else(|| layout::heading_level(self.view, id))
+            };
+            let is_page_title = |id: &str| heading_level(id) == Some(0);
             let is_notice = |id: &str| {
                 if self.inputs.edit.is_some()
                     && matches!(id, "keyboard_detail" | "keyboard_detail_key")
@@ -3657,20 +3915,17 @@ impl Ui {
                         || (self.controller_swap_pending()
                             && matches!(id, "pc_pad_hint" | "pc_capture_tip"))
                 } else {
-                    layout::heading_level(self.view, id).is_some()
+                    heading_level(id).is_some()
                 }
             };
-            let mut notice_text: Vec<_> = frame
-                .text
-                .iter()
-                .skip(foreground_start)
+            let mut notice_text: Vec<_> = layout::foreground_text(frame, foreground_start)
                 .filter(|text| {
                     text.color[3] > 0
                         && (self.font_color_picker.is_none() || text.id.starts_with("color_"))
                         && is_notice(&text.id)
                         && !(modal
                             && text.id == "panel_heading"
-                            && frame.text.iter().any(|item| {
+                            && layout::foreground_text(frame, 0).any(|item| {
                                 item.id == "reset_heading" || item.id == "confirm_archive"
                             }))
                         && !targets.iter().any(|target| {
@@ -3759,6 +4014,7 @@ impl Ui {
                 binding_capture_focus = capture_focus;
             }
         }
+        let update_focus = self.accessibility_updates_control();
         let a = &mut self.accessibility;
         let old_index = a
             .targets
@@ -3780,6 +4036,19 @@ impl Ui {
             a.live_announced.clear();
             a.region_notice = self.view == View::Timeline;
             a.focus = a.saved.get(&a.scope).cloned();
+            if let Some(control) = update_focus {
+                a.focus = Some(control.id());
+            }
+            if a.focus.is_none()
+                && let Some(control) = self
+                    .art_editor
+                    .as_ref()
+                    .and_then(art_editor::Editor::default_control)
+            {
+                a.focus = targets.iter().find(|target| {
+                    matches!(target.action, Action::Customize(candidate) if candidate == control)
+                }).map(|target| target.id.clone());
+            }
             if self.view == View::Title {
                 a.focus = Some(format!("title/{}", self.title.selection));
             }
@@ -3951,6 +4220,20 @@ impl Ui {
     }
     fn accessibility_scope(&self) -> String {
         let mut scope = format!("{:?}", self.view);
+        if let Some(editor) = &self.art_editor {
+            scope.push_str(&editor.accessibility_scope());
+        }
+        if let Some(update) = self.accessibility_updates_scope() {
+            scope.push_str(&update);
+        }
+        if self.view == View::History
+            && self
+                .buttons
+                .iter()
+                .any(|button| matches!(button.action, Action::HistoryLanguage(_)))
+        {
+            scope.push_str("/languages");
+        }
         if let Some(kind) = self.font_color_picker {
             scope.push_str(&format!("/font-color/{kind:?}"));
         }
@@ -3977,14 +4260,6 @@ impl Ui {
         }
         if self.view == View::Play && !self.director.choice_options().is_empty() {
             scope.push_str("/choices");
-        }
-        if self.view == View::History
-            && self
-                .buttons
-                .iter()
-                .any(|button| matches!(button.action, Action::HistoryLanguage(_)))
-        {
-            scope.push_str("/languages");
         }
         if self
             .buttons
@@ -4017,6 +4292,14 @@ impl Ui {
             .and_then(|id| id.parse().ok())
         {
             self.accessibility_archive_selection(slot);
+        }
+        if let Action::Customize(control) = target.action {
+            if let Some(editor) = &mut self.art_editor {
+                editor.accessibility_focus(control);
+            }
+        }
+        if let Action::Update(control) = target.action {
+            self.accessibility_updates_focus(control);
         }
         if let Action::Choice(index) = target.action {
             self.accessibility_choice_focus(index);
@@ -4183,6 +4466,13 @@ impl Ui {
         }
     }
     pub(super) fn accessibility_move(&mut self, delta: i32) {
+        if self.view == View::Play
+            && self.settings.clean_reading
+            && self.accessibility.focus.as_deref() == Some("play/body")
+        {
+            self.reading.reveal_toolbar();
+            self.accessibility_refresh();
+        }
         let a = &mut self.accessibility;
         a.pending_focus = None;
         if a.targets.is_empty() {
@@ -4391,7 +4681,7 @@ impl Ui {
         Some(result)
     }
     pub(super) fn accessibility_key(&mut self, key: &Key) -> Option<Signal> {
-        if cfg!(feature = "accessibility") && self.accessibility.suspended {
+        if self.accessibility_input_blocked() {
             return Some(Signal::None);
         }
         if self.view == View::Play
@@ -4501,6 +4791,23 @@ impl Ui {
         {
             if let Some(signal) = self.accessibility_archive_key(key) {
                 return Some(signal);
+            }
+        }
+        if self.updates.open()
+            && let Some(id) = self.accessibility.focus.clone()
+        {
+            let navigation = if matches!(key, Key::Named(NamedKey::Tab)) {
+                Key::Named(if self.accessibility.shift {
+                    NamedKey::ArrowUp
+                } else {
+                    NamedKey::ArrowDown
+                })
+            } else {
+                key.clone()
+            };
+            if let Some(next) = self.accessibility_update_note_key(&id, &navigation) {
+                self.accessibility_focus(&next);
+                return Some(Signal::None);
             }
         }
         if self.view == View::LegacyImport
@@ -4855,6 +5162,9 @@ impl Ui {
             }
             G::SkipHoldEnd => self.set_skip_held(false),
             G::Explore(x, y) => {
+                if self.reveal_reading_controls_at(x, y) {
+                    self.accessibility_refresh();
+                }
                 if let Some(id) = self.accessibility.touch_target.take() {
                     if !self.accessibility_explore_changed(&id) {
                         return Signal::None;
@@ -4921,6 +5231,18 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::LegacyImport(control)
+                if self.accessibility_legacy_toggle(control).is_some() =>
+            {
+                format!(
+                    "{name}，{}",
+                    if self.accessibility_legacy_toggle(control).unwrap() {
+                        "已选中"
+                    } else {
+                        "未选中"
+                    }
+                )
+            }
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {

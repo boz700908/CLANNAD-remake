@@ -56,9 +56,17 @@ pub const PHOTO_COUNT: usize = 15;
 pub fn photos() -> &'static [Photo] { &LAYOUT.photos }
 pub fn texture_start() -> usize { 17 + crate::assets::CHAPTER_ART.len() + crate::movies::SLOTS }
 pub fn photo_image(index: usize) -> anyhow::Result<image::RgbaImage> {
+    photo_image_with(index, |_| None)
+}
+pub fn photo_image_with(index: usize, replacement: impl FnOnce(usize) -> Option<image::DynamicImage>) -> anyhow::Result<image::RgbaImage> {
     let p=&photos()[index];
     let art=crate::assets::art(&p.base_resource).expect("canonical recap CG");
-    let original=image::load_from_memory(clannad_remake::asset_data::resolve(art.bytes.ok_or_else(|| anyhow::anyhow!("Missing recap artwork {}", art.resource))?))?;
+    let original = match replacement(art.texture) {
+        Some(image) => image,
+        None => {
+            image::load_from_memory(clannad_remake::asset_data::resolve(art.bytes.ok_or_else(|| anyhow::anyhow!("Missing recap artwork {}", art.resource))?))?
+        }
+    };
     let width=(original.height()*4/3).min(original.width());
     let cropped=original.crop_imm((original.width()-width)/2,0,width,original.height());
     let mut rgba=cropped.resize_exact(960,720,image::imageops::FilterType::Lanczos3).to_rgba8();

@@ -1,4 +1,4 @@
-use super::{Action, Signal, Ui, View, settings::SettingChange};
+use super::{Action, Signal, Ui, View, art_editor, settings::SettingChange};
 use crate::settings;
 use clannad_remake::direction::Gate;
 use std::time::Instant;
@@ -10,10 +10,15 @@ impl Ui {
         let keep_revealed = matches!(change, TextSpeed(_) | InstantText) && self.complete();
         let mut window_changed = false;
         match change {
-            #[cfg(target_os="android")]
-            ReaderHandoff=>{
-                self.settings.accessibility_reader_handoff=!self.settings.accessibility_reader_handoff;
+            #[cfg(target_os = "android")]
+            ReaderHandoff => {
+                self.settings.accessibility_reader_handoff =
+                    !self.settings.accessibility_reader_handoff;
                 self.accessibility_apply_reader_handoff();
+            }
+            ArtComparison(delta) => {
+                self.adjust_art_comparison(delta);
+                return Signal::None;
             }
             FontSize(target, delta) => {
                 let value = self.font_preferences.size(target) + delta;
@@ -38,6 +43,7 @@ impl Ui {
             }
             WindowOpacity(delta) => self.settings.window_opacity += delta,
             ShowDate => self.settings.show_date = !self.settings.show_date,
+            CleanReading => self.settings.clean_reading = !self.settings.clean_reading,
             MarkChoices => self.settings.mark_choices = !self.settings.mark_choices,
             SkipUnread => self.settings.skip_unread = !self.settings.skip_unread,
             WheelAdvance => self.settings.wheel_advance = !self.settings.wheel_advance,
@@ -52,7 +58,10 @@ impl Ui {
             }
             OriginalArt(false) => self.cancel_artwork_selection(),
             HdArt => {
-                if self.settings.original_art || super::hd_row::busy() || !crate::render::hd_art::available() {
+                if self.settings.original_art
+                    || super::hd_row::busy()
+                    || !crate::render::hd_art::available()
+                {
                     return Signal::None;
                 }
                 self.settings.hd_art = !self.settings.hd_art;
@@ -217,7 +226,17 @@ impl Ui {
     }
 
     pub(super) fn update_skipping(&mut self) {
-        if self.director.state.effects.true_credits.is_some() || self.director.state.effects.movie.as_ref().is_some_and(|m| m.resource == "SZZC") { return; }
+        if self.director.state.effects.true_credits.is_some()
+            || self
+                .director
+                .state
+                .effects
+                .movie
+                .as_ref()
+                .is_some_and(|m| m.resource == "SZZC")
+        {
+            return;
+        }
         if !self.is_fast_forwarding() {
             return;
         }
@@ -252,12 +271,27 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
-        if y!=0.{self.accessibility_note_input();}
+        if self.accessibility_input_blocked() { return Signal::None; }
+        if y != 0. {
+            self.accessibility_note_input();
+        }
+        if self.art_editor.is_some() {
+            if y != 0. {
+                self.art_control(art_editor::Control::Step(if y > 0. { -1 } else { 1 }));
+            }
+            return Signal::None;
+        }
+        if self.updates.open() {
+            if y != 0. {
+                self.updates.scroll(-y.signum() * 52.);
+            }
+            return Signal::None;
+        }
         if y == 0. {
             return Signal::None;
         }
         if self.view == View::Timeline {
-            self.timeline.wheel(y,self.cursor);
+            self.timeline.wheel(y, self.cursor);
             return Signal::None;
         }
         if self.view == View::Continue {
@@ -398,6 +432,16 @@ mod tests {
                 "automatic reading must wait for TTS"
             );
             ui.frame();
+            // Enabling auto first reports its new state. Only after that
+            // response ends may the pending body be submitted to TTS.
+            ui.accessibility_test_complete_speech();
+            ui.update();
+            assert_eq!(
+                ui.engine.node().id,
+                "hill.question",
+                "finishing the auto-state response must not skip body speech"
+            );
+            assert!(!ui.accessibility_auto_ready());
             ui.accessibility_test_complete_speech();
             ui.update();
         }

@@ -17,7 +17,10 @@ enum Source {
 impl Source {
     fn decode(&self, key: ArtKey) -> Result<RgbaImage> {
         match (self, key) {
-            (Self::Bundled(bytes), ArtKey::Bundled(_)) => {
+            (Self::Bundled(bytes), ArtKey::Bundled(index)) => {
+                if let Some(image) = super::hd_art::patch::image(index) {
+                    return Ok(image.into_rgba8());
+                }
                 Ok(image::load_from_memory(bytes)?.into_rgba8())
             }
             (Self::Original(pack), ArtKey::Original(key)) => pack.decode(key),
@@ -66,6 +69,7 @@ pub(super) struct Cache {
     entries: HashMap<ArtKey, Entry>,
     cold: HashSet<ArtKey>,
     limit: usize,
+    pub(super) uploaded: bool,
 }
 
 fn next_request(
@@ -97,6 +101,7 @@ impl Cache {
             entries: HashMap::new(),
             cold: HashSet::new(),
             limit,
+            uploaded: false,
         })
     }
 
@@ -117,6 +122,7 @@ impl Cache {
         now: u64,
         paths: &[Option<&str>],
     ) -> Result<bool> {
+        self.uploaded = false;
         if self.pack.as_ref().map(Arc::as_ptr) != pack.as_ref().map(Arc::as_ptr) {
             self.entries.retain(|k, _| matches!(k, ArtKey::Bundled(_)));
             self.pack.clone_from(pack);
@@ -174,6 +180,7 @@ impl Cache {
                                         }
                                     }
                                 }
+                                self.uploaded = true;
                                 self.entries.insert(
                                     key,
                                     Entry {

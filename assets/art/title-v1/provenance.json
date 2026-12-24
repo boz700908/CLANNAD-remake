@@ -23,12 +23,12 @@
   },
   "true_ending": {
     "path": "assets/art/title-v1/STT_BG10.png",
-    "sha256": "7a8375b1051d969fa47aebe83b71f94cc52640c3920f274048bbc2cced065d6f",
+    "sha256": "6603f650d182ef86768ca99c90ea92a6c2bbe342d3926ab550ce0d9799bfbc16",
     "width": 1671,
     "height": 941,
     "original_reference": "reference/original/images/STT_BG10/STT_BG10.png",
     "reference_sha256": "599afd40b80fd5c40c30b60bda84beaf47f4af4837415eb881f4a0db5c85fd4b",
     "base_art": "assets/art/title-v1/grove.png",
-    "treatment": "ImageGen edit of the remake grove, using the original STT_BG10 for sleeping Ushio at the foot of the trees."
+    "treatment": "ImageGen edit of the remake grove, using the original STT_BG10 for sleeping Ushio at the foot of the trees. Localized ImageGen corrections to her resting hand, closed eye and nose."
   }
 }

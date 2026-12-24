@@ -78,15 +78,20 @@
       "actual_people": [
         "古河秋生"
       ],
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "layout_reference": "CGAK23A",
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-tee-expression-v1/CGAK24A.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after37/CGAK24A.png",
       "reference_inputs": [
         {
-          "path": "assets/art/april29/CGAK10A.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "3be7dee2aee8ef4d96e4a29714277f60bd9d859f427b9aca1a2227d29022bffc"
+          "path": "assets/art/after37/CGAK24A.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "1a0f419c51d89f73ab8c12d07a2cf823ff0b2a7919d9210b45917a77dc4d2728"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak24a/cgak24a.png",
@@ -104,9 +109,9 @@
         1153,
         1086
       ],
-      "sha256": "1a0f419c51d89f73ab8c12d07a2cf823ff0b2a7919d9210b45917a77dc4d2728",
+      "sha256": "082bcc7d468e31de7cd2ad4851fccb7c32582805ce6bc9c6bcd166941a1e01ce",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         266,
@@ -116,16 +121,18 @@
       ],
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "previous_sha256": "ce130549f4aa4a3135659870b79075306c443443b422062f34da602b742bf6c0",
+      "previous_sha256": "1a0f419c51d89f73ab8c12d07a2cf823ff0b2a7919d9210b45917a77dc4d2728",
       "references": [
-        "assets/art/april29/CGAK10A.png",
+        "assets/art/after37/CGAK24A.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak24a/cgak24a.png"
       ],
-      "generation_reference": "assets/art/april29/CGAK10A.png",
-      "generation_reference_sha256": "3be7dee2aee8ef4d96e4a29714277f60bd9d859f427b9aca1a2227d29022bffc",
+      "generation_reference": "assets/art/after37/CGAK24A.png",
+      "generation_reference_sha256": "1a0f419c51d89f73ab8c12d07a2cf823ff0b2a7919d9210b45917a77dc4d2728",
       "mode": "RGBA",
-      "revision": "akio-tee-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-tee-expression-v1"
     },
     {
       "resource": "BG107",

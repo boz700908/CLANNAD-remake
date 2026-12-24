@@ -11,7 +11,7 @@ pub(super) fn is_menu(view: View) -> bool {
 }
 const PANEL: Rect = [26., 30., 330., 660.];
 const SHEET: Rect = [70., 55., 1140., 610.];
-const ROWS: [f32; 6] = [218., 286., 341., 396., 471., 526.];
+const ROWS: [f32; 7] = [218., 286., 341., 396., 471., 526., 581.];
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Palette {
@@ -194,7 +194,7 @@ pub(super) struct MenuState {
     pub selection: usize,
     pub keyboard: bool,
     selection_y: f32,
-    emphasis: [f32; 6],
+    emphasis: [f32; ROWS.len()],
     stationary_start: Option<(usize, usize)>,
 }
 impl Default for MenuState {
@@ -214,7 +214,7 @@ impl Default for MenuState {
             selection: 0,
             keyboard: false,
             selection_y: ROWS[0],
-            emphasis: [1., 0., 0., 0., 0., 0.],
+            emphasis: [1., 0., 0., 0., 0., 0., 0.],
             stationary_start: None,
         }
     }
@@ -255,7 +255,7 @@ impl MenuState {
             self.selection = 0;
             self.keyboard = false;
             self.selection_y = ROWS[0];
-            self.emphasis = [1., 0., 0., 0., 0., 0.];
+            self.emphasis = [1., 0., 0., 0., 0., 0., 0.];
         }
     }
     fn select(&mut self, index: usize) -> bool {
@@ -469,6 +469,11 @@ fn icon(f: &mut Frame, index: usize, x: f32, y: f32, color: [f32; 4]) {
             &[[5., 1.], [5., 7.]],
             &[[11., 10.], [11., 16.]],
         ],
+        5 => &[
+            &[[0., 1.], [16., 1.], [16., 15.], [0., 15.], [0., 1.]],
+            &[[0., 12.], [5., 7.], [10., 12.], [13., 9.], [16., 12.]],
+            &[[11., 5.], [12., 5.]],
+        ],
         _ => &[
             &[[7., 0.], [1., 0.], [1., 17.], [7., 17.]],
             &[[7., 8.], [17., 8.]],
@@ -623,6 +628,7 @@ impl Ui {
             "读取存档",
             "历史记录",
             "环境设置",
+            "美术自定义",
             "返回标题",
         ]
         .into_iter()
@@ -720,11 +726,11 @@ impl Ui {
                 self.menu.keyboard = true;
                 let index = (self.menu.selection
                     + if matches!(key, Key::Named(NamedKey::ArrowUp)) {
-                        5
+                        ROWS.len() - 1
                     } else {
                         1
                     })
-                    % 6;
+                    % ROWS.len();
                 if self.menu.select(index) {
                     self.audio.play_menu_hover();
                 }
@@ -923,6 +929,7 @@ fn pause_action(index: usize) -> Action {
         2 => Action::Open(View::Load),
         3 => Action::Open(View::History),
         4 => Action::Open(View::Settings),
+        5 => Action::Customize(art_editor::Control::Open),
         _ => Action::Open(View::TitleConfirm),
     }
 }

@@ -1,6 +1,8 @@
 mod frost;
-pub(crate) mod hd_art;
+mod collection;
+pub(crate) use collection::CollectionPage;
 pub(crate) mod layout;
+pub(crate) mod hd_art;
 pub(crate) mod original_art;
 pub(crate) mod textures;
 use crate::fonts::{self, FontPreferences, FontTarget, TextMode};
@@ -36,7 +38,8 @@ pub const TITLE_WORDMARK_TEXTURE: usize = 12;
 pub const TITLE_RUBY_TEXTURE: usize = 13;
 pub const TITLE_COPYRIGHT_TEXTURE: usize = 14;
 pub const TITLE_BACKGROUND_ASSET: &str = "assets/art/title-v1/grove.png";
-pub(crate) static OPENING_NAGISA_A: &[u8] = include_bytes!("../assets/art/opening-v3/nagisa-a.png");
+pub(crate) static OPENING_NAGISA_A: &[u8] =
+    include!(concat!(env!("OUT_DIR"), "/assets/art/opening-v3/nagisa-a.png.rs"));
 // Keep UI art after the generated chapter and opening sequence indices.
 pub const STAFF_ALBUM_TEXTURE: usize = 17
     + clannad_remake::assets::CHAPTER_ART.len()
@@ -53,7 +56,8 @@ pub const UI_ICONS_TEXTURE: usize = TIMELINE_NAV_TEXTURE + 3;
 pub const GAMEPAD_TEXTURE: usize = UI_ICONS_TEXTURE + 1;
 pub const CONFIRM_TEXTURE: usize = GAMEPAD_TEXTURE + 1;
 pub const HILL_ENVIRONMENT_TEXTURE: usize = CONFIRM_TEXTURE + 1;
-pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
+pub(crate) const EDIT_PREVIEW_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
+pub const TV_ENDING_TEXTURE: usize = EDIT_PREVIEW_TEXTURE + 1;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
     Reset,
@@ -74,6 +78,20 @@ pub enum UiIcon {
     Stop,
 }
 pub type Rect = [f32; 4];
+
+// Opening bindings have descriptive filenames instead of chapter IDs.
+pub(crate) const OPENING_ART: &[(&str, Scene)] = &[
+    ("BG300", Scene::Snow),
+    ("BG031", Scene::Road),
+    ("BG033", Scene::Gate),
+    ("BG080", Scene::Sky),
+    ("BG011", Scene::Uphill),
+    ("FGNG01A", Scene::NagisaA),
+    ("FGNG01B", Scene::NagisaB),
+    ("FGNG01C", Scene::NagisaC),
+    ("FGNG01D", Scene::NagisaD),
+    ("FGNG01E", Scene::NagisaE),
+];
 
 pub fn scene_texture(scene: Scene) -> usize {
     match scene {
@@ -120,6 +138,9 @@ pub struct Quad {
 pub struct Text {
     pub id: String,
     pub value: String,
+    /// The widget that supplied this caption, before layout or animation.
+    pub(crate) accessible_owner: Option<String>,
+    pub(crate) accessible_heading: Option<u8>,
     pub rect: Rect,
     pub placement: Placement,
     pub size: f32,
@@ -260,7 +281,11 @@ pub(crate) enum ArtKey {
 
 #[derive(Clone, Default)]
 pub struct Frame {
+    pub(crate) collection_page: Option<CollectionPage>,
+    pub(crate) edit_preview: Option<std::sync::Arc<image::RgbaImage>>,
     pub(crate) upcoming: Vec<ArtKey>,
+    // Only story lookahead is eligible for HD. Archive and timeline previews also use upcoming.
+    pub(crate) story_hints: usize,
     pub(crate) fast_forward: bool,
     pub(crate) refine_thumbnails: bool,
     pub original_canvas_bounds: Option<Rect>,
@@ -489,6 +514,8 @@ impl Frame {
         self.text.push(Text {
             id: id.into(),
             value: value.into(),
+            accessible_owner: None,
+            accessible_heading: None,
             rect,
             placement: Placement::Ui,
             size,
@@ -580,6 +607,7 @@ pub struct Renderer {
     scene_text_renderer: TextRenderer,
     menu_underlay_text_renderer: TextRenderer,
     frost: frost::Frost,
+    collection: collection::Transition,
     buffers: HashMap<String, CachedText>,
     pub adapter_name: String,
     pub window: Arc<Window>,
@@ -769,33 +797,7 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        macro_rules! artwork {
-            ($path:literal) => {
-                artwork!($path, include_bytes!(concat!("../", $path)).as_slice())
-            };
-            ($path:literal, $bytes:expr) => {
-                (Some($bytes), Some($path))
-            };
-        }
-        let (mut texture_bytes, hd_sources): (Vec<_>, Vec<_>) = [
-            (None, None),
-            artwork!("assets/art/hill.png"),
-            artwork!("assets/art/opening-v3/snow.png"),
-            artwork!("assets/art/opening-v3/road.png"),
-            artwork!("assets/art/opening-v3/gate.png"),
-            artwork!("assets/art/opening-v3/sky.png"),
-            artwork!("assets/art/opening-v3/nagisa-a.png", OPENING_NAGISA_A),
-            artwork!("assets/art/opening-v3/nagisa-b.png"),
-            artwork!("assets/art/opening-v3/nagisa-c.png"),
-            artwork!("assets/art/opening-v3/nagisa-d.png"),
-            (None, None),
-            artwork!("assets/art/title-v1/grove.png"),
-            (None, None),
-            (None, None),
-            (None, None),
-            artwork!("assets/art/opening-v4/nagisa-e.png"),
-            artwork!("assets/art/opening-v4/uphill.png"),
-        ]
+        let (mut texture_bytes, hd_sources): (Vec<_>, Vec<_>) = base_textures()
         .into_iter()
         .chain(clannad_remake::assets::CHAPTER_ART.iter().map(|art| {
             (
@@ -824,6 +826,7 @@ impl Renderer {
             Some(include_bytes!("../assets/ui/gamepad/controllers.png").as_slice()),
             Some(include_bytes!("../assets/ui/confirm/blossom.png").as_slice()),
             Some(include_bytes!("../assets/cinematics/hill/environment.png").as_slice()),
+            None, // Local art preview, never installed until confirmed.
         ]);
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
         texture_bytes.extend(
@@ -889,6 +892,7 @@ impl Renderer {
             scene_text_renderer,
             menu_underlay_text_renderer,
             frost,
+            collection: Default::default(),
             buffers: HashMap::new(),
             adapter_name,
             window,
@@ -903,6 +907,9 @@ impl Renderer {
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
+        }
+        if (width, height) != (self.config.width, self.config.height) {
+            self.collection = Default::default();
         }
         self.config.width = width;
         self.config.height = height;
@@ -959,27 +966,24 @@ impl Renderer {
             layout
         }
     }
-    pub fn draw(&mut self, frame: &Frame) -> Result<bool> {
+    fn paint(
+        &mut self,
+        frame: &Frame,
+        target: Option<&wgpu::TextureView>,
+        dissolve: Option<&collection::Snapshot>,
+    ) -> Result<bool> {
         let layout = self.screen_layout(frame.ignore_safe_area);
         let scale = layout.ui.scale;
         let (scene_quad, scene_text, frost_amount) = frame.frost.unwrap_or((0, 0, 0.));
         let (underlay_quad, underlay_text) =
             frame.menu_underlay_end.unwrap_or((scene_quad, scene_text));
         if !self.textures.prepare(
-            &self.device,
-            &self.queue,
-            &frame.quads,
-            frame.dialog_portrait,
-            &frame.upcoming,
-            frame.fast_forward,
-            frame.refine_thumbnails,
-            &frame.original_pack,
-            frame.hd_art,
-            layout.background.scale.max(scale),
+            &self.device, &self.queue, &frame.edit_preview, &frame.quads, frame.dialog_portrait, &frame.upcoming, frame.story_hints, frame.fast_forward, frame.refine_thumbnails, &frame.original_pack,
+            frame.hd_art, layout.background.scale.max(scale),
         )? {
             return Ok(false);
         }
-        let mut vertices = Vec::with_capacity(frame.quads.len() * 6);
+        let mut vertices = Vec::with_capacity((frame.quads.len() + usize::from(dissolve.is_some())) * 6);
         for (index, quad) in frame.quads.iter().enumerate() {
             let inset =
                 frame.underlay_clip.is_some() && index >= scene_quad && index < underlay_quad;
@@ -1011,6 +1015,9 @@ impl Renderer {
                     shape: quad.shape,
                 });
             }
+        }
+        if let Some(snapshot) = dissolve {
+            snapshot.append_vertices(&mut vertices);
         }
         let bytes = bytemuck::cast_slice(&vertices);
         if bytes.len() > self.capacity {
@@ -1291,25 +1298,27 @@ impl Renderer {
                 &mut self.swash,
             )?;
         }
-        let (output, reconfigure) = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+        let (output, reconfigure) = match target.is_none().then(|| self.surface.get_current_texture()) {
+            None => (None, false),
+            Some(wgpu::CurrentSurfaceTexture::Success(frame)) => (Some(frame), false),
+            Some(wgpu::CurrentSurfaceTexture::Suboptimal(frame)) => (Some(frame), true),
+            Some(wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded) => {
                 return Ok(false);
             }
-            wgpu::CurrentSurfaceTexture::Outdated => {
+            Some(wgpu::CurrentSurfaceTexture::Outdated) => {
                 self.surface.configure(&self.device, &self.config);
                 return Ok(false);
             }
-            wgpu::CurrentSurfaceTexture::Lost => {
+            Some(wgpu::CurrentSurfaceTexture::Lost) => {
                 self.surface = self.instance.create_surface(self.window.clone())?;
                 self.surface.configure(&self.device, &self.config);
                 return Ok(false);
             }
-            wgpu::CurrentSurfaceTexture::Validation => anyhow::bail!("图形表面校验失败"),
+            Some(wgpu::CurrentSurfaceTexture::Validation) => anyhow::bail!("图形表面校验失败"),
         };
         self.presented_artwork.clear();
-        let view = output.texture.create_view(&Default::default());
+        let surface_view = output.as_ref().map(|out| out.texture.create_view(&Default::default()));
+        let view = target.or(surface_view.as_ref()).expect("frame render target");
         let mut encoder = self.device.create_command_encoder(&Default::default());
         if frame.frost.is_some() {
             self.frost.prepare(
@@ -1366,7 +1375,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1432,9 +1441,20 @@ impl Renderer {
                 pass.set_scissor_rect(x, y, w, h);
                 text.render(&self.atlas, &self.viewport, &mut pass)?;
             }
+            if let Some(snapshot) = dissolve {
+                // Blend the complete outgoing page above graphics, text and overlays.
+                pass.set_vertex_buffer(0, self.vertices.slice(..));
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &snapshot.group, &[]);
+                pass.set_bind_group(1, &self.tone_group, &[]);
+                let end = vertices.len() as u32;
+                pass.draw(end - 6..end, 0..1);
+            }
         }
         self.queue.submit(Some(encoder.finish()));
-        self.queue.present(output);
+        if let Some(output) = output {
+            self.queue.present(output);
+        }
         if reconfigure {
             // Present consumes the acquired frame before replacing its swapchain.
             self.surface.configure(&self.device, &self.config);
@@ -1554,4 +1574,34 @@ mod tests {
         assert_eq!(effective.tracking, style.tracking);
         assert_eq!(effective.scale, style.scale);
     }
+}
+
+fn base_textures() -> [(Option<&'static [u8]>, Option<&'static str>); 17] {
+    macro_rules! artwork {
+        ($path:literal) => {
+            artwork!($path, include!(concat!(env!("OUT_DIR"), "/", $path, ".rs")))
+        };
+        ($path:literal, $bytes:expr) => {
+            (Some($bytes), Some($path))
+        };
+    }
+    [
+        (None, None),
+        artwork!("assets/art/hill.png"),
+        artwork!("assets/art/opening-v3/snow.png"),
+        artwork!("assets/art/opening-v3/road.png"),
+        artwork!("assets/art/opening-v3/gate.png"),
+        artwork!("assets/art/opening-v3/sky.png"),
+        artwork!("assets/art/opening-v3/nagisa-a.png", OPENING_NAGISA_A),
+        artwork!("assets/art/opening-v3/nagisa-b.png"),
+        artwork!("assets/art/opening-v3/nagisa-c.png"),
+        artwork!("assets/art/opening-v3/nagisa-d.png"),
+        (None, None),
+        artwork!("assets/art/title-v1/grove.png"),
+        (None, None),
+        (None, None),
+        (None, None),
+        artwork!("assets/art/opening-v4/nagisa-e.png"),
+        artwork!("assets/art/opening-v4/uphill.png"),
+    ]
 }

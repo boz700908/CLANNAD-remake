@@ -19,14 +19,20 @@ pub mod assets {
 
     #[cfg(test)]
     pub fn standard_path(art: &Art) -> std::path::PathBuf {
-        if !art.resource.starts_with("CG") {
-            return art.path.into();
-        }
         let root = std::path::Path::new("assets/art-q98");
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(root.join("manifest.json")).unwrap()).unwrap();
-        let id = manifest["source_map"][art.path.replace('\\', "/")].as_str().unwrap();
-        root.join(manifest["results"][id]["path"].as_str().unwrap())
+        let path = art.path.replace('\\', "/");
+        let Some(id) = manifest["source_map"][&path].as_str() else {
+            return art.path.into();
+        };
+        let entry = &manifest["results"][id];
+        use sha2::{Digest, Sha256};
+        let hash = format!("{:x}", Sha256::digest(std::fs::read(art.path).unwrap()));
+        if entry["input_sha256"] != hash {
+            return art.path.into();
+        }
+        root.join(entry["path"].as_str().unwrap())
     }
 
     /// Baked lighting belongs to its setting; the script keeps its original sprite ID.

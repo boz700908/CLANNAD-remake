@@ -52,6 +52,7 @@ pub struct Settings {
     pub no_window_animation: bool,
     pub window_opacity: f32,
     pub show_date: bool,
+    pub clean_reading: bool,
     /// 掌机双屏：副屏接管阅读（对白、选项、工具栏）时，上屏只留演出。
     /// 副屏没挂上、或这里关掉，上屏照旧画完整的对白框——单屏机永远走这条。
     pub subscreen_reader: bool,
@@ -86,6 +87,7 @@ impl Default for Settings {
             no_window_animation: false,
             window_opacity: 0.86,
             show_date: true,
+            clean_reading: false,
             subscreen_reader: true,
             accessibility_reader_handoff:true,
             accessibility_wait_for_voice: true,

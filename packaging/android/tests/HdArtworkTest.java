@@ -30,6 +30,16 @@ public final class HdArtworkTest {
 
     public static void main(String[] args) throws Exception {
         checkFormats();
+        if (GameActivity.class.getMethod("hdAssetZip", long.class, String.class).getReturnType() != long.class) {
+            throw new AssertionError("HD renderer expects a native ZIP handle");
+        }
+        String split = "clannad-remake-art-2x-20261214-01-of-03.zip";
+        if (!"20261214".equals(HdArtwork.releaseHint(split, 2))
+                || HdArtwork.releaseHint(split, 4) != null
+                || HdArtwork.releaseHint(split.replace("-01-", "-04-"), 2) != null
+                || HdArtwork.releaseHint("my.zip", 2) != null) {
+            throw new AssertionError("Wrong ZIP release hint");
+        }
         long mb = 1L << 20;
         if (HdArtwork.budgetMiB(8192*mb, 4096*mb, 512*mb, false, false) != 448
                 || HdArtwork.budgetMiB(4096*mb, 1024*mb, 640*mb, false, false) != 128

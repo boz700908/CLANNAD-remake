@@ -1420,12 +1420,6 @@ impl Ui {
             ),
             ("settings_reset", "恢复全部设置…", 510., ResetScope::All),
         ] {
-            if cfg!(target_os = "android")
-                && !self.controller.system_pad
-                && matches!(scope, ResetScope::Page(4))
-            {
-                continue;
-            }
             if matches!(scope, ResetScope::All) {
                 if self.settings_tab != 4 {
                     continue;

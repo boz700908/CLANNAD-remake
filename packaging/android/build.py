@@ -25,23 +25,31 @@ RUNTIME_TEXT = (
 
 
 def host_exec(args):
-    """把 build-tools 里的命令解析成 Windows 能真正启动的形式。
-
-    `aapt2` / `zipalign` 是 PE 可执行文件，补 `.exe` 即可；`d8` / `apksigner`
-    在 Windows 上只有 `.bat`，CreateProcess 不能直接执行批处理，必须经 `cmd /c`。
-    PATH 上的 `javac` / `keytool` 不带绝对路径，原样放行。
-    """
-    if not sys.platform.startswith("win") or not args:
-        return list(args)
-    first = Path(str(args[0]))
-    if first.is_absolute() or first.parent != Path("."):
-        for suffix in (".exe", ".bat", ".cmd"):
-            candidate = first.with_name(first.name + suffix)
-            if candidate.is_file():
-                if suffix == ".exe":
-                    return [str(candidate)] + [str(a) for a in args[1:]]
-                return ["cmd", "/c", str(candidate)] + [str(a) for a in args[1:]]
-    return [str(a) for a in args]
+    """Use native executables or the SDK's Java entry points; never cmd.exe."""
+    values = [str(arg) for arg in args]
+    if not sys.platform.startswith("win") or not values:
+        return values
+    first = Path(values[0])
+    if not (first.is_absolute() or first.parent != Path(".")):
+        return values
+    tool = exe_tool(first)
+    if tool.suffix.lower() not in (".bat", ".cmd"):
+        return [str(tool), *values[1:]]
+    name = tool.stem.lower()
+    if name not in ("d8", "apksigner"):
+        raise SystemExit(f"Unsupported Windows batch tool: {tool}; use a native executable")
+    jar = next((folder / (name + ".jar") for folder in
+                (tool.parent, tool.parent / "lib", tool.parent.parent / "framework")
+                if (folder / (name + ".jar")).is_file()), None)
+    if jar is None:
+        raise SystemExit(f"Missing SDK Java tool: {name}.jar near {tool}")
+    params = [arg for arg in values[1:] if not arg.startswith("-J")]
+    java_opts = ["-" + arg[2:] for arg in values[1:] if arg.startswith("-J")]
+    for prefix, default in (("-Xmx", "-Xmx1024M"), ("-Xss", "-Xss1m")):
+        if not any(option.startswith(prefix) for option in java_opts):
+            java_opts.append(default)
+    entry = ["-cp", str(jar), "com.android.tools.r8.D8"] if name == "d8" else ["-jar", str(jar)]
+    return ["java", *java_opts, *entry, *params]
 
 
 def exe_tool(path):
@@ -74,11 +82,19 @@ def clang_exec(base):
     return str(base)
 
 
-def native_library(sdk, accessibility=False, profile="android"):
+def ndk_directory(sdk):
     if os.environ.get("ANDROID_NDK_HOME"):
-        ndk = Path(os.environ["ANDROID_NDK_HOME"])
-    else:
-        ndk = max((sdk / "ndk").iterdir(), key=lambda p: tuple(map(int, p.name.split("."))))
+        return Path(os.environ["ANDROID_NDK_HOME"])
+    folder = sdk / "ndk"
+    installed = [path for path in folder.iterdir()
+                 if path.is_dir() and all(part.isdecimal() for part in path.name.split("."))] if folder.is_dir() else []
+    if not installed:
+        raise SystemExit("Missing Android NDK: install it with SDK Manager or set ANDROID_NDK_HOME")
+    return max(installed, key=lambda path: tuple(map(int, path.name.split("."))))
+
+
+def native_library(sdk, accessibility=False, profile="android"):
+    ndk = ndk_directory(sdk)
     tools = ndk / "toolchains/llvm/prebuilt" / host_tag() / "bin"
     raw_clang = tools / f"{TARGET}24-clang"
     if not raw_clang.is_file():
@@ -218,6 +234,7 @@ def main():
                 apk.write(ROOT/"packaging/accessibility/README.zh-CN.txt","assets/accessibility-readme.txt")
                 apk.write(ROOT/"assets/accessibility/NOTICE.txt","assets/licenses/CPyMO-FEEDBACK-NOTICE.txt")
                 apk.write(ROOT/"assets/accessibility/LICENSE.txt","assets/licenses/CPyMO-LICENSE.txt")
+            apk.write(ROOT / "packaging/android/libwebp-COPYING.txt", "assets/licenses/libwebp-COPYING.txt", zipfile.ZIP_DEFLATED)
             for path in RUNTIME_TEXT:
                 apk.write(ROOT / path, path, zipfile.ZIP_DEFLATED, compresslevel=6)
             for path in payloads:

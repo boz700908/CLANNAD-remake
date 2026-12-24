@@ -65,7 +65,7 @@ final class OriginalAudio {
                 boolean folder = Document.MIME_TYPE_DIR.equals(cursor.getString(2));
                 String lower = name.toLowerCase(Locale.ROOT);
                 boolean matches = saves ? lower.endsWith(".sav")
-                        || lower.equals("siglusengine_steam.exe") || lower.equals("mode.cgm")
+                        || lower.equals("siglusengine_steam.exe") || lower.equals("mode.cgm") || lower.equals("scenezh.pck")
                     : artwork ? lower.endsWith(".g00")
                     : lower.endsWith(".nwa") || lower.endsWith(".ovk")
                         || lower.endsWith(".wmv") || lower.endsWith(".omv") || lower.endsWith(".dbs")

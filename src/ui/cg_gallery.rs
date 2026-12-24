@@ -38,6 +38,9 @@ struct Album {
     pictures: HashMap<&'static str, Picture>,
     by_texture: HashMap<usize, &'static str>,
 }
+pub(super) fn artwork_title(id: &str) -> Option<&'static str> {
+    ALBUM.groups.iter().find(|g| g.frames.contains(&id)).map(|g| g.title)
+}
 static ALBUM: LazyLock<Album> = LazyLock::new(|| {
     let groups: Vec<Group> =
         serde_json::from_str(include_str!("../../assets/cg-gallery/catalog.json"))
@@ -338,29 +341,45 @@ impl State {
     pub(super) fn disable_original(&mut self) {
         self.original = false;
     }
-    pub(super) fn observe_stage(&mut self, f: &Frame) {
-        if self
-            .retry
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
-        {
+    fn record_seen(&mut self, id: &'static str) {
+        if self.seen.contains(id) || self.retry.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             return;
         }
+        // One immutable marker per resource also merges sightings from other instances.
+        if let Err(e) = fs::create_dir_all(&self.folder)
+            .and_then(|_| fs::File::create(self.folder.join(id)))
+        {
+            eprintln!("无法保存 CG 鉴赏记录 {id}：{e}");
+            self.retry = Some(Instant::now());
+            return;
+        }
+        self.seen.insert(id);
+    }
+
+    pub(super) fn observe_true_credits(&mut self, elapsed_ms: u64) {
+        // The TV film replaces the stills on screen. Only the original album
+        // entries count, even when a tick crosses several cues at once.
+        static STILLS: LazyLock<Vec<(u64, &str)>> = LazyLock::new(|| {
+            clannad_remake::credits::CUES.iter()
+                .filter(|(_, id, _)| ALBUM.pictures.contains_key(id))
+                .map(|&(time, id, _)| (time, id))
+                .collect()
+        });
+        for &(time, id) in STILLS.iter() {
+            if time > elapsed_ms {
+                break;
+            }
+            self.record_seen(id);
+        }
+    }
+
+    pub(super) fn observe_stage(&mut self, f: &Frame) {
         for q in f.quads.iter().rev() {
             if q.tint[3] <= 0.001 {
                 continue;
             }
             if let Some(&id) = ALBUM.by_texture.get(&q.texture) {
-                if !self.seen.contains(id) {
-                    // One immutable marker per resource also merges sightings from other instances.
-                    if let Err(e) = fs::create_dir_all(&self.folder)
-                        .and_then(|_| fs::File::create(self.folder.join(id)))
-                    {
-                        eprintln!("无法保存 CG 鉴赏记录 {id}：{e}");
-                        self.retry = Some(Instant::now());
-                        return;
-                    }
-                    self.seen.insert(id);
-                }
+                self.record_seen(id);
             }
             if q.texture == 0
                 && q.shape == 0.
@@ -944,6 +963,85 @@ mod tests {
         for id in ids {
             fs::File::create(ui.cg_gallery.folder.join(id)).unwrap();
         }
+    }
+
+    #[test]
+    fn true_credits_unlock_only_album_stills_at_their_original_times() {
+        let path = temporary_root("credits");
+        let mut gallery = State::load(&path);
+        let mut expected = HashSet::new();
+        for (time, id) in [
+            (119_000, "ED2_01"),
+            (138_000, "ED2_02"),
+            (237_000, "ED4_01"),
+            (259_000, "ED4_02"),
+        ] {
+            gallery.observe_true_credits(time - 1);
+            assert_eq!(gallery.seen, expected);
+            gallery.observe_true_credits(time);
+            expected.insert(id);
+            assert_eq!(gallery.seen, expected);
+        }
+        gallery.observe_true_credits(284_000);
+        assert_eq!(State::load(&path).seen, expected);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn true_credits_skip_and_restore_stop_at_the_start_of_the_fade() {
+        fn tick(ui: &mut Ui, delta: u64) {
+            let cues = ui.director.tick(delta);
+            ui.apply_cues(cues);
+        }
+        let (mut ui, root) = gallery_ui("tv-skip");
+        ui.perform(Action::Jump("after-story.19140430".into()));
+        ui.review_mode = false;
+        ui.director.state.flags.insert("@オーラススタッフロール見た".into(), 1);
+        let cues = ui.director.advance();
+        ui.apply_cues(cues);
+        tick(&mut ui, 137_999);
+        assert_eq!(ui.cg_gallery.seen, HashSet::from(["ED2_01"]));
+        let cues = ui.director.advance();
+        ui.apply_cues(cues);
+        tick(&mut ui, 1_000);
+        assert_eq!(ui.director.true_credits_elapsed(), Some(137_999));
+        ui.save(1);
+
+        // Simulate a save from before timed unlocks, restored during the fade.
+        fs::remove_file(ui.cg_gallery.folder.join("ED2_01")).unwrap();
+        ui.cg_gallery = State::load(&ui.save_dir);
+        ui.load(1);
+        crate::ui::restore::wait_for_load(&mut ui);
+        assert_eq!(ui.cg_gallery.seen, HashSet::from(["ED2_01"]));
+        tick(&mut ui, 6_500);
+        assert_eq!(ui.director.true_credits_elapsed(), None);
+        assert_eq!(State::load(&ui.save_dir).seen, HashSet::from(["ED2_01"]));
+        let records: serde_json::Value =
+            serde_json::from_slice(&fs::read(ui.save_dir.join("achievements.json")).unwrap()).unwrap();
+        assert!(records["unlocked"].get("16").is_some());
+        assert_eq!(ui.story_progress.flags.get("@光"), Some(&13));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn true_credits_in_one_tick_respect_review_mode() {
+        let (mut ui, root) = gallery_ui("tv-finish");
+        for review in [true, false] {
+            ui.perform(Action::Jump("after-story.19140430".into()));
+            ui.review_mode = review;
+            let cues = ui.director.advance();
+            ui.apply_cues(cues);
+            let cues = ui.director.tick(284_000);
+            ui.apply_cues(cues);
+            assert_eq!(ui.director.true_credits_elapsed(), None);
+            let seen = State::load(&ui.save_dir).seen;
+            if review {
+                assert!(seen.is_empty());
+            } else {
+                assert_eq!(seen, HashSet::from(["ED2_01", "ED2_02", "ED4_01", "ED4_02"]));
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn wait_for_pack(ui: &mut Ui) {

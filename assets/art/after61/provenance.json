@@ -117,19 +117,19 @@
       "people": [
         "Akio Furukawa"
       ],
-      "prompt": "沿用 CGAK14C 的橄榄绿夹克、浅色毛领、灰棕高领内搭和完整头型，逐张核对表情与香烟。",
-      "generator": "built-in image_gen",
-      "generated_source": "~/.codex/generated_images/01a2535c-9573-7a62-a243-b2c689304e95/exec-b17aacc8-0d5f-43b2-a4aa-7edb9b71f379.png",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after61/CGAK13C.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after61/CGAK14C.png",
-          "sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
-          "role": "已确认的毛领夹克和完整头型基准"
+          "path": "assets/art/after61/CGAK13C.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "43ec53a3eac568694491217af717e0b77ad40033f6a926e989f732a303528686"
         },
         {
-          "path": "assets/art/after61/CGAK13C.png",
-          "sha256": "66738e7d05887916ad2a1c5074862e807952551ddf095349d5ce3c22daccd6aa",
-          "role": "先前现用立绘，作为夹克款式或差分表情参考"
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak13c/cgak13c.png",
@@ -147,10 +147,9 @@
         1175,
         1086
       ],
-      "sha256": "43ec53a3eac568694491217af717e0b77ad40033f6a926e989f732a303528686",
-      "raw_generated_png_preserved": true,
+      "sha256": "014aa1a3c46415522b334e95839d11147f31a790ddbc8967c4106b2fa5c5b4d3",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         208,
@@ -161,17 +160,18 @@
       "layout_reference": "CGAK13",
       "screen_top": 15.9116,
       "screen_bottom": 720.0,
-      "previous_sha256": "66738e7d05887916ad2a1c5074862e807952551ddf095349d5ce3c22daccd6aa",
+      "previous_sha256": "43ec53a3eac568694491217af717e0b77ad40033f6a926e989f732a303528686",
       "references": [
-        "assets/art/after61/CGAK14C.png",
         "assets/art/after61/CGAK13C.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak13c/cgak13c.png"
       ],
-      "generation_reference": "assets/art/after61/CGAK14C.png",
-      "generation_reference_sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
+      "generation_reference": "assets/art/after61/CGAK13C.png",
+      "generation_reference_sha256": "43ec53a3eac568694491217af717e0b77ad40033f6a926e989f732a303528686",
       "mode": "RGBA",
-      "revision": "akio-shearling-jacket-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-shearling-jacket-expression-v1"
     },
     {
       "resource": "CGNG22E",
@@ -237,19 +237,19 @@
       "people": [
         "Akio Furukawa"
       ],
-      "prompt": "以 CGAK14B 的完整头型、细呆毛和高领内搭为底稿，增加橄榄绿夹克及浅色羊羔毛领，保留原版表情和香烟。",
-      "generator": "built-in image_gen",
-      "generated_source": "~/.codex/generated_images/01a2535c-9573-7a62-a243-b2c689304e95/exec-2cde514a-10c0-478f-9ddd-256a44e95619.png",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after61/CGAK14C.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after42/CGAK14B.png",
-          "sha256": "276659c56b3930a850d7c7871d37d3dcea1577bb3660e858dd79e0e830e3e981",
-          "role": "制作夹克基准时使用的完整头型与高领衫立绘"
+          "path": "assets/art/after61/CGAK14C.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e"
         },
         {
-          "path": "assets/art/after61/CGAK14C.png",
-          "sha256": "d496728cd47df437affefa4cf2adc2a711489051a3b5e93a24ab5edd334f1662",
-          "role": "先前现用立绘，作为夹克款式或差分表情参考"
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak14c/cgak14c.png",
@@ -267,10 +267,9 @@
         1173,
         1086
       ],
-      "sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
-      "raw_generated_png_preserved": true,
+      "sha256": "4c1151b882f26f8a7384c58ef25c986a22dcfe7302415b66169d0c9a0814fa07",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         208,
@@ -281,17 +280,18 @@
       "layout_reference": "CGAK14",
       "screen_top": 19.2265,
       "screen_bottom": 720.0,
-      "previous_sha256": "d496728cd47df437affefa4cf2adc2a711489051a3b5e93a24ab5edd334f1662",
+      "previous_sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
       "references": [
-        "assets/art/after42/CGAK14B.png",
         "assets/art/after61/CGAK14C.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak14c/cgak14c.png"
       ],
-      "generation_reference": "assets/art/after42/CGAK14B.png",
-      "generation_reference_sha256": "276659c56b3930a850d7c7871d37d3dcea1577bb3660e858dd79e0e830e3e981",
+      "generation_reference": "assets/art/after61/CGAK14C.png",
+      "generation_reference_sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
       "mode": "RGBA",
-      "revision": "akio-shearling-jacket-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-shearling-jacket-expression-v1"
     },
     {
       "resource": "CGAK26C",
@@ -302,19 +302,19 @@
       "people": [
         "Akio Furukawa"
       ],
-      "prompt": "沿用 CGAK14C 的橄榄绿夹克、浅色毛领、灰棕高领内搭和完整头型，逐张核对表情与香烟。",
-      "generator": "built-in image_gen",
-      "generated_source": "~/.codex/generated_images/01a2535c-9573-7a62-a243-b2c689304e95/exec-ba2f4590-6037-4945-9d1d-d2e04cfa945b.png",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after61/CGAK26C.png",
       "reference_inputs": [
         {
-          "path": "assets/art/after61/CGAK14C.png",
-          "sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
-          "role": "已确认的毛领夹克和完整头型基准"
+          "path": "assets/art/after61/CGAK26C.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "4182439a9214ad8a2509d81b977d6131f82c86ca541cb62fd5572bd5997dd7a4"
         },
         {
-          "path": "assets/art/after61/CGAK26C.png",
-          "sha256": "e9c8bfbbfdf0be09ae1a34785590c534563b2738a587ba902f96d5085727eb5d",
-          "role": "先前现用立绘，作为夹克款式或差分表情参考"
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak26c/cgak26c.png",
@@ -332,10 +332,9 @@
         1175,
         1086
       ],
-      "sha256": "4182439a9214ad8a2509d81b977d6131f82c86ca541cb62fd5572bd5997dd7a4",
-      "raw_generated_png_preserved": true,
+      "sha256": "2382fe2b50f1ce6e165d870bd28f7ddff2dfee4021e9ba53a49187fdc1869d88",
       "visual_review": [
-        "采用本轮审阅确认的秋生立绘，保留对应服装、表情与道具差分。"
+        "已采用审阅确认的烟身与嘴角衔接修正。"
       ],
       "source_opaque_bounds": [
         208,
@@ -346,17 +345,18 @@
       "layout_reference": "CGAK26",
       "screen_top": 18.5635,
       "screen_bottom": 720.0,
-      "previous_sha256": "e9c8bfbbfdf0be09ae1a34785590c534563b2738a587ba902f96d5085727eb5d",
+      "previous_sha256": "4182439a9214ad8a2509d81b977d6131f82c86ca541cb62fd5572bd5997dd7a4",
       "references": [
-        "assets/art/after61/CGAK14C.png",
         "assets/art/after61/CGAK26C.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak26c/cgak26c.png"
       ],
-      "generation_reference": "assets/art/after61/CGAK14C.png",
-      "generation_reference_sha256": "e5524ddcd9f6bc964ac836e463dd2343e9d2680daab9c7c2cdd7408f1838942e",
+      "generation_reference": "assets/art/after61/CGAK26C.png",
+      "generation_reference_sha256": "4182439a9214ad8a2509d81b977d6131f82c86ca541cb62fd5572bd5997dd7a4",
       "mode": "RGBA",
-      "revision": "akio-shearling-jacket-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-shearling-jacket-expression-v1"
     }
   ],
   "verification": "assets/art/after61-verification.json"

@@ -182,7 +182,7 @@ impl Ui {
     }
 
     pub fn font_search_preedit(&mut self, text: String) {
-        if self.native_input.active() {return;}
+        if self.native_window_active() {return;}
         if self.font_search_active() && self.font_browser.preedit != text {
             self.font_browser.preedit = text;
             self.focus_font_search();
@@ -190,7 +190,7 @@ impl Ui {
     }
 
     pub fn type_font_query(&mut self, text: &str) {
-        if self.native_input.active() {return;}
+        if self.native_window_active() {return;}
         if self.font_search_active() {
             self.focus_font_search();
             self.font_browser.preedit.clear();

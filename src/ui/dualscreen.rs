@@ -23,7 +23,7 @@ impl Ui {
         let options = self.director.choice_options();
         let mode = match self.view {
             View::Title => Mode::Title,
-            View::Play if self.hidden && options.is_empty() => Mode::Idle,
+            View::Play if self.hidden && (options.is_empty() || self.settings.clean_reading) => Mode::Idle,
             View::Play if options.is_empty() => Mode::Story,
             View::Play => Mode::Choice,
             _ => Mode::Menu,
@@ -43,6 +43,8 @@ impl Ui {
             history_seq: self.subscreen_history_seq,
             skipping: self.skipping,
             automatic: self.automatic,
+            clean_reading: self.settings.clean_reading,
+            no_window_animation: self.settings.no_window_animation,
             ..Panel::default()
         };
         if !mode.is_story() {

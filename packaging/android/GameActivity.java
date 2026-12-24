@@ -201,14 +201,142 @@ public final class GameActivity extends NativeActivity {
         });
     }
 
+    private static final int ART_PATCH_REQUEST = 2175;
+    private static final Intent PATCH_CANCEL = new Intent();
+    private static final Intent PATCH_ERROR = new Intent();
+    // Only the UI thread owns this callback. Rust waits and copies on its worker.
+    private java.util.concurrent.ArrayBlockingQueue<Intent> patchResult;
+
+    private void completePatchPicker(Intent data) {
+        if (patchResult != null) {
+            patchResult.offer(data);
+            patchResult = null;
+        }
+    }
+
+    private Intent awaitArtDocument(Intent pick) throws InterruptedException {
+        java.util.concurrent.ArrayBlockingQueue<Intent> result =
+                new java.util.concurrent.ArrayBlockingQueue<>(1);
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || patchResult != null) {
+                result.offer(PATCH_ERROR);
+                return;
+            }
+            patchResult = result;
+            try {
+                startActivityForResult(pick, ART_PATCH_REQUEST);
+            } catch (RuntimeException e) {
+                completePatchPicker(PATCH_ERROR);
+            }
+        });
+        return result.take();
+    }
+
+    // Called on the Rust worker. Only expose the completed PNG or ZIP to SAF.
+    public int exportArtFile(String source) {
+        try {
+            java.io.File file = new java.io.File(source);
+            Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            save.addCategory(Intent.CATEGORY_OPENABLE);
+            save.setType(file.getName().endsWith(".zip") ? "application/zip" : "image/png");
+            save.putExtra(Intent.EXTRA_TITLE, file.getName());
+            save.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            Intent data = awaitArtDocument(save);
+            if (data == PATCH_CANCEL) return 0;
+            android.net.Uri uri = data.getData();
+            if (uri == null || !"content".equals(uri.getScheme())) return -1;
+            try (java.io.InputStream in = new java.io.FileInputStream(file);
+                 java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) return -1;
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            return 1;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return 0;
+        } catch (java.io.IOException | RuntimeException error) {
+            return -1;
+        }
+    }
+
+    public int pickArtPatch(String folder, int mode) {
+        try {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            // Mode 4 accepts multiple patch ZIPs. Mode 0 is the settings editor.
+            boolean patchBatch = mode == 4;
+            boolean allowZip = mode == 0 || patchBatch;
+            pick.setType(allowZip ? "*/*" : "image/*");
+            if (!allowZip) pick.putExtra(Intent.EXTRA_MIME_TYPES,
+                    new String[]{"image/png", "image/webp"});
+            pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, mode != 1);
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent data = awaitArtDocument(pick);
+            if (data == PATCH_CANCEL) return 0;
+            if (data == PATCH_ERROR) return -1;
+            android.content.ClipData list = data.getClipData();
+            int count = list == null ? 1 : list.getItemCount();
+            if (count < 1 || count > 1024) return -2;
+            byte[] buf = new byte[65536];
+            long total = 0;
+            boolean archives = false;
+            for (int i = 0; i < count; i++) {
+                android.net.Uri uri = list == null ? data.getData() : list.getItemAt(i).getUri();
+                if (uri == null || !"content".equals(uri.getScheme())) return -1;
+                String name;
+                String column = android.provider.OpenableColumns.DISPLAY_NAME;
+                try (android.database.Cursor cursor = getContentResolver().query(
+                        uri, new String[]{column}, null, null, null)) {
+                    if (cursor == null || !cursor.moveToFirst()) return -1;
+                    name = cursor.getString(cursor.getColumnIndexOrThrow(column));
+                }
+                if (name == null || name.contains("/") || name.contains("\\")
+                        || name.indexOf(0) >= 0 || name.length() > 255) return -2;
+                String lower = name.toLowerCase(java.util.Locale.ROOT);
+                boolean zip = lower.endsWith(".zip");
+                if (i == 0) archives = zip;
+                if (zip != archives) return -2;
+                if (zip ? !allowZip || (!patchBatch && count != 1)
+                        : !(lower.endsWith(".png") || lower.endsWith(".webp"))) return -2;
+                java.io.File file = new java.io.File(folder, name);
+                if (!file.createNewFile()) return -2;
+                long length = 0;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.OutputStream out = new java.io.FileOutputStream(file)) {
+                    if (in == null) return -1;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        length += n;
+                        total += n;
+                        if (length > (zip ? 512L : 64L) << 20
+                                || total > (zip ? 16L << 30 : 512L << 20)) return -3;
+                        out.write(buf, 0, n);
+                    }
+                }
+            }
+            return count;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return 0;
+        } catch (java.io.IOException | RuntimeException error) {
+            return -1;
+        }
+    }
+
     private static final int SAVE_REQUEST = 2174;
     private static native void saveDirectoryPicked(String uri, String error);
     public String listOriginalSaves(String uri) throws Exception { return originalAudio.listSaves(uri); }
-    public void chooseOriginalSaves() {
+    public String exportSaves(String destination, String local) throws Exception {
+        return SaveExport.publish(getContentResolver(), android.net.Uri.parse(destination), new java.io.File(local));
+    }
+    public void chooseOriginalSaves(boolean writable) {
         runOnUiThread(() -> {
             try {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (writable) intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 startActivityForResult(intent, SAVE_REQUEST);
             } catch (RuntimeException error) {
                 saveDirectoryPicked("", "无法打开系统文件选择器");
@@ -229,16 +357,38 @@ public final class GameActivity extends NativeActivity {
     }
     private final HdArtwork hdArtwork = new HdArtwork(this);
 
+    // Called from the version-check worker. Keep intent handling on the UI thread.
+    public boolean openRelease(String url) {
+        if (!url.equals("https://github.com/MuRongxin/CLANNAD-remake/releases")
+                && !url.startsWith("https://github.com/MuRongxin/CLANNAD-remake/releases/tag/")) return false;
+        java.util.concurrent.FutureTask<Boolean> open = new java.util.concurrent.FutureTask<>(() -> {
+            if (isFinishing() || isDestroyed()) return false;
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+            return true;
+        });
+        runOnUiThread(open);
+        try {
+            return open.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception unavailable) {
+            open.cancel(false);
+            return false;
+        }
+    }
+
     public void chooseHdPacks(boolean supplement) { hdArtwork.choose(supplement); }
     public void restoreHdPacks() { hdArtwork.restore(); }
-    public byte[] readHdAsset(long generation, String path, int length) throws java.io.IOException {
-        return hdArtwork.read(generation, path, length);
+    public long hdAssetZip(long generation, String path) throws java.io.IOException {
+        return hdArtwork.assetZip(generation, path);
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         a11yNativeWindow(false);
+        if (request == ART_PATCH_REQUEST) {
+            completePatchPicker(result == RESULT_OK && data != null ? data : PATCH_CANCEL);
+            return;
+        }
         if (request == SAVE_REQUEST) {
             android.net.Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
             saveDirectoryPicked(uri == null ? "" : uri.toString(), "");
@@ -333,6 +483,16 @@ public final class GameActivity extends NativeActivity {
         requestBack();
     }
 
+    // Called from android_main after the game loop has stopped. Never wait
+    // here: NativeActivity needs that same thread to acknowledge onPause.
+    public void finishGame() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (isTaskRoot()) finishAndRemoveTask();
+            else finish();
+        });
+    }
+
     @Override
     public void onConfigurationChanged(android.content.res.Configuration config) {
         super.onConfigurationChanged(config);
@@ -377,6 +537,8 @@ public final class GameActivity extends NativeActivity {
         stopHaptics();
         if(accessibility!=null){accessibility.resumed(false);accessibility.stop();}
         getWindow().getDecorView().removeCallbacks(refreshBudget);
+        // A decoder may still be working after the last frame, before onStop.
+        setArtworkBudget(0);
         subscreen.suspend();
         super.onPause();
     }
@@ -406,6 +568,7 @@ public final class GameActivity extends NativeActivity {
         subscreen.stop();
         getSystemService(InputManager.class).unregisterInputDeviceListener(controllerListener);
         originalAudio.close();
+        completePatchPicker(PATCH_CANCEL);
         hdArtwork.close();
         super.onDestroy();
         // winit allows one event loop per process. The next launch gets a fresh

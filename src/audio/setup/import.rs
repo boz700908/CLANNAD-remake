@@ -40,12 +40,7 @@ fn lock(store: &Path) -> io::Result<File> {
         .create(true)
         .truncate(false)
         .open(store.join(".import.lock"))?;
-    file.try_lock().map_err(|e| match e {
-        std::fs::TryLockError::WouldBlock => {
-            io::Error::new(io::ErrorKind::WouldBlock, "另一份游戏正在导入资源")
-        }
-        std::fs::TryLockError::Error(error) => error,
-    })?;
+    crate::file_lock::try_exclusive(&file, "另一份游戏正在导入资源")?;
     Ok(file)
 }
 

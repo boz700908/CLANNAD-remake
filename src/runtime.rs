@@ -511,6 +511,7 @@ impl ApplicationHandler for App {
                 let signal = self.ui.mouse_released(button, artwork);
                 self.signal(signal, events);
             }
+            WindowEvent::DroppedFile(path) => self.ui.art_drop(path),
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -680,7 +681,7 @@ impl ApplicationHandler for App {
                         self.font_ime = ime_rect;
                     }
                     renderer.window.set_cursor_visible(self.ui.cursor_visible());
-                    let drawn = renderer.draw(&frame);
+                    let drawn = renderer.draw(frame);
                     #[cfg(target_os = "android")]
                     if matches!(&drawn, Ok(true)) {
                         self.original_audio.after_present(&mut self.ui);
@@ -699,6 +700,9 @@ impl ApplicationHandler for App {
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         self.ui.poll_native_input();
+        if let Some(signal) = self.ui.take_accessibility_signal() {
+            self.signal(signal, events);
+        }
         #[cfg(target_os = "android")]
         self.sync_android_accessibility();
         #[cfg(target_os = "android")]
@@ -864,11 +868,7 @@ impl App {
             return;
         }
         self.cancel_android_touch();
-        let signal = if self.ui.view == View::Title {
-            self.ui.perform(Action::Open(View::QuitConfirm))
-        } else {
-            self.ui.key_pressed(&Key::Named(NamedKey::Escape))
-        };
+        let signal = self.ui.android_back();
         self.signal(signal, events);
     }
 
@@ -1292,13 +1292,40 @@ impl ApplicationHandler for AndroidStartup {
 }
 
 #[cfg(target_os = "android")]
+fn finish_android_activity(app: &android_activity::AndroidApp) -> Result<()> {
+    use android_activity::{MainEvent, PollEvent};
+
+    // When Android initiated destruction, winit may already have consumed Destroy.
+    if EXIT_REQUESTED.load(std::sync::atomic::Ordering::Acquire) {
+        return Ok(());
+    }
+    crate::android_bridge::with_env(|env, activity| {
+        env.call_method(activity, "finishGame", "()V", &[])?;
+        Ok(())
+    })?;
+
+    // NativeActivity synchronously waits for Pause, window teardown and Stop.
+    // Returning from android_main first leaves the UI thread waiting forever.
+    let mut destroyed = false;
+    while !destroyed {
+        app.poll_events(None, |event| {
+            if matches!(event, PollEvent::Main(MainEvent::Destroy)) {
+                destroyed = true;
+            }
+        });
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let launch = || -> Result<()> {
+        crate::android_bridge::init(&app)?;
         crate::asset_data::mount(&app)?;
         eprintln!("CLANNAD_AUDIO_POLICY_EXTERNAL_ORIGINAL_V1 CLANNAD_EXTERNAL_CONTENT_V1");
-        crate::android_bridge::init(&app)?;
+        render::hd_art::patch::set_app_dir(app.internal_data_path().context("Missing application files directory")?);
         if let Err(error) = render::hd_art::android::restore() {
             eprintln!("Android HD initialization: {error:#}; using bundled artwork");
         }
@@ -1307,7 +1334,7 @@ fn android_main(app: android_activity::AndroidApp) {
             .internal_data_path()
             .context("Missing application files directory")?
             .join("saves");
-        let events = EventLoop::builder().with_android_app(app).build()?;
+        let events = EventLoop::builder().with_android_app(app.clone()).build()?;
         let proxy = events.create_proxy();
         let _ = WAKE_GAME.set(proxy.clone());
         if EXIT_REQUESTED.load(std::sync::atomic::Ordering::Acquire) {
@@ -1336,6 +1363,9 @@ fn android_main(app: android_activity::AndroidApp) {
         eprintln!("CLANNAD startup: {error:#}");
     }
     crate::android_bridge::prepare_exit();
+    if let Err(error) = finish_android_activity(&app) {
+        eprintln!("CLANNAD shutdown: {error:#}");
+    }
 }
 
 /// Translate stick motion only after the controller has identified itself by a button.
