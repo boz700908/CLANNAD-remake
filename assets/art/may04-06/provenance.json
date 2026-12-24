@@ -226,14 +226,20 @@
       "output": "assets/art/may04-06/CGAK12P.png",
       "reference": "reference/original/images/cgak12p/cgak12p.png",
       "references": [
-        "assets/art/after86/CGAK10P.png",
+        "assets/art/may04-06/CGAK12P.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak12p/cgak12p.png"
       ],
       "reference_inputs": [
         {
-          "path": "assets/art/after86/CGAK10P.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c"
+          "path": "assets/art/may04-06/CGAK12P.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "ddbab9a7ae586eb491f62e1401845c4442f94a011f4335d07ab5a1494bf11b65"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak12p/cgak12p.png",
@@ -243,15 +249,15 @@
       ],
       "alpha": true,
       "variant": "Akio Furukawa, recognizable adult father with burgundy red short spiky hair and brown eyes, masculine adult face and sturdy neck/shoulders. Pale blue buttoned PAJAMA shirt with broad folded collar. Match this original exact eye openness, brow angle, mouth opening and emotion. P variants retain the thin TOOTHPICK at the corner of his mouth where shown; PT variants have NO toothpick. Never confuse toothpick with a cigarette, fang or cheek bandage. Do not add tears or other accessories.",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "size": [
         1448,
         1086
       ],
       "mode": "RGBA",
-      "sha256": "ddbab9a7ae586eb491f62e1401845c4442f94a011f4335d07ab5a1494bf11b65",
-      "generator": "built-in image_gen",
-      "generated_source": "~/.codex/generated_images/01a2535c-9573-7a62-a243-b2c689304e95/exec-53cf969f-9950-4c38-8478-30c010c5ab5f.png",
+      "sha256": "3334242b65230ff2da269581bba1eda81d7ea6c84852fbe18bb7cb47244639e9",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/may04-06/CGAK12P.png",
       "storage": "Canonical game PNG copied byte-for-byte from the approved review sprite.",
       "opaque_bounds": [
         299,
@@ -265,14 +271,14 @@
         1051,
         960
       ],
-      "previous_sha256": "0fa3a0fd85fab4a040fdd8423fc6c2a3f130313526080b062cc735f2201dcc23",
-      "generation_reference": "assets/art/after86/CGAK10P.png",
-      "generation_reference_sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c",
+      "previous_sha256": "ddbab9a7ae586eb491f62e1401845c4442f94a011f4335d07ab5a1494bf11b65",
+      "generation_reference": "assets/art/may04-06/CGAK12P.png",
+      "generation_reference_sha256": "ddbab9a7ae586eb491f62e1401845c4442f94a011f4335d07ab5a1494bf11b65",
       "screen_top": 18.5635,
       "screen_bottom": 720.0,
-      "revision": "akio-blue-shirt-expression-v1",
+      "revision": "akio-cigarette-v2",
       "status": "adopted",
-      "raw_generated_png_preserved": true
+      "previous_revision": "akio-blue-shirt-expression-v1"
     },
     {
       "resource": "CGAK12PT",
@@ -544,14 +550,20 @@
       "output": "assets/art/may04-06/CGAK15P.png",
       "reference": "reference/original/images/cgak15p/cgak15p.png",
       "references": [
-        "assets/art/after86/CGAK10P.png",
+        "assets/art/may04-06/CGAK15P.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak15p/cgak15p.png"
       ],
       "reference_inputs": [
         {
-          "path": "assets/art/after86/CGAK10P.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c"
+          "path": "assets/art/may04-06/CGAK15P.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "00b2adfc4160b3cc124ff134b49360ef7580833dbb679624d35afd447eedf9ed"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak15p/cgak15p.png",
@@ -561,15 +573,15 @@
       ],
       "alpha": true,
       "variant": "Akio Furukawa, recognizable adult father with burgundy red short spiky hair and brown eyes, masculine adult face and sturdy neck/shoulders. Pale blue buttoned PAJAMA shirt with broad folded collar. Match this original exact eye openness, brow angle, mouth opening and emotion. P variants retain the thin TOOTHPICK at the corner of his mouth where shown; PT variants have NO toothpick. Never confuse toothpick with a cigarette, fang or cheek bandage. Do not add tears or other accessories.",
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "size": [
         1448,
         1086
       ],
       "mode": "RGBA",
-      "sha256": "00b2adfc4160b3cc124ff134b49360ef7580833dbb679624d35afd447eedf9ed",
-      "generator": "built-in image_gen",
-      "generated_source": "~/.codex/generated_images/01a2535c-9573-7a62-a243-b2c689304e95/exec-e3110216-f01a-42eb-87b2-468964c80bf5.png",
+      "sha256": "0b6d76f1819c09ec4c506cd5a79ea7aaa7dfe04286fc5030d27ca1484f5d619f",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/may04-06/CGAK15P.png",
       "storage": "Canonical game PNG copied byte-for-byte from the approved review sprite.",
       "opaque_bounds": [
         299,
@@ -583,14 +595,14 @@
         1051,
         960
       ],
-      "previous_sha256": "100ca4af4dc703e3405d43b2ec8a75d53707d8b9aa05db3da8e9867600872edd",
-      "generation_reference": "assets/art/after86/CGAK10P.png",
-      "generation_reference_sha256": "453d7096d2784b4801baa6991e2b9507d5e07b809a53bdb635f23c99826b8a8c",
+      "previous_sha256": "00b2adfc4160b3cc124ff134b49360ef7580833dbb679624d35afd447eedf9ed",
+      "generation_reference": "assets/art/may04-06/CGAK15P.png",
+      "generation_reference_sha256": "00b2adfc4160b3cc124ff134b49360ef7580833dbb679624d35afd447eedf9ed",
       "screen_top": 17.9006,
       "screen_bottom": 720.0,
-      "revision": "akio-blue-shirt-expression-v1",
+      "revision": "akio-cigarette-v2",
       "status": "adopted",
-      "raw_generated_png_preserved": true
+      "previous_revision": "akio-blue-shirt-expression-v1"
     },
     {
       "resource": "CGAK15PT",

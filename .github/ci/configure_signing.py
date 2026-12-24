@@ -2,24 +2,29 @@
 import argparse
 import base64
 from hashlib import sha256
-import json
 from pathlib import Path
 import subprocess
+import sys
 
-from release import CERTIFICATE_SHA256
+from release import CERTIFICATE_SHA256, SIGNING_POLICY
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from release_metadata import signing_identity
 
 
-def main():
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repository", default="MuRongxin/CLANNAD-remake")
-    parser.add_argument("--config", type=Path,
-                        default=Path.home() / ".android/clannad-remake-signing/signing.json")
-    args = parser.parse_args()
-    config = json.loads(args.config.read_text())
-    key = (args.config.parent / config["keystore"]).resolve()
-    password_file = (args.config.parent / config["password_file"]).resolve()
-    if config["alias"] != "murongxin":
-        raise SystemExit("Expected the existing murongxin signing alias")
+    parser.add_argument("--repository", default=SIGNING_POLICY["repository"])
+    parser.add_argument("--config", type=Path)
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = arguments(argv)
+    identity = signing_identity(args.config)
+    key, password_file = identity.keystore, identity.password_file
+    if identity.alias != SIGNING_POLICY["alias"]:
+        raise SystemExit("Signing alias differs from the pinned repository identity")
     certificate = subprocess.check_output([
         "openssl", "pkcs12", "-in", str(key), "-passin", "file:" + str(password_file),
         "-clcerts", "-nokeys"], stderr=subprocess.DEVNULL)

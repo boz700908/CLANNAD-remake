@@ -14,6 +14,8 @@
 
 这是玩家制作的非官方扩展，用 Rust 重写了剧情引擎和界面，提供重绘美术、中日双语、剧情时间线和本地成就。
 
+本复刻提供普通版和无障碍版，两版共用应用标识、存档及签名，仅构建选项和发行附件名区分。[各平台构建环境与完整依赖](docs/build-environments.md) · [定时同步官方上游](docs/upstream-sync.md)。
+
 ## 开始游玩
 
 在[发行页][game-release]找到游戏版本，下载对应平台的文件。标有 **2×** 或 **4×** 的高清美术扩展包仅用于提升重绘画质。若发行页只有高清扩展包，可先[从源码构建](#从源码构建)。
@@ -104,8 +106,8 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 
 | 下载 | 完整安装 | 下载大小 |
 | --- | ---: | ---: |
-| [2× 高清美术扩展包][hd-2x] | 3 个 ZIP | 约 5.68 GB |
-| [4× 高清美术扩展包][hd-4x] | 10 个 ZIP | 约 19.25 GB |
+| [2× 高清美术扩展包][hd-2x] | 3 个 ZIP | 约 5.69 GB |
+| [4× 高清美术扩展包][hd-4x] | 10 个 ZIP | 约 19.28 GB |
 
 进入 **设置 → 显示与画面 → 高清素材**，点击「选择资源包」。后续可用「补充资源包」追加缺少的图片。没有匹配的高清图时，游戏会使用标准图。
 
@@ -130,7 +132,7 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 
 ## 从源码构建
 
-按平台切换分支，再在仓库根目录执行命令。若只克隆了一个分支，请直接克隆目标分支，例如 `git clone --depth 1 --branch windows_platform https://github.com/MuRongxin/CLANNAD-remake.git`。
+按平台切换分支，再在仓库根目录执行命令。若只克隆了一个分支，请直接克隆目标分支，例如 `git clone --depth 1 --branch windows_platform https://github.com/boz700908/CLANNAD-remake.git`。
 
 [Linux][linux] · [Windows][windows] · [Android][android] · [macOS][macos] · [iPad][ios] · [Switch][switch]
 
@@ -258,21 +260,21 @@ NRO 和精简 NSP 使用 SD 卡上 `switch/clannad-remake/` 下并排的 `data/`
 
 本项目由玩家制作，与原作发行方无隶属关系。原作及 TV 动画的角色、美术、文字、音乐、配音、影像和标识等权利归各自权利人所有。请支持正版《CLANNAD》。
 
-[game-release]: https://github.com/MuRongxin/CLANNAD-remake/releases
-[hd-2x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-2x-20261214
-[hd-4x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-4x-20261214
-[linux]: https://github.com/MuRongxin/CLANNAD-remake/tree/main
-[windows]: https://github.com/MuRongxin/CLANNAD-remake/tree/windows_platform
-[android]: https://github.com/MuRongxin/CLANNAD-remake/tree/android_platform
-[macos]: https://github.com/MuRongxin/CLANNAD-remake/tree/macos_platform
-[windows-guide]: https://github.com/MuRongxin/CLANNAD-remake/blob/windows_platform/docs/windows.md
-[windows-signing]: https://github.com/MuRongxin/CLANNAD-remake/blob/windows_platform/docs/windows-signing.md
-[android-build]: https://github.com/MuRongxin/CLANNAD-remake/blob/android_platform/packaging/android/build.py
-[macos-package]: https://github.com/MuRongxin/CLANNAD-remake/blob/macos_platform/tools/package.py
-[ios]: https://github.com/MuRongxin/CLANNAD-remake/tree/ios_platform
-[switch]: https://github.com/MuRongxin/CLANNAD-remake/tree/switch_platform
-[macos-guide]: https://github.com/MuRongxin/CLANNAD-remake/blob/macos_platform/packaging/macos/README.md
-[switch-guide]: https://github.com/MuRongxin/CLANNAD-remake/blob/switch_platform/switch/README.md
+[game-release]: https://github.com/boz700908/CLANNAD-remake/releases
+[hd-2x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-2x-20261222
+[hd-4x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-4x-20261222
+[linux]: https://github.com/boz700908/CLANNAD-remake/tree/main
+[windows]: https://github.com/boz700908/CLANNAD-remake/tree/windows_platform
+[android]: https://github.com/boz700908/CLANNAD-remake/tree/android_platform
+[macos]: https://github.com/boz700908/CLANNAD-remake/tree/macos_platform
+[windows-guide]: https://github.com/boz700908/CLANNAD-remake/blob/windows_platform/docs/windows.md
+[windows-signing]: https://github.com/boz700908/CLANNAD-remake/blob/windows_platform/docs/windows-signing.md
+[android-build]: https://github.com/boz700908/CLANNAD-remake/blob/android_platform/packaging/android/build.py
+[macos-package]: https://github.com/boz700908/CLANNAD-remake/blob/macos_platform/tools/package.py
+[ios]: https://github.com/boz700908/CLANNAD-remake/tree/ios_platform
+[switch]: https://github.com/boz700908/CLANNAD-remake/tree/switch_platform
+[macos-guide]: https://github.com/boz700908/CLANNAD-remake/blob/macos_platform/packaging/macos/README.md
+[switch-guide]: https://github.com/boz700908/CLANNAD-remake/blob/switch_platform/switch/README.md
 
 
 ## 构建与发行

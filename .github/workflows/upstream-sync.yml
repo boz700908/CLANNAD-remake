@@ -1,0 +1,58 @@
+name: Sync official upstream
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Report candidates without pushing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'boz700908/CLANNAD-remake'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Test branch sync against local repositories
+        run: python -m unittest discover -s tools -p test_sync_upstream.py
+      - name: Configure Git identity and repository authentication
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config credential.helper '!gh auth git-credential'
+      - name: Merge clean updates and discover new branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ inputs.preview }}
+        run: |
+          if [ "$PREVIEW" = true ]; then
+            python tools/sync_upstream.py --report upstream-sync-report.json
+          else
+            python tools/sync_upstream.py --publish --dispatch-checks --report upstream-sync-report.json
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upstream-sync-report
+          path: upstream-sync-report.json
+          retention-days: 14

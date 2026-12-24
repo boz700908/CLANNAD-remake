@@ -46,6 +46,31 @@ fn table() -> [u8; 256] {
     table
 }
 
+// Make the pointers independently from the reader. Real profiles have both
+// variable-length names and an optional extra field after the third bank.
+fn global_fixture(name: &str, extra: usize) -> Vec<u8> {
+    fn append(out: &mut Vec<u8>, count: u32, data: &[u8]) {
+        let end = (out.len() + 8 + data.len()) as u32;
+        out.extend(end.to_le_bytes());
+        out.extend(count.to_le_bytes());
+        out.extend(data);
+    }
+    let mut out = vec![0; 8];
+    append(&mut out, 2000, &[0; 8000]);
+    append(&mut out, 2000, &[0; 8000]);
+    append(&mut out, 2000, &vec![0; 8000 + extra]);
+    let mut names = (name.encode_utf16().count() as u32).to_le_bytes().to_vec();
+    for unit in name.encode_utf16() {
+        names.extend(unit.to_le_bytes());
+    }
+    names.extend([0; 701 * 4]);
+    append(&mut out, 702, &names);
+    out.extend([0; 4]);
+    append(&mut out, 1000, &[0; 4000]);
+    append(&mut out, 51, &[0; 204]);
+    out
+}
+
 fn slot_fixture(arrays: usize, month: i32, day: i32) -> Vec<u8> {
     let mut decoded = 8u32.to_le_bytes().to_vec();
     for unit in "seen3415".encode_utf16() {
@@ -110,7 +135,7 @@ fn legacy09_container_reports_a_masked_size_mismatch() {
 #[test]
 fn legacy10_mask_discovery_accepts_the_right_table_only() {
     let table = table();
-    let mut decoded = vec![0u8; 31_480];
+    let mut decoded = global_fixture("", 0);
     decoded[0x10..0x14].copy_from_slice(&7i32.to_le_bytes());
     let real = container(&decoded, &table, &[0u8; 12]);
 
@@ -127,11 +152,11 @@ fn legacy10_mask_discovery_accepts_the_right_table_only() {
 #[test]
 fn legacy11_global_parses_flags_cg_and_bgm_tables() {
     let table = table();
-    let mut decoded = vec![0u8; 32_768];
+    let mut decoded = global_fixture("测试名字", 0);
     decoded[0x10..0x14].copy_from_slice(&8i32.to_le_bytes()); // g[0] = 8
     decoded[0x10 + 4..0x10 + 8].copy_from_slice(&1i32.to_le_bytes()); // g[1] = 1
-    decoded[0x68ec..0x68ec + 4].copy_from_slice(&1i32.to_le_bytes()); // cg[0]
-    decoded[0x7898..0x7898 + 4].copy_from_slice(&1i32.to_le_bytes()); // bgm[0]
+    decoded[0x68f4..0x68f8].copy_from_slice(&1i32.to_le_bytes()); // cg[0]
+    decoded[0x789c..0x78a0].copy_from_slice(&1i32.to_le_bytes()); // bgm[0]
 
     let file = container(&decoded, &table, &[0u8; 12]);
     let dir = tempdir();
@@ -144,6 +169,33 @@ fn legacy11_global_parses_flags_cg_and_bgm_tables() {
     assert_eq!(parsed.cg[0], 1);
     assert_eq!(parsed.bgm[0], 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn global_uses_recorded_boundaries_and_skips_headers() {
+    for (name, extra) in [("", 0), ("测试名字", 0), ("测试名字", 6)] {
+        let mut data = global_fixture(name, extra);
+        let end = data.len();
+        data[end - 204 - 8 - 4..end - 204 - 8].copy_from_slice(&1i32.to_le_bytes());
+        data[end - 4..].copy_from_slice(&1i32.to_le_bytes());
+        let parsed = global::Global::parse(&data).unwrap();
+        assert_eq!(parsed.names.first().map(String::as_str).unwrap_or(""), name);
+        assert_eq!(parsed.cg[999], 1);
+        assert!(parsed.cg[..999].iter().all(|&n| n == 0));
+        assert_eq!(parsed.bgm[50], 1);
+        assert!(parsed.bgm[..50].iter().all(|&n| n == 0));
+    }
+}
+
+#[test]
+fn global_rejects_corrupt_boundaries_and_counts() {
+    let data = global_fixture("测试名字", 0);
+    for (at, value) in [(8, 0u32), (0x5de0, u32::MAX), (0x68ec, 10), (0x7898, 52)] {
+        let mut broken = data.clone();
+        broken[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(global::Global::parse(&broken).is_err());
+    }
+    assert!(global::Global::parse(&data[..data.len() - 1]).is_err());
 }
 
 #[test]
@@ -290,7 +342,7 @@ fn mask_discovery_includes_the_last_aligned_candidate() {
     let directory = tempdir();
     let saves = directory.join("savedata_zh");
     std::fs::create_dir_all(&saves).unwrap();
-    let global = container(&vec![0; 31_480], &table(), &[0; 12]);
+    let global = container(&global_fixture("", 0), &table(), &[0; 12]);
     std::fs::write(saves.join("global.sav"), global).unwrap();
     let mut engine = vec![0; 768];
     engine[512..].copy_from_slice(&table());
@@ -310,7 +362,7 @@ fn mask_validation_uses_the_explicitly_selected_save_folder() {
     std::fs::write(first.join("global.sav"), b"damaged other profile").unwrap();
     std::fs::write(
         selected.join("global.sav"),
-        container(&vec![0; 31_480], &table(), &[0; 12]),
+        container(&global_fixture("", 0), &table(), &[0; 12]),
     )
     .unwrap();
     let mut engine = vec![0; 768];
@@ -471,4 +523,96 @@ fn tempdir() -> std::path::PathBuf {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+#[test]
+fn export_lookup_matches_verified_zh_positions() {
+    for (scene, line, ip) in [
+        ("seen0414", 145, 12793),
+        ("seen0415", 51, 2871),
+        ("seen3415", 130, 15484),
+        // NL follows the dialogue in the first two scenes and precedes it in the third.
+        ("seen0416", 2143, 266632),
+        ("seen0555", 100, 11997),
+        ("seen6506", 443, 50629),
+        // The first speaker of a parallel message, including alternate starts.
+        ("seen1005", 1099, 134069),
+        ("seen3419", 178, 19671),
+        ("seen1514", 575, 74595),
+        ("seen1514", 578, 74716),
+    ] {
+        let position = tables::bookmark(tables::node_id(scene, line).unwrap()).unwrap();
+        assert_eq!(
+            (position.scene, position.line, position.ip),
+            (scene, line, ip)
+        );
+    }
+    assert!(tables::bookmark("missing").is_none());
+}
+
+#[test]
+fn export_index_resolves_each_line_without_unexpected_aliases() {
+    let mut sites = std::collections::HashMap::new();
+    let mut shared = Vec::new();
+    let bytes = include_bytes!("../../../assets/legacy/bookmarks.bin");
+    assert_eq!(bytes.len() % 8, 0);
+    for row in bytes.chunks_exact(8) {
+        let scene = format!("seen{:04}", u16::from_le_bytes([row[0], row[1]]));
+        let line = u16::from_le_bytes([row[2], row[3]]) as u32;
+        let node = tables::node_id(&scene, line).unwrap();
+        let book = tables::bookmark(node).unwrap();
+        assert_eq!((book.scene, book.line), (scene.as_str(), line));
+        assert_ne!(book.ip, 0, "{node}");
+        if let Some(previous) = sites.insert((book.scene, book.ip), line) {
+            shared.push((book.scene, previous, line));
+        }
+    }
+    assert_eq!(shared, [("seen1518", 1001, 1007)]);
+}
+
+#[test]
+fn shared_parallel_entry_requires_the_matching_third_speaker() {
+    let route = "@渚と付き合っている";
+    assert_eq!(tables::local_slot(route), Some(136));
+    for (line, dating) in [(1001, 1), (1007, 0)] {
+        let node = tables::node_id("seen1518", line).unwrap();
+        let book = tables::bookmark(node).unwrap();
+        assert_eq!((book.line, book.ip), (line, 143922));
+        assert_eq!(
+            book.validate_route(&Default::default()).is_ok(),
+            dating == 0
+        );
+        for value in [0, 1, 2] {
+            let flags = [(route.to_owned(), value)].into();
+            assert_eq!(book.validate_route(&flags).is_ok(), value == dating);
+        }
+    }
+}
+
+#[test]
+fn call_sites_distinguish_two_visits_to_the_same_scene() {
+    for (cursor, line, ip) in [(1117, 453, 62088), (1431, 932, 121959)] {
+        let call = tables::return_sites(&[cursor], "seen4415").unwrap()[0];
+        assert_eq!(
+            (call.caller.as_str(), call.line, call.ip),
+            ("seen0415", line, ip)
+        );
+    }
+    assert!(tables::return_sites(&[1431], "seen0415").is_err());
+    assert!(tables::return_sites(&[1117, 1431], "seen4415").is_err());
+    assert!(tables::return_sites(&[usize::MAX], "seen4415").is_err());
+}
+
+#[test]
+fn portraits_must_have_distinct_original_layers() {
+    use clannad_legacy::export::Portrait;
+    let mut group = vec![
+        Portrait::new("CGKY12", 243, 255).unwrap(),
+        Portrait::new("cgry12", -243, 255).unwrap(),
+    ];
+    assert!(Portrait::validate_group(&group).is_ok());
+    group.push(Portrait::new("CGKY22", 0, 185).unwrap());
+    assert!(Portrait::validate_group(&group).is_err());
+    assert!(Portrait::new("CGXX10", 0, 255).is_err());
+    assert!(Portrait::new("CGKY12", i32::MIN, 255).is_err());
 }

@@ -138,3 +138,66 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+/// Encode short matches in a 4095-byte sliding window. Positions are relative
+/// to the decoded output, so overlapping runs (including zero fills) are legal.
+pub(crate) fn encode(mut header: Vec<u8>, raw: &[u8], mask: &[u8; 256]) -> Result<Vec<u8>> {
+    ensure!(
+        !raw.is_empty() && raw.len() <= MAX_DECODED_BYTES,
+        "存档大小不受支持"
+    );
+    let mut packed = vec![0; 8];
+    let mut last = vec![usize::MAX; 65536];
+    let mut i = 0;
+    while i < raw.len() {
+        let flag = packed.len();
+        packed.push(0);
+        for bit in 0..8 {
+            if i >= raw.len() {
+                break;
+            }
+            let mut len = 1;
+            if i + 1 < raw.len() {
+                let hash = u16::from_le_bytes([raw[i], raw[i + 1]]) as usize;
+                let prev = std::mem::replace(&mut last[hash], i);
+                if prev < i && i - prev <= 4095 {
+                    len = 2;
+                    while len < 17 && i + len < raw.len() && raw[i + len] == raw[prev + len] {
+                        len += 1;
+                    }
+                    let token = (((i - prev) << 4) | (len - 2)) as u16;
+                    packed.extend(token.to_le_bytes());
+                }
+            }
+            if len == 1 {
+                packed[flag] |= 1 << bit;
+                packed.push(raw[i]);
+            }
+            i += len;
+        }
+    }
+    let size = (packed.len() as u32).to_le_bytes();
+    packed[..4].copy_from_slice(&size);
+    packed[4..8].copy_from_slice(&(raw.len() as u32).to_le_bytes());
+    let offset = if header.len() == 16 {
+        8
+    } else {
+        header.len() - 4
+    };
+    header[offset..offset + 4].copy_from_slice(&size);
+    header.extend(unmask(&packed, mask));
+    Ok(header)
+}
+
+#[test]
+fn save_writer_round_trips_overlaps_and_partial_groups() {
+    let mask = std::array::from_fn(|i| i as u8);
+    for size in [1, 7, 8, 9, 17, 32, 255, 256, 512, 4096, 65536] {
+        let mut bytes: Vec<_> = (0..size).map(|i| (i * 17 % 251) as u8).collect();
+        bytes.resize(size * 3, 0);
+        for n in [12, 16, 0x122c] {
+            let encoded = encode(vec![0; n], &bytes, &mask).unwrap();
+            assert_eq!(container(&encoded, n, &mask, "test").unwrap(), bytes);
+        }
+    }
+}

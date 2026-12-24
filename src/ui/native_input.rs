@@ -24,8 +24,10 @@ impl Ui {
             Action::ReviewSearch=>(Target::Review,"搜索章节","搜索章节、片段或 CG",self.native_review_query(),80),
             Action::FontSearch=>(Target::FontQuery,"搜索字体","搜索中文名或英文名",self.native_font_query(),80),
             Action::FontSizeInput=>(Target::FontSize(self.font_edit_target),"输入字号","输入要使用的字号",(self.font_preferences.size(self.font_edit_target) as u32).to_string(),3),
-            Action::LegacyImport(super::legacy_import::Control::Focus)=>
-                (Target::LegacyPath,"原存档位置","输入原版安装目录或存档文件夹",self.native_legacy_path(),4096),
+            Action::LegacyImport(super::legacy_import::Control::Focus)=> {
+                let (title, prompt) = self.native_legacy_field();
+                (Target::LegacyPath,title,prompt,self.native_legacy_path(),4096)
+            },
             _=>return None,
         };
         let mut dialog=Dialog::text(title,prompt,value,limit);
@@ -282,6 +284,24 @@ fn platform_open(id:u64,dialog:Dialog)->Result<(),String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_input_template_path_uses_the_same_field_and_commits_to_its_stage() {
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-template-path");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(super::super::legacy_import::Control::Template));
+        ui.native_input.intercept_requests = true;
+        ui.perform(Action::LegacyImport(super::super::legacy_import::Control::Focus));
+        let pending = ui.native_input.pending.as_ref().expect("template path did not open a standard dialog");
+        let (title, label) = ui.native_legacy_field();
+        assert_eq!(pending.job.dialog.title, title);
+        assert_eq!(pending.job.dialog.prompt, label);
+        complete(pending.job.id, Ok(Some("D:/原版存档/savedata_zh".into())));
+        ui.poll_native_input();
+        assert_eq!(ui.native_legacy_path(), "D:/原版存档/savedata_zh");
+        assert!(!ui.native_input.active());
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[test]
     fn native_input_clear_search_reopens_the_standard_transaction() {
         let (mut ui,path)=super::super::tests::temporary_ui("native-input-clear-search");

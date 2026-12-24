@@ -44,7 +44,7 @@
     {
       "resource": "CGNG10",
       "output": "assets/art/chapter-two/CGNG10.png",
-      "sha256": "fecc932422e625a02c29f89d75957f340b69500bf41cbb1e7106c174d27986f3",
+      "sha256": "67450a761f49b9a9117f2caca6a288a90839ae25cce2741b442ed4abd7990837",
       "new": false
     },
     {
@@ -56,25 +56,25 @@
     {
       "resource": "CGNG16",
       "output": "assets/art/april16-18/CGNG16.png",
-      "sha256": "22a38018aadda56df8b9f160ec882c348f54ae13daee872a3579c9f507ecee4a",
+      "sha256": "4f6ac38d757742c1352e2398fe1fbdb7e9801f4f61ef31395ce306dc5a4c1f9e",
       "new": false
     },
     {
       "resource": "CGNG17Z",
       "output": "assets/art/chapter-two/CGNG17Z.png",
-      "sha256": "733aba79e25a67a1290b9fbe59641d4b30a453d8726ebbf60f1226fada19242b",
+      "sha256": "8512d2209b2c868b414652f54eb5112c306c89990370e0b2a6421151dc604311",
       "new": false
     },
     {
       "resource": "CGNG18",
       "output": "assets/art/chapter-two/CGNG18.png",
-      "sha256": "77fc2948eae451a4f14a81944451337afa12414f04ad2bc12bb1dadc605bdad3",
+      "sha256": "3ba6655abcd62c25f0c4246606b2e2423dbd2da63ec531aefd586e8798a6ff0e",
       "new": false
     },
     {
       "resource": "CGNG23",
       "output": "assets/art/april16-18/CGNG23.png",
-      "sha256": "6953ed09e195d52d9917c89c778a4b192f5f69d63e74b43b0c71d9eda7e53944",
+      "sha256": "e5eee5fde83099fa5040813b9e5580c1f48140f64bb65dea50b38ec2b0762301",
       "new": false
     },
     {
@@ -86,7 +86,7 @@
     {
       "resource": "CGNG32",
       "output": "assets/art/chapter-two/CGNG32.png",
-      "sha256": "fcdeb8cfbc1ccaaf66fed3cb362772eed69371394f7972152bb3d8c3a0b10896",
+      "sha256": "157ac258676286c4709f29f9c3dbe0a8a52293024bfd4cb75f9b78ced3d897b9",
       "new": false
     },
     {
@@ -104,7 +104,7 @@
     {
       "resource": "CGNG34",
       "output": "assets/art/chapter-two/CGNG34.png",
-      "sha256": "f72fabed811b09c4005f442e431fe6c343a42438b7beada1b35e9378cc5007bd",
+      "sha256": "79a8ad5aca3e460d595066a40a4e59e758a4aeb31316750792a0ef3e2ecea360",
       "new": false
     },
     {

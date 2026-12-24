@@ -46,7 +46,7 @@ impl Ui {
             || self.inputs.edit.is_some()
     }
     pub(super) fn controller_editing(&self) -> bool {
-        self.controller.capture.is_some()
+        self.updates.open() || self.controller.capture.is_some()
             || self.controller.pending.is_some()
             || self.inputs.edit.is_some()
             || self.panel.dragging.is_some()
@@ -416,6 +416,7 @@ impl Ui {
                     return signal;
                 }
             }
+            Event::Scroll(_, y) if self.updates.open() => self.updates.scroll(-y * 52.),
             Event::Scroll(x, y) => {
                 if self.controller_editing() {
                     return Signal::None;

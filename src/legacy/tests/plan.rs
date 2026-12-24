@@ -16,6 +16,7 @@ fn slot(scene: &str, line: u32) -> Slot {
         scene: scene.to_string(),
         line,
         local,
+        return_stack: vec![],
     }
 }
 

@@ -32,6 +32,7 @@ pub struct Slot {
     pub line: u32,
     /// `F[]` entry values.
     pub local: Vec<i32>,
+    pub return_stack: Vec<usize>,
 }
 
 impl Slot {
@@ -46,7 +47,13 @@ impl Slot {
         // contain scene tables, history and additional snapshot copies.
         let (scene, line) = locate_bookmark(&decoded[..arrays[0] - 4])?;
         let local = read_array(decoded, &arrays, LOCAL_ARRAY)?;
-        Ok(Self { scene, line, local })
+        let return_stack = super::export::saved_calls(decoded, &scene)?;
+        Ok(Self {
+            scene,
+            line,
+            local,
+            return_stack,
+        })
     }
 
     /// April/May day derived from the local flags, when the slot records one.

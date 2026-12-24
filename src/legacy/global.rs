@@ -11,11 +11,8 @@ const STRING_COUNT: usize = 702;
 const CG_COUNT: usize = 1000;
 const BGM_COUNT: usize = 51;
 
-/// Offsets inside the decoded 31,480-byte buffer.
-const GLOBAL_ARRAY: usize = 0x0010;
-const STRING_TABLE: usize = 0x5d_e0;
-const CG_TABLE: usize = 0x68_ec;
-const BGM_TABLE: usize = 0x78_98;
+/// Offset of the first (end offset, entry count) pair.
+const FIRST_TABLE: usize = 8;
 
 /// Size of the `g[]` story-flag array.
 const GLOBAL_SLOT_CAPACITY: usize = 2000;
@@ -39,11 +36,11 @@ impl Global {
     }
 
     pub fn parse(decoded: &[u8]) -> Result<Self> {
-        validate(decoded)?;
-        let g = read_ints(decoded, GLOBAL_ARRAY, GLOBAL_SLOT_CAPACITY, "g")?;
-        let cg = read_ints(decoded, CG_TABLE, CG_COUNT, "cg_table")?;
-        let bgm = read_ints(decoded, BGM_TABLE, BGM_COUNT, "bgm_table")?;
-        let names = read_strings(decoded, STRING_TABLE, STRING_COUNT)?;
+        let tables = Tables::parse(decoded)?;
+        let g = read_ints(tables.g);
+        let cg = read_ints(tables.cg);
+        let bgm = read_ints(tables.bgm);
+        let names = read_strings(tables.names, STRING_COUNT)?;
         Ok(Self {
             g,
             cg,
@@ -69,18 +66,64 @@ impl Global {
     }
 }
 
-fn read_ints(bytes: &[u8], at: usize, count: usize, label: &str) -> Result<Vec<i32>> {
-    ensure!(at + count * 4 <= bytes.len(), "{label} 表超出存档长度");
-    Ok((0..count)
-        .map(|i| {
-            let start = at + i * 4;
-            i32::from_le_bytes(bytes[start..start + 4].try_into().unwrap())
-        })
-        .collect())
+/// Tables are length-delimited. The third variable bank and the UTF-16 names
+/// have variable byte lengths, so the later tables need not be word-aligned.
+struct Tables<'a> {
+    g: &'a [u8],
+    names: &'a [u8],
+    cg: &'a [u8],
+    bgm: &'a [u8],
 }
 
-fn read_strings(bytes: &[u8], at: usize, count: usize) -> Result<Vec<String>> {
-    let mut cursor = at + 8; // `(next, count)` prefix
+impl<'a> Tables<'a> {
+    fn parse(decoded: &'a [u8]) -> Result<Self> {
+        fn take<'b>(decoded: &'b [u8], at: &mut usize, count: usize) -> Result<&'b [u8]> {
+            let cursor = *at;
+            let header = decoded
+                .get(cursor..)
+                .and_then(|tail| tail.get(..8))
+                .context("global.sav 缺少表头")?;
+            let end = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+            let entries = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
+            ensure!(
+                entries == count,
+                "global.sav 表项数异常，期望 {count}，实际 {entries}"
+            );
+            let body = decoded
+                .get(cursor + 8..end)
+                .context("global.sav 表范围无效")?;
+            ensure!(body.len() >= count * 4, "global.sav 表数据被截断");
+            *at = end;
+            Ok(body)
+        }
+
+        let mut cursor = FIRST_TABLE;
+        let bank_bytes = GLOBAL_SLOT_CAPACITY * 4;
+        let g = take(decoded, &mut cursor, GLOBAL_SLOT_CAPACITY)?;
+        take(decoded, &mut cursor, GLOBAL_SLOT_CAPACITY)?;
+        take(decoded, &mut cursor, GLOBAL_SLOT_CAPACITY)?;
+        let names = take(decoded, &mut cursor, STRING_COUNT)?;
+        // A single reserved word separates the names and the CG header.
+        cursor = cursor.checked_add(4).context("global.sav 表偏移溢出")?;
+        let cg = take(decoded, &mut cursor, CG_COUNT)?;
+        let bgm = take(decoded, &mut cursor, BGM_COUNT)?;
+        ensure!(
+            g.len() == bank_bytes && cg.len() == CG_COUNT * 4 && bgm.len() == BGM_COUNT * 4,
+            "global.sav 整数表大小异常"
+        );
+        Ok(Self { g, names, cg, bgm })
+    }
+}
+
+fn read_ints(bytes: &[u8]) -> Vec<i32> {
+    bytes
+        .chunks_exact(4)
+        .map(|word| i32::from_le_bytes(word.try_into().unwrap()))
+        .collect()
+}
+
+fn read_strings(bytes: &[u8], count: usize) -> Result<Vec<String>> {
+    let mut cursor = 0;
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
         ensure!(cursor + 4 <= bytes.len(), "字符串表被截断");
@@ -98,6 +141,7 @@ fn read_strings(bytes: &[u8], at: usize, count: usize) -> Result<Vec<String>> {
         out.push(String::from_utf16(&units).context("字符串表含无效 UTF-16")?);
         cursor = end;
     }
+    ensure!(cursor == bytes.len(), "字符串表长度不符");
     Ok(out)
 }
 
@@ -120,11 +164,27 @@ pub fn achievement_bits(global: &Global) -> Result<(Vec<u8>, usize)> {
 
 /// Reject archives whose decoded size cannot hold the documented layout.
 pub fn validate(decoded: &[u8]) -> Result<()> {
-    const MIN_LEN: usize = BGM_TABLE + BGM_COUNT * 4;
-    ensure!(
-        decoded.len() >= MIN_LEN,
-        "global.sav 解压后长度 {} 小于最小结构 {MIN_LEN}",
-        decoded.len()
-    );
+    Tables::parse(decoded).map(|_| ())
+}
+
+/// Replace the three fixed-size banks without changing the offsets of the
+/// edition-dependent name tables.
+pub(crate) fn encode_banks(decoded: &mut [u8], values: &Global) -> Result<()> {
+    let tables = Tables::parse(decoded)?;
+    let offsets = [tables.g, tables.cg, tables.bgm].map(|bank| {
+        (
+            bank.as_ptr() as usize - decoded.as_ptr() as usize,
+            bank.len(),
+        )
+    });
+    for ((offset, size), bank) in offsets
+        .into_iter()
+        .zip([&values.g, &values.cg, &values.bgm])
+    {
+        ensure!(size == bank.len() * 4, "全局进度表大小不匹配");
+        for (bytes, value) in decoded[offset..offset + size].chunks_exact_mut(4).zip(bank) {
+            bytes.copy_from_slice(&value.to_le_bytes());
+        }
+    }
     Ok(())
 }

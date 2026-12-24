@@ -436,6 +436,7 @@ impl Ui {
         } else {
             self.buttons.push(Button {
                 enabled: true,
+                focusable: true,
                 semantic: None,
                 rect,
                 action: Action::Hd(Control::Cancel),

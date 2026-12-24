@@ -1,6 +1,6 @@
 //! Stage progress files together and restore their previous bytes on write errors.
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{bail, ensure, Context, Result};
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ static NEXT_BATCH: AtomicU64 = AtomicU64::new(0);
 
 struct Change {
     target: PathBuf,
-    staged: PathBuf,
+    staged: Option<PathBuf>,
     previous: PathBuf,
     backed_up: bool,
     installed: bool,
@@ -54,12 +54,23 @@ impl Batch {
         file.sync_all()?;
         self.changes.push(Change {
             target,
-            staged,
+            staged: Some(staged),
             previous: self.directory.join(format!("{index}.old")),
             backed_up: false,
             installed: false,
         });
         Ok(())
+    }
+
+    pub(crate) fn remove(&mut self, target: PathBuf) {
+        let index = self.changes.len();
+        self.changes.push(Change {
+            target,
+            staged: None,
+            previous: self.directory.join(format!("{index}.old")),
+            backed_up: false,
+            installed: false,
+        });
     }
 
     pub(crate) fn commit(mut self) -> Result<()> {
@@ -78,9 +89,11 @@ impl Batch {
                     Err(error) if error.kind() == ErrorKind::NotFound => {}
                     Err(error) => return Err(error.into()),
                 }
-                fs::rename(&change.staged, &change.target)
-                    .with_context(|| format!("无法写入 {}", change.target.display()))?;
-                change.installed = true;
+                if let Some(staged) = &change.staged {
+                    fs::rename(staged, &change.target)
+                        .with_context(|| format!("无法写入 {}", change.target.display()))?;
+                    change.installed = true;
+                }
             }
             Ok(())
         })();

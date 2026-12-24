@@ -324,6 +324,7 @@ impl State {
         &self.targets
     }
 
+    #[cfg(test)]
     pub(super) fn is_suspended(&self)->bool {self.suspended}
     pub(super) fn navigation_focus(&self) -> Option<&str> {
         self.pending_focus.as_deref().or(self.focus.as_deref())
@@ -349,6 +350,21 @@ impl State {
 
 #[cfg(all(test, feature = "accessibility"))]
 mod tests {
+    #[test]
+    fn accessibility_resource_setup_owns_feedback_while_story_input_is_suspended() {
+        let (mut ui, path) = temporary_ui("a11y-setup-feedback-owner");
+        ui.accessibility_suspend(true);
+        for (kind, duration) in [(0, 60), (1, 150), (2, 60), (3, 60)] {
+            ui.accessibility_setup_feedback(kind, true);
+            assert_eq!(ui.take_accessibility_vibration(), Some(duration));
+            ui.accessibility_feedback(kind);
+            assert!(ui.take_accessibility_vibration().is_none());
+        }
+        ui.accessibility_setup_feedback(2, false);
+        assert!(ui.take_accessibility_vibration().is_none());
+        assert!(ui.accessibility_input_blocked());
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[test]
     fn accessibility_history_language_modal_never_reintroduces_background_rows() {
         let (mut ui, path) = temporary_ui("a11y-language-modal-regression");
@@ -383,14 +399,24 @@ mod tests {
         ui.perform(Action::SettingsTab(3));
         ui.menu.tick(20, true);
         ui.perform(Action::RequestReset(settings_input::ResetScope::Page(3)));
-        for _ in 0..5 {
+        let mut saw_modal = false;
+        let mut saw_outgoing = false;
+        for _ in 0..20 {
             ui.menu.tick(50, true);
             let frame = ui.frame();
+            saw_outgoing |= frame.text.iter().any(|text| text.id.starts_with("menu_outgoing_"));
+            assert!(!ui.accessibility.targets.iter().any(|target| target.id.contains("menu_outgoing_")));
+            if !ui.menu.pointer_ready() {
+                assert!(ui.accessibility.targets.is_empty());
+                continue;
+            }
             let start = frame.accessible_modal_start.expect("modal boundary was lost in menu cache");
+            saw_modal = true;
             assert_eq!(frame.text[start].id, "reset_heading");
             assert!(ui.accessibility.targets.iter().all(|target| target.id.starts_with("confirm/")));
             assert_eq!(ui.accessibility.focus.as_deref(), Some("confirm/false"));
         }
+        assert!(saw_modal && saw_outgoing);
         std::fs::remove_dir_all(path).unwrap();
     }
 
@@ -496,6 +522,7 @@ mod tests {
         };
         let [left, top, width, height] = [0., 0., 1280., 720.];
         for text in frame.text.iter().skip(frame.accessible_modal_start.unwrap_or(0)) {
+            if text.id.starts_with("menu_outgoing_") { continue; }
             if ui.view == View::Timeline && text.id.starts_with("timeline/tree/") {
                 continue;
             }
@@ -557,6 +584,7 @@ mod tests {
                 .contains("Music Room")
         );
         ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(legacy_import::Control::Import));
         ui.frame();
         assert!(!ui.accessibility.targets.iter().any(|t| matches!(
             t.id.as_str(),
@@ -2908,30 +2936,6 @@ impl Ui {
         self.accessibility.retain_next_scope_notice = true;
     }
 
-    pub(super) fn accessibility_binding_capture(&mut self) {
-        if !cfg!(feature = "accessibility") || self.inputs.edit.is_none() {
-            return;
-        }
-        let frame = self.frame();
-        let mut message = frame
-            .text
-            .iter()
-            .filter(|t| t.id == "keyboard_detail_key" || t.id == "keyboard_detail")
-            .map(|t| t.value.clone())
-            .collect::<Vec<_>>();
-        if let Some(index) = self.inputs.edit.as_ref().and_then(|edit| edit.focused_tool) {
-            if let Some(tool) = frame
-                .text
-                .iter()
-                .find(|t| t.id == format!("binding_tool{index}"))
-            {
-                message.push(tool.value.clone());
-            }
-            self.accessibility.focus = Some(format!("binding/tool/{index}"));
-        }
-        self.accessibility_notify(&message.join("。"));
-    }
-
     pub(crate) fn take_accessibility_signal(&mut self) -> Option<Signal> {
         self.accessibility.pending_signal.take()
     }
@@ -2946,22 +2950,21 @@ impl Ui {
         self.accessibility.vibration.take()
     }
     pub(crate) fn accessibility_setup_feedback(&mut self, kind: u8, gamepad: bool) {
+        if !cfg!(feature="accessibility") { return; }
         self.accessibility_note_input();
-        if !cfg!(feature = "accessibility") {
-            return;
-        }
-        if gamepad {
-            self.controller.presentation.pad();
-        } else {
-            self.controller.presentation.keyboard_mouse();
-        }
-        self.accessibility_feedback(kind);
+        if gamepad { self.controller.presentation.pad(); }
+        else { self.controller.presentation.keyboard_mouse(); }
+        self.audio.apply_settings(&self.settings.audio);
+        #[cfg(not(test))]
+        self.audio.open_feedback_device();
+        self.accessibility_emit_feedback(kind);
     }
     pub(super) fn accessibility_feedback(&mut self, kind: u8) {
+        if self.accessibility.suspended { return; }
+        self.accessibility_emit_feedback(kind);
+    }
+    pub(super) fn accessibility_emit_feedback(&mut self, kind: u8) {
         use clannad_remake::accessibility::feedback::{Feedback, HapticDevice};
-        if self.accessibility.suspended {
-            return;
-        }
         let feedback = Feedback::from_kind(kind);
         if !cfg!(feature = "accessibility")
             || (feedback.activation()
@@ -3016,6 +3019,7 @@ impl Ui {
     pub(super) fn accessibility_slider_name(target: settings_input::SliderTarget) -> String {
         use settings_input::SliderTarget as S;
         match target {
+            S::ArtComparison => "图片对比".into(),
             S::TextSpeed => "文字速度".into(),
             S::Opacity => "对话框不透明度".into(),
             S::Duck => "配音时音乐音量".into(),
@@ -3041,7 +3045,9 @@ impl Ui {
     pub(super) fn accessibility_setting_name(change: &settings::SettingChange) -> String {
         use settings::SettingChange as S;
         match change {
+            S::ArtComparison(_) => "图片对比",
             S::InstantText => "瞬间显示文字",
+            S::CleanReading => "纯净阅读模式",
             S::ShowDate => "显示日期",
             S::SkipUnread => "快进未读",
             S::MarkChoices => "标记已选选项",
@@ -3212,6 +3218,13 @@ impl Ui {
             self.accessibility.body_read = false;
         }
     }
+    pub(super) fn accessibility_keep_reading_controls(&mut self) {
+        if cfg!(feature="accessibility") && self.view == View::Play && self.settings.clean_reading
+            && self.accessibility.current().is_some_and(|target| matches!(target.action,
+                Action::Open(_) | Action::Replay | Action::Auto | Action::Skip)) {
+            self.reading.reveal_toolbar();
+        }
+    }
     pub(super) fn accessibility_report_play_state(&mut self) {
         if !cfg!(feature = "accessibility") {
             return;
@@ -3344,6 +3357,12 @@ impl Ui {
         if !cfg!(feature = "accessibility") {
             return;
         }
+        if menu::is_menu(self.view) && !self.menu.pointer_ready() {
+            let a = &mut self.accessibility;
+            if let Some(focus) = a.focus.take() { a.saved.insert(a.scope.clone(), focus); }
+            a.targets.clear();
+            return;
+        }
         let mut targets = vec![];
         let gallery_picker = self.view == View::CgGallery
             && self.buttons.iter().any(|button| {
@@ -3380,6 +3399,7 @@ impl Ui {
             });
         }
         for b in &self.buttons {
+            if !b.focusable { continue; }
             if b.rect[2] <= 0. || b.rect[3] <= 0. {
                 continue;
             }
@@ -3439,9 +3459,7 @@ impl Ui {
                                     caption,
                                     if unavailable { "，不可用" } else { "" },
                                     if group.id == "art_style" {
-                                        frame
-                                            .text
-                                            .iter()
+                                        layout::foreground_text(frame, 0)
                                             .find(|text| text.id == "original_art_status")
                                             .map(|text| format!("，{}", text.value))
                                             .unwrap_or_default()
@@ -3483,9 +3501,7 @@ impl Ui {
         #[cfg(target_os = "android")]
         if !modal { self.accessibility_subscreen_targets(&mut targets); }
         if !modal && self.view == View::Play && !targets.iter().any(|target| target.id == "play/date") {
-            for text in frame
-                .text
-                .iter()
+            for text in layout::foreground_text(frame, 0)
                 .filter(|text| text.id == "chapter" && text.color[3] > 0)
             {
                 targets.push(Target {
@@ -3549,7 +3565,7 @@ impl Ui {
                 rect: [0.; 4],
                 action: Action::Ignore,
             };
-            for text in frame.text.iter().filter(|text| {
+            for text in layout::foreground_text(frame, 0).filter(|text| {
                 text.color[3] > 0
                     && matches!(text.id.as_str(), "tl-count" | "tl-node-word" | "tl-visited")
             }) {
@@ -3589,12 +3605,12 @@ impl Ui {
         if !scope.ends_with("/confirm") && targets.iter().any(|t| t.id.starts_with("confirm/")) {
             scope.push_str("/confirm");
         }
-        if modal && !scope.ends_with("/confirm")
+        if modal && self.art_editor.is_none() && !self.updates.open() && !scope.ends_with("/confirm")
             && !gallery_picker && !history_language_picker && self.font_color_picker.is_none()
         {
             // The draw-owned boundary is the authority, including dialogs
             // that have no confirmation action or page-specific ID family.
-            let id = frame.text.get(foreground_start).map_or("empty", |text| text.id.as_str());
+            let id = layout::foreground_text(frame, foreground_start).next().map_or("empty", |text| text.id.as_str());
             scope.push_str(&format!("/modal/{id}"));
         }
         if scope.ends_with("/confirm") {
@@ -3608,10 +3624,7 @@ impl Ui {
                 rect: [0.; 4],
                 action: Action::Ignore,
             };
-            for text in frame
-                .text
-                .iter()
-                .skip(foreground_start)
+            for text in layout::foreground_text(frame, foreground_start)
                 .filter(|text| text.color[3] > 0 && frame.accessible_status.contains(&text.id))
             {
                 if status.name.is_empty() {
@@ -3625,10 +3638,7 @@ impl Ui {
         }
         // Reuse each widget's visible label and value as one hit area. A label
         // that has already supplied the widget name must not become another stop.
-        for text in frame
-            .text
-            .iter()
-            .skip(foreground_start)
+        for text in layout::foreground_text(frame, foreground_start)
             .filter(|text| text.color[3] > 0)
         {
             if let Some(target) = targets
@@ -3647,7 +3657,7 @@ impl Ui {
                 .iter()
                 .map(|target| clannad_remake::accessibility::speech::clean(&target.name))
                 .collect();
-            for text in frame.text.iter().skip(foreground_start) {
+            for text in layout::foreground_text(frame, foreground_start) {
                 if self.font_color_picker.is_some() && !text.id.starts_with("color_") {
                     continue;
                 }
@@ -3750,7 +3760,10 @@ impl Ui {
                 targets = content;
             }
             let modal = scope.ends_with("/confirm");
-            let is_page_title = |id: &str| layout::heading_level(self.view, id) == Some(0);
+            let heading_level = |id: &str| layout::foreground_text(frame, 0).find(|text| text.id == id)
+                .and_then(|text| text.accessible_heading)
+                .or_else(|| layout::heading_level(self.view, id));
+            let is_page_title = |id: &str| heading_level(id) == Some(0);
             let is_notice = |id: &str| {
                 if self.inputs.edit.is_some()
                     && matches!(id, "keyboard_detail" | "keyboard_detail_key")
@@ -3765,20 +3778,17 @@ impl Ui {
                         || (self.controller_swap_pending()
                             && matches!(id, "pc_pad_hint" | "pc_capture_tip"))
                 } else {
-                    layout::heading_level(self.view, id).is_some()
+                    heading_level(id).is_some()
                 }
             };
-            let mut notice_text: Vec<_> = frame
-                .text
-                .iter()
-                .skip(foreground_start)
+            let mut notice_text: Vec<_> = layout::foreground_text(frame, foreground_start)
                 .filter(|text| {
                     text.color[3] > 0
                         && (self.font_color_picker.is_none() || text.id.starts_with("color_"))
                         && is_notice(&text.id)
                         && !(modal
                             && text.id == "panel_heading"
-                            && frame.text.iter().any(|item| {
+                            && layout::foreground_text(frame, 0).any(|item| {
                                 item.id == "reset_heading" || item.id == "confirm_archive"
                             }))
                         && !targets.iter().any(|target| {
@@ -4059,6 +4069,8 @@ impl Ui {
     }
     fn accessibility_scope(&self) -> String {
         let mut scope = format!("{:?}", self.view);
+        if let Some(editor) = &self.art_editor { scope.push_str(&editor.accessibility_scope()); }
+        if let Some(update) = self.accessibility_updates_scope() { scope.push_str(&update); }
         if self.view == View::History
             && self
                 .buttons
@@ -4126,6 +4138,10 @@ impl Ui {
         {
             self.accessibility_archive_selection(slot);
         }
+        if let Action::Customize(control) = target.action {
+            if let Some(editor) = &mut self.art_editor { editor.accessibility_focus(control); }
+        }
+        if let Action::Update(control) = target.action { self.accessibility_updates_focus(control); }
         if let Action::Choice(index) = target.action {
             self.accessibility_choice_focus(index);
         }
@@ -4204,6 +4220,11 @@ impl Ui {
         self.accessibility_set_focus(id, repeat, true);
     }
     pub(super) fn accessibility_move(&mut self, delta: i32) {
+        if self.view == View::Play && self.settings.clean_reading
+            && self.accessibility.focus.as_deref() == Some("play/body") {
+            self.reading.reveal_toolbar();
+            self.accessibility_refresh();
+        }
         let a = &mut self.accessibility;
         a.pending_focus = None;
         if a.targets.is_empty() {
@@ -4503,6 +4524,15 @@ impl Ui {
         {
             if let Some(signal) = self.accessibility_archive_key(key) {
                 return Some(signal);
+            }
+        }
+        if self.updates.open() && let Some(id) = self.accessibility.focus.clone() {
+            let navigation = if matches!(key, Key::Named(NamedKey::Tab)) {
+                Key::Named(if self.accessibility.shift { NamedKey::ArrowUp } else { NamedKey::ArrowDown })
+            } else { key.clone() };
+            if let Some(next) = self.accessibility_update_note_key(&id, &navigation) {
+                self.accessibility_focus(&next);
+                return Some(Signal::None);
             }
         }
         if self.view == View::LegacyImport
@@ -4857,6 +4887,7 @@ impl Ui {
             }
             G::SkipHoldEnd => self.set_skip_held(false),
             G::Explore(x, y) => {
+                if self.reveal_reading_controls_at(x, y) { self.accessibility_refresh(); }
                 if let Some(id) = self.accessibility.touch_target.take() {
                     if !self.accessibility_explore_changed(&id) {
                         return Signal::None;
@@ -4923,6 +4954,9 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::LegacyImport(control) if self.accessibility_legacy_toggle(control).is_some() => {
+                format!("{name}，{}", if self.accessibility_legacy_toggle(control).unwrap() { "已选中" } else { "未选中" })
+            }
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {
