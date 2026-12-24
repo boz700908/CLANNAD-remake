@@ -165,7 +165,6 @@ public final class GameActivity extends NativeActivity {
                     .setNegativeButton("取消", null)
                     .setPositiveButton(confirm, (d, which) -> {
                         submitted[0] = true;
-                        submitGameText(ticket, true, input.getText().toString());
                     })
                     .create();
             input.setOnEditorActionListener((v, action, key) -> {
@@ -179,9 +178,12 @@ public final class GameActivity extends NativeActivity {
                 return true;
             });
             dialog.setOnDismissListener(d -> {
+                if (textDialog != dialog) return;
                 textDialog = null;
-                if (!submitted[0]) submitGameText(ticket, false, "");
                 a11yNativeWindow(false);
+                // Return ownership only after the native window is gone.
+                // The Rust transaction must not resume game focus mid-dismiss.
+                submitGameText(ticket, submitted[0], submitted[0] ? input.getText().toString() : "");
             });
             textDialog = dialog;
             a11yNativeWindow(true);
@@ -190,9 +192,11 @@ public final class GameActivity extends NativeActivity {
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
                 input.requestFocus();
             } catch (RuntimeException unavailable) {
-                textDialog = null;
-                a11yNativeWindow(false);
-                submitGameText(ticket, false, "");
+                if (textDialog == dialog) {
+                    textDialog = null;
+                    a11yNativeWindow(false);
+                    submitGameText(ticket, false, "");
+                }
             }
         });
     }

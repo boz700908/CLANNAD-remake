@@ -5,3 +5,5 @@
 *.mjs -linguist-detectable
 
 assets/cinematics/tv-ending/source.json text eol=lf
+vendor/tolk/**/*.ini -text
+vendor/tolk/**/*.conf -text
