@@ -1,0 +1,71 @@
+name: Publish update index
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - '.github/ci/update_feed.py'
+      - '.github/ci/mirror_updates.py'
+      - '.github/ci/test_updates.py'
+      - 'tools/build_art_patch.py'
+      - 'tools/test_build_art_patch.py'
+      - '.github/workflows/updates.yml'
+  release:
+    types: [published, edited, released, unpublished, deleted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clannad-update-index
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'MuRongxin/CLANNAD-remake' && (github.event_name != 'release' || !github.event.release.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/ci/
+            /tools/build_art_patch.py
+            /tools/test_build_art_patch.py
+      - name: Test update selection and mirror validation
+        run: |
+          python3 tools/test_build_art_patch.py
+          python3 -m unittest discover -s .github/ci -p test_updates.py
+      - name: Verify published releases and update the standalone feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/ci/update_feed.py "$RUNNER_TEMP/updates.json"
+          git init --quiet -b updates "$RUNNER_TEMP/feed"
+          cd "$RUNNER_TEMP/feed"
+          git config credential.helper '!gh auth git-credential'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          current=$(git ls-remote --heads origin refs/heads/updates)
+          if [[ -n "$current" ]]; then
+            git fetch --depth=1 origin refs/heads/updates
+            git checkout --detach FETCH_HEAD
+            test "$(git ls-files)" = updates.json
+          fi
+          cp "$RUNNER_TEMP/updates.json" updates.json
+          git add -- updates.json
+          if git diff --cached --quiet; then
+            echo 'The published update index is current.'
+            exit 0
+          fi
+          git commit -m '刷新正式版与高清包更新清单'
+          git push origin HEAD:refs/heads/updates

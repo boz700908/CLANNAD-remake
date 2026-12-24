@@ -313,6 +313,21 @@ pub struct Bookmark {
     pub ip: u32,
 }
 
+impl Bookmark {
+    /// Both variants replay the first two speakers from the same instruction.
+    /// The original scene reads F[136] before printing the third speaker.
+    pub fn validate_route(&self, flags: &BTreeMap<String, i32>) -> Result<()> {
+        if self.scene == "seen1518" && matches!(self.line, 1001 | 1007) {
+            let dating = flags.get("@渚と付き合っている").copied().unwrap_or(0);
+            anyhow::ensure!(
+                dating == i32::from(self.line == 1001),
+                "多人对白与存档中的剧情分支不一致"
+            );
+        }
+        Ok(())
+    }
+}
+
 static BOOKMARKS: LazyLock<std::collections::HashMap<&'static str, Bookmark>> =
     LazyLock::new(|| {
         let mut records = include_bytes!("../../assets/legacy/bookmarks.bin").chunks_exact(8);
@@ -346,4 +361,41 @@ static BOOKMARKS: LazyLock<std::collections::HashMap<&'static str, Bookmark>> =
 
 pub fn bookmark(node: &str) -> Option<Bookmark> {
     BOOKMARKS.get(node).copied()
+}
+
+/// A FARCALL instruction in this edition. The key is the director cursor
+/// immediately after the call, as stored by a playback snapshot.
+#[derive(Debug, Deserialize)]
+pub struct CallSite {
+    pub caller: String,
+    pub line: u32,
+    pub ip: u32,
+    pub callee: String,
+}
+
+static RETURNS: LazyLock<BTreeMap<usize, CallSite>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../assets/legacy/returns.json"))
+        .expect("invalid return address index")
+});
+
+pub(crate) fn return_cursor(scene: &str, line: u32, ip: u32) -> Option<usize> {
+    RETURNS.iter().find_map(|(&key, site)| {
+        (site.caller == scene && site.line == line && site.ip == ip).then_some(key)
+    })
+}
+
+pub fn return_sites(stack: &[usize], current: &str) -> Result<Vec<&'static CallSite>> {
+    anyhow::ensure!(stack.len() <= 8, "嵌套剧情层数超出限制");
+    let mut scene = current;
+    let mut sites = Vec::new();
+    for cursor in stack.iter().rev() {
+        let site = RETURNS
+            .get(cursor)
+            .filter(|site| site.callee == scene)
+            .context("无法核对嵌套剧情返回点")?;
+        sites.push(site);
+        scene = &site.caller;
+    }
+    sites.reverse();
+    Ok(sites)
 }

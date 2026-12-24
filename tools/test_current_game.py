@@ -13,6 +13,10 @@ def main():
     parser.add_argument("--filter", help="Rust test name filter, such as ui::")
     parser.add_argument("--nwa-reference-decoder", type=Path)
     parser.add_argument("--tv-ending-cache", type=Path)
+    parser.add_argument("--legacy-saves", type=Path,
+                        help="current original saves, including global.sav and numbered slots")
+    parser.add_argument("--transfer-profile", type=Path,
+                        help="current remake story save directory for the export/import round trip")
     args = parser.parse_args()
     original = args.original.resolve(strict=True)
     if not original.is_dir():
@@ -26,7 +30,19 @@ def main():
         parser.error("Full checks require --nwa-reference-decoder or CLANNAD_NWA_REFERENCE_DECODER")
     if args.tv_ending_cache:
         env["CLANNAD_TV_ENDING_CACHE"] = str(args.tv_ending_cache.resolve(strict=True))
-    command = ["cargo", "test", "--locked", "--lib", "--bin", "clannad-remake",
+    for option, variable in ((args.legacy_saves, "CLANNAD_LEGACY_SAVES"),
+                             (args.transfer_profile, "CLANNAD_TRANSFER_PROFILE")):
+        value = option or env.get(variable)
+        if value:
+            path = Path(value).resolve(strict=True)
+            if not path.is_dir():
+                parser.error(f"{variable} must be a directory")
+            env[variable] = str(path)
+        elif not args.filter:
+            parser.error(f"Full checks require {variable}; no save test may silently pass without data")
+    env["CLANNAD_LEGACY_INSTALL"] = str(original)
+    env["CLANNAD_TRANSFER_INSTALL"] = str(original)
+    command = ["cargo", "test", "--locked", "--workspace", "--lib", "--bins", "--tests",
                "--features", "accessibility"]
     if args.filter:
         command.append(args.filter)

@@ -334,7 +334,7 @@ fn main() {
     // The importer can check a pack against this build without hashing several
     // gigabytes of bundled artwork on every launch.
     let mut hd = String::from("pub static HD_SOURCES: &[(&str, &str, [u32; 2])] = &[\n");
-    let portraits = q98::Portraits::load(&base);
+    let q98 = q98::Artwork::load(&base);
     for (i, file) in arts.iter().enumerate() {
         println!("cargo:rerun-if-changed={}", file.display());
         let bytes = fs::read(file).unwrap();
@@ -346,11 +346,7 @@ fn main() {
         let q98_file = if path.starts_with("assets/art/") {
             let hash = format!("{:x}", Sha256::digest(&bytes));
             hd.push_str(&format!("({path:?}, {hash:?}, [{width}, {height}]),\n"));
-            if resource.starts_with("CG") {
-                portraits.payload(path, [width, height], &hash)
-            } else {
-                None
-            }
+            q98.payload(path, [width, height], &hash)
         } else {
             None
         };
@@ -386,6 +382,9 @@ fn main() {
             17 + arts.len() + i
         ));
     }
+    q98.base_art(&base, &mut hd, |file| {
+        format!("include_bytes!({file:?}).as_slice()")
+    });
     hd.push_str("];\n");
     fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hd_sources.rs"), hd).unwrap();
     source.push_str(

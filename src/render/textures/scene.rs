@@ -17,8 +17,12 @@ enum Source {
 impl Source {
     fn decode(&self, key: ArtKey) -> Result<RgbaImage> {
         match (self, key) {
-            (Self::Bundled(bytes), ArtKey::Bundled(_)) => {
-                Ok(image::load_from_memory(bytes)?.into_rgba8())
+            (Self::Bundled(bytes), ArtKey::Bundled(index)) => {
+                let image = match super::hd_art::patch::image(index) {
+                    Some(image) => image,
+                    None => image::load_from_memory(bytes)?,
+                };
+                Ok(image.into_rgba8())
             }
             (Self::Original(pack), ArtKey::Original(key)) => pack.decode(key),
             _ => anyhow::bail!("图片来源不匹配"),

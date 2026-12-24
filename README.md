@@ -16,7 +16,7 @@
 
 ## 开始游玩
 
-在[发行页][game-release]找到游戏版本，下载对应平台的文件。标有 **2×** 或 **4×** 的高清美术扩展包仅用于提升重绘画质。若发行页只有高清扩展包，可先[从源码构建](#从源码构建)。
+在[发行页][game-release]下载对应平台的游戏包。常规版本提供 Linux、Windows 和 Android。macOS 和 iPad 请在历史版本中选择最近一次包含对应平台安装包的版本。标有 **2×** 或 **4×** 的高清美术扩展包仅用于提升重绘画质。
 
 如果下载的是 `.7z.001`、`.7z.002` 等分卷，请将**同一版本、同一平台的全部分卷**放在一起，用 7-Zip 打开第一卷 `.7z.001` 解压一次。拿到完整文件后，按下表操作。
 
@@ -34,7 +34,7 @@
 
 如果通过 Steam 安装，在库中右键《CLANNAD》，选择「管理 → 浏览本地文件」。打开的就是要指定的**原版游戏根目录**。请保留整个文件夹，包括 `dat`、`g00`、`mov`、`bgm`、`koe` 和 `wav`。
 
-- **Windows / Linux / macOS**　启动 remake，在标题画面的引导中点击「选择文件夹」，指定原版游戏的位置。也可以粘贴路径，再点「检查目录」。
+- **Windows / Linux / macOS**　启动 remake，在标题画面的引导中点击「选择文件夹」，指定原版游戏的位置。也可以点击路径字段，在系统输入对话框中粘贴路径，确认后点「检查目录」。
 - **Android**　先把电脑上的整个原版游戏文件夹复制到手机上容易找到的位置。进入 remake，点「选择文件夹」，选中刚复制的目录并允许访问。
 - **iPad**　在「文件」App 中把整个原版游戏文件夹放到「我的 iPad / CLANNAD」。将同版 `standard.pak` 放在旁边，或在向导中导入。若提示重新启动，请从后台关闭游戏再打开。
 
@@ -104,8 +104,8 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 
 | 下载 | 完整安装 | 下载大小 |
 | --- | ---: | ---: |
-| [2× 高清美术扩展包][hd-2x] | 3 个 ZIP | 约 5.68 GB |
-| [4× 高清美术扩展包][hd-4x] | 10 个 ZIP | 约 19.25 GB |
+| [2× 高清美术扩展包][hd-2x] | 3 个 ZIP | 约 5.69 GB |
+| [4× 高清美术扩展包][hd-4x] | 10 个 ZIP | 约 19.28 GB |
 
 进入 **设置 → 显示与画面 → 高清素材**，点击「选择资源包」。后续可用「补充资源包」追加缺少的图片。没有匹配的高清图时，游戏会使用标准图。
 
@@ -259,8 +259,8 @@ NRO 和精简 NSP 使用 SD 卡上 `switch/clannad-remake/` 下并排的 `data/`
 本项目由玩家制作，与原作发行方无隶属关系。原作及 TV 动画的角色、美术、文字、音乐、配音、影像和标识等权利归各自权利人所有。请支持正版《CLANNAD》。
 
 [game-release]: https://github.com/MuRongxin/CLANNAD-remake/releases
-[hd-2x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-2x-20261214
-[hd-4x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-4x-20261214
+[hd-2x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-2x-20261222
+[hd-4x]: https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-4x-20261222
 [linux]: https://github.com/MuRongxin/CLANNAD-remake/tree/main
 [windows]: https://github.com/MuRongxin/CLANNAD-remake/tree/windows_platform
 [android]: https://github.com/MuRongxin/CLANNAD-remake/tree/android_platform

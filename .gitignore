@@ -32,6 +32,9 @@
 !/tools/export_timeline.py
 !/tools/chapter_dates.py
 !/tools/package.py
+!/tools/build_art_patch.py
+!/tools/test_build_art_patch.py
+!/tools/verify_audio_policy.py
 !/tools/release_metadata.py
 !/tools/sign_windows_release.py
 !/tools/test_sign_windows_release.py
@@ -77,3 +80,10 @@ __pycache__/
 
 !/tools/test_android_accessibility.py
 !/tools/test_current_game.py
+!/tools/build_legacy_bookmarks.py
+!/tools/test_current_game_runner.py
+!/tools/sync_upstream.py
+!/tools/test_sync_upstream.py
+!/tools/check_native_input_windows.py
+!/docs/build-environments.md
+!/docs/upstream-sync.md

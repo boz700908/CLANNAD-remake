@@ -1,0 +1,30 @@
+name: Build standalone Apple package
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Build one platform from its current branch without publishing a Release
+        type: choice
+        required: true
+        options:
+          - macos-arm64
+          - ios-arm64
+
+permissions:
+  contents: read
+
+# The default branch exposes the button. Each platform owns its workflow and source.
+jobs:
+  macos:
+    if: inputs.platform == 'macos-arm64'
+    uses: boz700908/CLANNAD-remake/.github/workflows/macos.yml@macos_platform
+    secrets:
+      CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+      CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+  ipad:
+    if: inputs.platform == 'ios-arm64'
+    uses: boz700908/CLANNAD-remake/.github/workflows/ios.yml@ios_platform
+    secrets:
+      CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+      CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}

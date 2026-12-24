@@ -48,6 +48,19 @@ pub struct Job {
     pub receiver: mpsc::Receiver<Event>,
     pub cancel: Arc<AtomicBool>,
 }
+impl Job {
+    pub fn directory_result(&self) -> Option<Result<Option<PathBuf>, String>> {
+        match self.receiver.try_recv() {
+            Ok(Event::Picked(result)) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err("目录选择窗口已中断，请重新选择。".into()))
+            }
+            Ok(_) => Some(Err("目录选择窗口返回了无效结果，请重新选择。".into())),
+        }
+    }
+}
+
 impl Drop for Job {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -130,7 +143,13 @@ pub fn startup_check(directory: Option<PathBuf>, force: bool, copy: bool, config
     begin_check(directory, force, copy, Some(config), !force && !copy)
 }
 
-fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Option<&Path>, automatic: bool) -> Job {
+fn begin_check(
+    directory: Option<PathBuf>,
+    force: bool,
+    copy: bool,
+    config: Option<&Path>,
+    automatic: bool,
+) -> Job {
     let (sender, receiver) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancellation = Arc::clone(&cancel);
@@ -139,12 +158,17 @@ fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Opti
         let outcome = (|| {
             let store = import::store().map_err(|e| failure("无法定位 remake 目录", e))?;
             import::cleanup(&store);
-            let root = directory.ok_or_else(|| Progress {
-                message: "请选择原版游戏安装目录。".into(), ..Default::default()
-            })?.canonicalize().map_err(|e|failure("原版游戏位置无法访问，请重新选择。",e))?;
+            let root = directory
+                .ok_or_else(|| Progress {
+                    message: "请选择原版游戏安装目录。".into(),
+                    ..Default::default()
+                })?
+                .canonicalize()
+                .map_err(|e| failure("原版游戏位置无法访问，请重新选择。", e))?;
             let roots = sources::local_roots();
             let receipt = (!force).then(|| startup::capture(&root, &roots)).flatten();
-            let mut validation = startup::Validation::new(cache.as_deref(), &root, automatic, receipt);
+            let mut validation =
+                startup::Validation::new(cache.as_deref(), &root, automatic, receipt);
             let cancelled = || cancellation.load(Ordering::Relaxed);
             let fast = automatic && validation.hit(&cancellation);
             if cancelled() {
@@ -161,24 +185,41 @@ fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Opti
             } else {
                 clannad_remake::local_content::load(&root, cancelled)
             }
-            .map_err(|e| failure("无法读取原版双语文本，请选择包含 dat 的官方中文版目录。", format!("{e:#}")))?;
+            .map_err(|e| {
+                failure(
+                    "无法读取原版双语文本，请选择包含 dat 的官方中文版目录。",
+                    format!("{e:#}"),
+                )
+            })?;
             if fast {
                 // Prepare bindings here so the first voice does not scan directories on the UI thread.
                 let provider = if validation.prior.original.is_empty() {
                     None
                 } else {
-                    Some(OriginalAudio::open_cancellable(&root, &cancellation)
-                        .map_err(|e| failure("无法识别所选目录中的原版资源。", e))?)
+                    Some(
+                        OriginalAudio::open_cancellable(&root, &cancellation)
+                            .map_err(|e| failure("无法识别所选目录中的原版资源。", e))?,
+                    )
                 };
-                let sources = sources::Sources::verified(roots, Some(root.clone()), false, provider);
+                let sources =
+                    sources::Sources::verified(roots, Some(root.clone()), false, provider);
                 #[cfg(debug_assertions)]
                 eprintln!("Original resources: verified metadata unchanged");
-                return Ok(Verified { text: Some(text), sources, root: Some(root), plan: None });
+                return Ok(Verified {
+                    text: Some(text),
+                    sources,
+                    root: Some(root),
+                    plan: None,
+                });
             }
             crate::render::original_art::required::verify(&root)
-                .map_err(|e|failure("请检查原版游戏的 g00 目录。",format!("{e:#}")))?;
-            crate::movie_stream::verify(&root,&cancellation)
-                .map_err(|e|failure("无法读取原版影片，请检查 mov 目录和 FFmpeg。",format!("{e:#}")))?;
+                .map_err(|e| failure("请检查原版游戏的 g00 目录。", format!("{e:#}")))?;
+            crate::movie_stream::verify(&root, &cancellation).map_err(|e| {
+                failure(
+                    "无法读取原版影片，请检查 mov 目录和 FFmpeg。",
+                    format!("{e:#}"),
+                )
+            })?;
             let mut verified = run_check(
                 roots,
                 Some(root.clone()),
@@ -193,8 +234,9 @@ fn begin_check(directory: Option<PathBuf>, force: bool, copy: bool, config: Opti
             )?;
             verified.text = Some(text);
             verified.root = Some(root);
-            if let Some(plan)=&mut verified.plan {
-                plan.add_local_content().map_err(|e|failure("无法准备原版资源加速",e))?;
+            if let Some(plan) = &mut verified.plan {
+                plan.add_local_content()
+                    .map_err(|e| failure("无法准备原版资源加速", e))?;
             }
             Ok(verified)
         })();
@@ -256,7 +298,11 @@ fn run_check(
     required: &[Required],
 ) -> Result<Verified, Progress> {
     let local = sources::Sources::verified(roots.clone(), None, false, None);
-    let startup::Validation { path: cache_path, prior: cache, mut next } = validation.unwrap_or_default();
+    let startup::Validation {
+        path: cache_path,
+        prior: cache,
+        mut next,
+    } = validation.unwrap_or_default();
     let mut progress = Progress {
         message: "正在检查本地音频…".into(),
         ..Default::default()
@@ -611,7 +657,9 @@ pub fn check_headless(directory: Option<PathBuf>, force: bool) -> anyhow::Result
         match job.receiver.recv_timeout(Duration::from_secs(60))? {
             Event::Finished(Ok(verified)) => {
                 install(verified);
-                println!("audio_setup result=passed embedded_original_fallback=disabled text=external movies=external");
+                println!(
+                    "audio_setup result=passed embedded_original_fallback=disabled text=external movies=external"
+                );
                 return Ok(());
             }
             Event::Finished(Err(progress)) => {
@@ -684,7 +732,15 @@ pub fn choose_directory(
     let cancel = Arc::new(AtomicBool::new(false));
     let cancellation = Arc::clone(&cancel);
     std::thread::spawn(move || {
-        #[cfg(target_os = "linux")]
+        // Game-model tests simulate cancellation at the OS boundary. Real
+        // native dialogs have separate host integration checks and must never
+        // be left waiting for a person by a headless regression run.
+        #[cfg(test)]
+        let result: Result<Option<PathBuf>, String> = {
+            let _ = (initial, parent);
+            Ok(None)
+        };
+        #[cfg(all(not(test), any(windows, target_os = "linux")))]
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut dialog = rfd::FileDialog::new().set_title("请选择原版游戏安装目录");
             if let Some(window) = &parent {
@@ -696,7 +752,7 @@ pub fn choose_directory(
             dialog.pick_folder()
         }))
         .map_err(|_| "无法打开系统文件夹选择器，请手动输入或粘贴路径。".into());
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(not(test), not(any(windows, target_os = "linux"))))]
         let result: Result<Option<PathBuf>, String> = {
             let _ = (initial, parent);
             Err("当前平台的系统文件夹选择尚未接入，请手动输入路径。".into())
@@ -917,6 +973,27 @@ pub(crate) fn steam_installs(cancel: &AtomicBool) -> Result<Vec<PathBuf>, String
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn directory_results_distinguish_pending_cancelled_and_interrupted_workers() {
+        let (sender, receiver) = mpsc::channel();
+        let job = Job {
+            receiver,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        assert!(job.directory_result().is_none());
+        sender.send(Event::Picked(Ok(None))).ok().unwrap();
+        assert_eq!(job.directory_result(), Some(Ok(None)));
+        sender
+            .send(Event::Picked(Ok(Some(PathBuf::from("中文 目录")))))
+            .ok()
+            .unwrap();
+        assert_eq!(
+            job.directory_result(),
+            Some(Ok(Some(PathBuf::from("中文 目录"))))
+        );
+        drop(sender);
+        assert!(matches!(job.directory_result(),Some(Err(message)) if message.contains("中断")));
+    }
     use super::*;
     #[test]
     fn paths_preserve_unicode_spaces_and_are_not_shell_commands() {
@@ -1032,19 +1109,42 @@ mod tests {
         }];
         let mut last = Progress::default();
         let verified = run_check(
-            vec![base.clone()], Some(root.clone()), false, Some(&store), None,
-            &cancel, |p| last = p.clone(), &items,
-        ).unwrap();
+            vec![base.clone()],
+            Some(root.clone()),
+            false,
+            Some(&store),
+            None,
+            &cancel,
+            |p| last = p.clone(),
+            &items,
+        )
+        .unwrap();
         assert!(last.opening_failed && last.errors.is_empty());
-        assert_eq!(verified.sources.opening_audio, sources::OpeningAudio::Silent);
-        let imported = verified.plan.unwrap().copy(&cancel, &base.join("config.json")).unwrap();
+        assert_eq!(
+            verified.sources.opening_audio,
+            sources::OpeningAudio::Silent
+        );
+        let imported = verified
+            .plan
+            .unwrap()
+            .copy(&cancel, &base.join("config.json"))
+            .unwrap();
         assert_eq!(imported.opening_audio, sources::OpeningAudio::Silent);
         let live = store.join("current");
-        assert_eq!(fs::read(live.join("OP00_HIGH.wmv")).unwrap(), b"no audio stream");
+        assert_eq!(
+            fs::read(live.join("OP00_HIGH.wmv")).unwrap(),
+            b"no audio stream"
+        );
         assert!(Index::load(&live.join(INDEX_FILE)).original.is_empty());
-        items.push(Required { group: 2, id: "TRET".into(), paths: vec![] });
+        items.push(Required {
+            group: 2,
+            id: "TRET".into(),
+            paths: vec![],
+        });
         let Err(progress) = verify_required(vec![], Some(root), true, &cancel, |_| {}, &items)
-        else { panic!("missing effect must still block startup") };
+        else {
+            panic!("missing effect must still block startup")
+        };
         assert!(progress.opening_failed);
         assert!(progress.errors.iter().any(|s| s.contains("TRET")));
         fs::remove_dir_all(base).unwrap();

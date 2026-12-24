@@ -5,8 +5,8 @@
     "machine": "0x8664"
   },
   "x64/byctrl.conf": {
-    "sha256": "5bbdbc946038965f6b86dde39519378350ff84c833d2ce6541196d8c42e199b8",
-    "bytes": 921
+    "sha256": "3372d94eaeb6ebe74ff686d10146aa9faa036ecd810c4ffa9848de7746cb69af",
+    "bytes": 901
   },
   "x64/dolapi32.dll": {
     "sha256": "9bbf8a52f08e9ee0b0d2f8a7165eba51388207a95e3ab0e9189c21858a238452",
@@ -63,8 +63,8 @@
     "machine": "0x8664"
   },
   "x86/byctrl.conf": {
-    "sha256": "5bbdbc946038965f6b86dde39519378350ff84c833d2ce6541196d8c42e199b8",
-    "bytes": 921
+    "sha256": "3372d94eaeb6ebe74ff686d10146aa9faa036ecd810c4ffa9848de7746cb69af",
+    "bytes": 901
   },
   "x86/byctrl.dll": {
     "sha256": "7ddf53b60ee5652fd2b9635a3d21f45024c4431e33301d4dd8616c551bfa0a1e",
@@ -131,8 +131,8 @@
     "machine": "0x8664"
   },
   "arm64/byctrl.conf": {
-    "sha256": "5bbdbc946038965f6b86dde39519378350ff84c833d2ce6541196d8c42e199b8",
-    "bytes": 921
+    "sha256": "3372d94eaeb6ebe74ff686d10146aa9faa036ecd810c4ffa9848de7746cb69af",
+    "bytes": 901
   },
   "arm64/dolapi32.dll": {
     "sha256": "9bbf8a52f08e9ee0b0d2f8a7165eba51388207a95e3ab0e9189c21858a238452",

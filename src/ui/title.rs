@@ -549,7 +549,6 @@ impl Ui {
     pub(super) fn start_title_audio(&mut self) {
         self.title.orb_elapsed_ms = 0;
         self.audio.stop_ambient();
-        self.audio.set_music_gain(1.);
         self.audio.set_theme("title");
         if self.audio.available() {
             self.heard_music("title");
@@ -589,10 +588,18 @@ impl Ui {
                 ))
     }
     pub fn pointer_moved(&mut self, pointer: (f32, f32)) {
+        if self.accessibility_input_blocked() { return; }
         if !self.controller.presentation.pointer(pointer) {
             return;
         }
         if pointer == (-1., -1.) && self.panel.dragging.is_some() {
+            return;
+        }
+        if let Some(editor) = &mut self.art_editor {
+            if self.cursor != pointer {
+                editor.pointer(pointer);
+            }
+            self.cursor = pointer;
             return;
         }
         if self.view == View::Timeline {
@@ -602,8 +609,13 @@ impl Ui {
             self.archive_drag(pointer);
         }
         if pointer != self.cursor {
+            self.move_update_scroll(pointer);
             self.collection_pointer(pointer);
-            if self.view == View::Title && self.title.ready() && self.extras.progress == 0. {
+            if self.view == View::Title
+                && self.title.ready()
+                && self.extras.progress == 0.
+                && !self.updates.open()
+            {
                 let hovered = (0..MENU_ITEMS.len()).find(|i| contains(menu_rect(*i), pointer));
                 self.title.has_focus = hovered.is_some();
                 if let Some(index) = hovered {
@@ -693,6 +705,13 @@ impl Ui {
         if let Some(signal) = self.accessibility_key(key) {
             return Some(signal);
         }
+        if self.art_editor.is_some() {
+            self.art_key(key);
+            return Some(Signal::None);
+        }
+        if self.update_key(key) {
+            return Some(Signal::None);
+        }
         if self.view == View::Timeline {
             return self.timeline_key(key);
         }
@@ -765,9 +784,9 @@ impl Ui {
             resource: "STT_BG00",
             texture: crate::render::TITLE_BACKGROUND_TEXTURE,
             path: crate::render::TITLE_BACKGROUND_ASSET,
-            bytes: Some(clannad_remake::assets::AssetBytes::Embedded(
-                include_bytes!("../../assets/art/title-v1/grove.png"),
-            )),
+            bytes: Some(clannad_remake::assets::AssetBytes::Embedded(include!(
+                concat!(env!("OUT_DIR"), "/assets/art/title-v1/grove.png.rs")
+            ))),
             size: [1672., 941.],
             sprite_rect: [0., 0., 1280., 720.],
         };

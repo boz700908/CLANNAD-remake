@@ -9,10 +9,6 @@ on:
         description: Existing version tag, for example v2.0.1
         required: true
         type: string
-      include_macos:
-        description: Build the experimental macOS Apple Silicon package
-        type: boolean
-        default: true
       test_build:
         description: Build current platform branches into a separate test draft (never publish)
         type: boolean
@@ -54,7 +50,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-          INCLUDE_MACOS: ${{ github.event_name == 'push' || inputs.include_macos }}
           VALIDATE_ONLY: ${{ inputs.validate_only || false }}
           TEST_BUILD: ${{ inputs.test_build || false }}
           CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
@@ -144,14 +139,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev p7zip-full osslsigncode mingw-w64 webp
-      - name: Install macOS tools
-        if: runner.os == 'macOS'
-        run: |
-          test "$(uname -m)" = arm64
-          brew install ffmpeg-full sevenzip openssl@3
-          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          packages=(ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev p7zip-full webp)
+          if [ "$RELEASE_PLATFORM" = windows-x64 ]; then packages+=(osslsigncode mingw-w64); fi
+          sudo apt-get install -y "${packages[@]}"
       - name: Install Windows cross target
         if: matrix.platform == 'windows-x64'
         run: rustup target add x86_64-pc-windows-gnu
@@ -199,3 +189,11 @@ jobs:
           RELEASE_ID: ${{ needs.draft.outputs.id }}
           PUBLISH_RELEASE: ${{ !inputs.test_build && (github.event_name == 'push' || inputs.publish) }}
         run: python3 .github/ci/release.py finish
+
+  # Releases published with GITHUB_TOKEN do not trigger a second release workflow.
+  updates:
+    needs: finish
+    if: ${{ !inputs.test_build && (github.event_name == 'push' || inputs.publish) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/updates.yml

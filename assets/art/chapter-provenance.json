@@ -1752,13 +1752,14 @@
   },
   {
     "resource": "BG021E",
-    "prompt": "Use case: style-transfer. Production asset BG021E for the existing CLANNAD remake. Image 1 is the exact ORIGINAL composition, expression, costume and pose reference; image 2 is the established APPROVED remake painting, location continuity and detail reference. Repaint image 1 in the style of image 2. Complete opaque 16:9 landscape, target 1672x941 or larger. Preserve exact camera direction, original architecture, geometry, narrative objects, people that actually appear, their clothing, lighting/time of day, and emotional staging. Extend original composition sideways naturally. No stretch, no substitution of location, no invented people. Match the detailed hand-painted Japanese visual novel art already approved.  Preserve CLANNAD character identities and the project's current style; no art direction experiment, no UI, captions, text, watermark, panels or collage.",
+    "prompt": "Use case: style-transfer. Production asset BG021E for the existing CLANNAD remake. Image 1 is the exact ORIGINAL composition, expression, costume and pose reference; image 2 is the established APPROVED remake painting, location continuity and detail reference. Repaint image 1 in the style of image 2. Complete opaque 16:9 landscape, target 1672x941 or larger. Preserve exact camera direction, original architecture, geometry, narrative objects, people that actually appear, their clothing, lighting/time of day, and emotional staging. Extend original composition sideways naturally. No stretch, no substitution of location, no invented people. Match the detailed hand-painted Japanese visual novel art already approved.  Preserve CLANNAD character identities and the project's current style; no art direction experiment, no UI, captions, text, watermark, panels or collage. 局部修正时保留教室构图、桌椅和周围人物。收小靠黑板拿饮料女生椅面上方凸出的膝盖，补齐椅架间可见的一小段腿部，保留椅面下方的腿脚。",
     "references": [
       "reference/original/images/BG021E/BG021E.png",
-      "assets/art/chapter-one/BG021H.png"
+      "assets/art/chapter-one/BG021H.png",
+      "output/imagegen/bg021e-seat-cleanup.png"
     ],
     "reference": "reference/original/images/BG021E/BG021E.png",
-    "generated_source": "~/.codex/generated_images/01a1d434-e8c6-7192-9c8b-59ae271f54fe/exec-00283a4f-c368-4001-b2df-b5dc270b24d5.png",
+    "generated_source": "output/imagegen/bg021e-seat-knee-detail.png",
     "output": "assets/art/chapter-two/BG021E.png",
     "generator": "built-in image_gen",
     "size": [
@@ -1766,7 +1767,11 @@
       941
     ],
     "alpha": false,
-    "sha256": "20fdfc2f9d81228b5c33ebd2bf771ec1e1b01a6c7efa9f499ff2955c12dd41e8"
+    "sha256": "9712e0b97f0f3b595a2f6e030c37f260735545833ba292d93ac6ece02c64cf52",
+    "previous_sha256": "20fdfc2f9d81228b5c33ebd2bf771ec1e1b01a6c7efa9f499ff2955c12dd41e8",
+    "revision": "bg021e-seat-knee-detail",
+    "status": "adopted",
+    "user_acceptance": "approved"
   },
   {
     "resource": "BG022A",
@@ -25027,39 +25032,39 @@
     ],
     "references": [
       "reference/original/images/FGKY02D/FGKY02D.png",
-      "artifacts/review-history/ryou-cg-before-adoption/FGKY02D.png",
-      "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png"
+      "output/imagegen/fgky02d-ryou-arcade-ryou-v1.png",
+      "output/imagegen/fgky02e-ryou-head-turn.png"
     ],
     "reference_inputs": [
       {
         "path": "reference/original/images/FGKY02D/FGKY02D.png",
-        "role": "原版表情与场景对照",
+        "role": "原版占卜机画面、神态与手部动作对照",
         "sha256": "395e9b22b6c7e04f9a241479b081eabc373fc376aca4d75a2d2a7550293f03c9"
       },
       {
-        "path": "artifacts/review-history/ryou-cg-before-adoption/FGKY02D.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "8718d337f6e5510137671b02972a15eebd700329b0baf0aef014490af43241b2"
+        "path": "output/imagegen/fgky02d-ryou-arcade-ryou-v1.png",
+        "role": "调整前的场景与人物造型",
+        "sha256": "69f181ef261d5d7b3e99f8967fd13ce2fa96f64e482fd049e410f16a711051c8"
       },
       {
-        "path": "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png",
-        "role": "椋的角色造型对照",
-        "sha256": "a052440a1a911b22cd8d0a6b3a1520e8f4ab97bb1028fd54266ec56f01f97714"
+        "path": "output/imagegen/fgky02e-ryou-head-turn.png",
+        "role": "椋的侧脸、双发尖、制服和叠手姿势",
+        "sha256": "dabdedfcbf10da370d6c51cf056eea62a7828f27bfd316d05315a0d0be9d0fbe"
       }
     ],
     "alpha": false,
-    "variant": "校服，椋右手放在控制球上，左手扶机台，微微脸红。",
-    "prompt": "制作要求摘要：按藤林椋的立绘校准脸型、蓝灰色眼睛、灰紫短发和白色蕾丝发饰。保持镜头、人物姿态与各差分的表情。校服，椋右手放在控制球上，左手扶机台，微微脸红。",
+    "variant": "校服，椋的手叠在朋也放于控制球上的手背上，椋脸红，睁大眼睛，嘴唇微张。",
+    "prompt": "保留藤林椋的紫色短发、双发尖和白色蕾丝发饰。校服，椋的手叠在朋也放于控制球上的手背上，椋脸红，睁大眼睛，嘴唇微张。统一侧脸朝向和叠手动作。保留星空帘幕、蓝色机台及屏幕冷光，维持原构图。",
     "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgky02d-ryou-arcade-ryou-v1.png",
+    "generated_source": "output/imagegen/fgky02d-ryou-arcade-expression.png",
     "size": [
-      1671,
+      1670,
       941
     ],
     "mode": "RGB",
-    "sha256": "69f181ef261d5d7b3e99f8967fd13ce2fa96f64e482fd049e410f16a711051c8",
-    "previous_sha256": "8718d337f6e5510137671b02972a15eebd700329b0baf0aef014490af43241b2",
-    "revision": "fgky02d-ryou-arcade-ryou-v1",
+    "sha256": "a620fc6b021cebcb71cc20b0b0910d749b5b8bf03e60bd4085fb4797c1d905d9",
+    "previous_sha256": "69f181ef261d5d7b3e99f8967fd13ce2fa96f64e482fd049e410f16a711051c8",
+    "revision": "fgky02d-ryou-arcade-expression",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -25072,39 +25077,33 @@
     ],
     "references": [
       "reference/original/images/FGKY02E/FGKY02E.png",
-      "artifacts/review-history/ryou-cg-before-adoption/FGKY02E.png",
-      "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png"
+      "output/imagegen/fgky02e-ryou-arcade-ryou-v1.png"
     ],
     "reference_inputs": [
       {
         "path": "reference/original/images/FGKY02E/FGKY02E.png",
-        "role": "原版表情与场景对照",
+        "role": "原版占卜机画面、神态与手部动作对照",
         "sha256": "ffc634ef120fb41eadae642aabbe38fa35a90da56e6546d99d9683ee5864a709"
       },
       {
-        "path": "artifacts/review-history/ryou-cg-before-adoption/FGKY02E.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "bae711b8ba6b3f60eb3e3fa232f18027f0afde013f7c7b32d021c11d4e03ee5a"
-      },
-      {
-        "path": "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png",
-        "role": "椋的角色造型对照",
-        "sha256": "a052440a1a911b22cd8d0a6b3a1520e8f4ab97bb1028fd54266ec56f01f97714"
+        "path": "output/imagegen/fgky02e-ryou-arcade-ryou-v1.png",
+        "role": "调整前的场景与人物造型",
+        "sha256": "19dc19717925ff2371374b2a86b7e34bb4d95ae8edfedb02177d7f282a2e7fa5"
       }
     ],
     "alpha": false,
-    "variant": "校服，椋自己操作，专注看屏幕，闭嘴，有汗珠。",
-    "prompt": "制作要求摘要：按藤林椋的立绘校准脸型、蓝灰色眼睛、灰紫短发和白色蕾丝发饰。保持镜头、人物姿态与各差分的表情。校服，椋自己操作，专注看屏幕，闭嘴，有汗珠。",
+    "variant": "校服，椋的手叠在朋也放于控制球上的手背上，垂眼看向机台，闭嘴，脸颊有汗滴。",
+    "prompt": "保留藤林椋的紫色短发、双发尖和白色蕾丝发饰。校服，椋的手叠在朋也放于控制球上的手背上，垂眼看向机台，闭嘴，脸颊有汗滴。统一侧脸朝向和叠手动作。保留星空帘幕、蓝色机台及屏幕冷光，维持原构图。",
     "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgky02e-ryou-arcade-ryou-v1.png",
+    "generated_source": "output/imagegen/fgky02e-ryou-head-turn.png",
     "size": [
       1670,
       941
     ],
     "mode": "RGB",
-    "sha256": "19dc19717925ff2371374b2a86b7e34bb4d95ae8edfedb02177d7f282a2e7fa5",
-    "previous_sha256": "bae711b8ba6b3f60eb3e3fa232f18027f0afde013f7c7b32d021c11d4e03ee5a",
-    "revision": "fgky02d-ryou-arcade-ryou-v1",
+    "sha256": "dabdedfcbf10da370d6c51cf056eea62a7828f27bfd316d05315a0d0be9d0fbe",
+    "previous_sha256": "19dc19717925ff2371374b2a86b7e34bb4d95ae8edfedb02177d7f282a2e7fa5",
+    "revision": "fgky02e-ryou-head-turn",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -25117,39 +25116,39 @@
     ],
     "references": [
       "reference/original/images/FGKY02F/FGKY02F.png",
-      "artifacts/review-history/ryou-cg-before-adoption/FGKY02F.png",
-      "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png"
+      "output/imagegen/fgky02f-ryou-arcade-ryou-v1.png",
+      "output/imagegen/fgky02e-ryou-head-turn.png"
     ],
     "reference_inputs": [
       {
         "path": "reference/original/images/FGKY02F/FGKY02F.png",
-        "role": "原版表情与场景对照",
+        "role": "原版占卜机画面、神态与手部动作对照",
         "sha256": "05a5f4175490e518bbd9396e980728871d67fd1724d1c15b642cea0c29f37794"
       },
       {
-        "path": "artifacts/review-history/ryou-cg-before-adoption/FGKY02F.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "647f693e26ed8bb79e3c0b5297b785e600f93872ba552433c2dae962ea5301df"
+        "path": "output/imagegen/fgky02f-ryou-arcade-ryou-v1.png",
+        "role": "调整前的场景与人物造型",
+        "sha256": "5123e2f9b1f16e319a8a82808e16b2c9ca2a297394aabea0ab8a37d7b72f90fc"
       },
       {
-        "path": "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png",
-        "role": "椋的角色造型对照",
-        "sha256": "a052440a1a911b22cd8d0a6b3a1520e8f4ab97bb1028fd54266ec56f01f97714"
+        "path": "output/imagegen/fgky02e-ryou-head-turn.png",
+        "role": "椋的侧脸、双发尖、制服和叠手姿势",
+        "sha256": "dabdedfcbf10da370d6c51cf056eea62a7828f27bfd316d05315a0d0be9d0fbe"
       }
     ],
     "alpha": false,
-    "variant": "校服，椋自己操作，望向朋也开口询问。",
-    "prompt": "制作要求摘要：按藤林椋的立绘校准脸型、蓝灰色眼睛、灰紫短发和白色蕾丝发饰。保持镜头、人物姿态与各差分的表情。校服，椋自己操作，望向朋也开口询问。",
+    "variant": "校服，椋的手叠在朋也放于控制球上的手背上，抬眼回望，微微张嘴。",
+    "prompt": "保留藤林椋的紫色短发、双发尖和白色蕾丝发饰。校服，椋的手叠在朋也放于控制球上的手背上，抬眼回望，微微张嘴。统一侧脸朝向和叠手动作。保留星空帘幕、蓝色机台及屏幕冷光，维持原构图。",
     "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgky02f-ryou-arcade-ryou-v1.png",
+    "generated_source": "output/imagegen/fgky02f-ryou-arcade-expression.png",
     "size": [
       1670,
       941
     ],
     "mode": "RGB",
-    "sha256": "5123e2f9b1f16e319a8a82808e16b2c9ca2a297394aabea0ab8a37d7b72f90fc",
-    "previous_sha256": "647f693e26ed8bb79e3c0b5297b785e600f93872ba552433c2dae962ea5301df",
-    "revision": "fgky02d-ryou-arcade-ryou-v1",
+    "sha256": "1cb50a670ce790fa24d93366f62fb15e85c917371dd6f7bac7d9c184387bddec",
+    "previous_sha256": "5123e2f9b1f16e319a8a82808e16b2c9ca2a297394aabea0ab8a37d7b72f90fc",
+    "revision": "fgky02f-ryou-arcade-expression",
     "status": "adopted",
     "user_acceptance": "approved"
   },
@@ -25252,39 +25251,45 @@
     ],
     "references": [
       "reference/original/images/FGKY02L/FGKY02L.png",
-      "artifacts/review-history/ryou-cg-before-adoption/FGKY02L.png",
-      "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png"
+      "output/imagegen/fgky02l-ryou-arcade-tomoya-v1.png",
+      "output/imagegen/fgky02l-ryou-arcade-glance.png",
+      "assets/art/chapter-two/CGRY11.png"
     ],
     "reference_inputs": [
       {
         "path": "reference/original/images/FGKY02L/FGKY02L.png",
-        "role": "原版表情与场景对照",
+        "role": "原版占卜机画面、神态与手部动作对照",
         "sha256": "71ce2308783e2d92cac666e1f6c058e7302d6ac08d995c01217251fb69586565"
       },
       {
-        "path": "artifacts/review-history/ryou-cg-before-adoption/FGKY02L.png",
-        "role": "接入前画面与构图对照",
-        "sha256": "2ce22edba9b2d79606298e3e9a6dfa84ea0f5590d914a11bd27c290fad3f6c87"
+        "path": "output/imagegen/fgky02l-ryou-arcade-tomoya-v1.png",
+        "role": "调整前的场景与人物造型",
+        "sha256": "4931008d11abe06eb70706caae5bcd63c43167b8dfa1f2676a994d953b4d33a9"
       },
       {
-        "path": "output/imagegen/ryou-cgry11-simple-hair/CGRY11.png",
-        "role": "椋的角色造型对照",
+        "path": "output/imagegen/fgky02l-ryou-arcade-glance.png",
+        "role": "回望神态、人物位置及分开的双手",
+        "sha256": "f6baea82e8404f1e1087a75774428c63fc1e545c10b4616f757e47909d93d65e"
+      },
+      {
+        "path": "assets/art/chapter-two/CGRY11.png",
+        "role": "椋的短发、双发尖与白色蕾丝发饰",
         "sha256": "a052440a1a911b22cd8d0a6b3a1520e8f4ab97bb1028fd54266ec56f01f97714"
       }
     ],
     "alpha": false,
-    "variant": "校服，朋也操作占卜机，椋回头开口询问。",
-    "prompt": "制作要求摘要：按藤林椋的立绘校准脸型、蓝灰色眼睛、灰紫短发和白色蕾丝发饰。保持镜头、人物姿态与各差分的表情。校服，朋也操作占卜机，椋回头开口询问。",
+    "variant": "校服，朋也操作控制球，椋双手分开放在机台上，低头回望，微微张嘴。",
+    "prompt": "保留藤林椋的紫色短发、双发尖和白色蕾丝发饰。校服，朋也操作控制球，椋双手分开放在机台上，低头回望，微微张嘴。刘海沿额头向右下方回弯，保留低头回望的角度。保留星空帘幕、蓝色机台及屏幕冷光，维持原构图。",
     "generator": "built-in image_gen",
-    "generated_source": "output/imagegen/fgky02l-ryou-arcade-tomoya-v1.png",
+    "generated_source": "output/imagegen/fgky02l-ryou-fringe-arc.png",
     "size": [
       1671,
       941
     ],
     "mode": "RGB",
-    "sha256": "4931008d11abe06eb70706caae5bcd63c43167b8dfa1f2676a994d953b4d33a9",
-    "previous_sha256": "2ce22edba9b2d79606298e3e9a6dfa84ea0f5590d914a11bd27c290fad3f6c87",
-    "revision": "fgky02j-ryou-arcade-tomoya-v1",
+    "sha256": "0c0647488b4597957ccd01711538f31990c965f189d74101e04e4ba56d477f4b",
+    "previous_sha256": "4931008d11abe06eb70706caae5bcd63c43167b8dfa1f2676a994d953b4d33a9",
+    "revision": "fgky02l-ryou-fringe-arc",
     "status": "adopted",
     "user_acceptance": "approved"
   },

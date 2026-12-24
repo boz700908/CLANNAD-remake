@@ -89,6 +89,23 @@ pub(super) fn smooth(t: f32) -> f32 {
 }
 
 impl Ui {
+    pub(super) fn collection_page(&self) -> Option<crate::render::CollectionPage> {
+        use crate::render::CollectionPage;
+        if self.settings.no_window_animation {
+            return None;
+        }
+        if self.view == View::Extras {
+            return Some(CollectionPage::Index);
+        }
+        // Some of these pages can also open from the story or first-run setup.
+        if self.navigation.last() == Some(&View::Extras)
+            && ENTRIES.iter().any(|(action, ..)| matches!(action, Action::Open(v) if *v == self.view))
+        {
+            return Some(CollectionPage::Detail);
+        }
+        None
+    }
+
     pub(super) fn collection_view_changed(&mut self, before: View) {
         if before == View::MusicRoom {
             self.leave_music_room();
@@ -380,6 +397,39 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_extras_and_its_five_subpages_take_part_in_the_dissolve() {
+        use crate::render::CollectionPage;
+        let (mut ui, directory) = super::super::tests::temporary_ui("extras-navigation");
+        ui.settings.no_window_animation = false;
+        assert_eq!(ui.frame().collection_page, None);
+        ui.perform(Action::Open(View::Extras));
+        ui.tick_collection(600);
+        for target in [
+            View::MusicRoom,
+            View::CgGallery,
+            View::Credits,
+            View::Achievements,
+            View::LegacyImport,
+        ] {
+            assert_eq!(ui.frame().collection_page, Some(CollectionPage::Index));
+            ui.perform(Action::Open(target));
+            assert_eq!(ui.frame().collection_page, Some(CollectionPage::Detail));
+            ui.perform(Action::Back);
+            assert_eq!(ui.view, View::Extras);
+        }
+        ui.settings.no_window_animation = true;
+        assert_eq!(ui.frame().collection_page, None);
+        ui.perform(Action::Open(View::LegacyImport));
+        assert_eq!(ui.frame().collection_page, None);
+        ui.perform(Action::Back);
+        ui.perform(Action::Back);
+        ui.settings.no_window_animation = false;
+        ui.perform(Action::Open(View::LegacyImport));
+        assert_eq!(ui.frame().collection_page, None);
+        let _ = std::fs::remove_dir_all(directory);
+    }
 
     #[test]
     fn missing_catalog_cover_uses_the_grove() {

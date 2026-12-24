@@ -221,7 +221,7 @@ impl Ui {
             &row.lines[0],
             &row.lines[1],
             self.settings.text_mode,
-            row.size, &f.fonts,
+            row.size, &f.fonts, self.settings.clean_reading,
         );
         let band = story[0].rect[1] - 16.;
         let band_alpha = landing * self.settings.window_opacity;

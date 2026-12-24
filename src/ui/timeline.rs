@@ -944,7 +944,9 @@ impl Ui {
         }
     }
     pub(super) fn timeline_control(&mut self, c: Control) {
-        if self.native_input_action(&Action::Timeline(c.clone())) {return;}
+        if self.native_input_action(&Action::Timeline(c.clone())) {
+            return;
+        }
         let report = matches!(
             c,
             Control::Unfinished | Control::Favorites | Control::Shield | Control::DetailPage(_)
@@ -1011,7 +1013,10 @@ impl Ui {
                     e.select_all = matches!(c, Control::SearchIcon) && !e.query.is_empty();
                 }
             }
-            Control::EraseQuery => s.clear_query(&self.engine, true),
+            Control::EraseQuery => {
+                s.clear_query(&self.engine, false);
+                self.timeline_control(Control::Search);
+            }
             Control::Unfinished | Control::Favorites => {
                 s.show_results();
                 let filter = if matches!(c, Control::Favorites) {
@@ -1159,8 +1164,14 @@ impl Ui {
             self.accessibility_timeline_state(&control);
         }
     }
-    pub(super) fn native_timeline_query(&self)->String {self.timeline.explore.query.clone()}
-    pub(super) fn apply_native_timeline_query(&mut self,value:&str) {self.timeline.explore.select_all=true;self.timeline_insert(value);self.timeline_blur();}
+    pub(super) fn native_timeline_query(&self) -> String {
+        self.timeline.explore.query.clone()
+    }
+    pub(super) fn apply_native_timeline_query(&mut self, value: &str) {
+        self.timeline.explore.select_all = true;
+        self.timeline_insert(value);
+        self.timeline_blur();
+    }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
         if (key == &Key::Character("/".into()) && !self.timeline_search_active())
             || (self.settings_ctrl()
@@ -1334,7 +1345,8 @@ mod tests {
         let frame = ui.frame();
         assert!(frame.upcoming.is_empty());
         assert!(!frame.refine_thumbnails);
-        assert!(!dir.exists(), "preloading must not create a save");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "preloading must not create a save");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1367,6 +1379,34 @@ mod tests {
                 .iter()
                 .any(|v| v.message == "chapter1.01100")
         );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn timeline_import_recovers_a_protected_slot_without_rewriting_it() {
+        let (mut ui, path) = super::super::tests::temporary_ui("timeline-protected-import");
+        ui.perform(Action::Jump("chapter1.01100".into()));
+        ui.review_mode = false;
+        ui.save(120);
+        let slot = ui.slot(120);
+        let backup = slot.with_extension("json.bak");
+        let protected = std::fs::read(&backup).unwrap();
+        drop(ui);
+        std::fs::write(&slot, b"{").unwrap();
+
+        let mut ui = Ui::new(path.clone()).unwrap();
+        assert!(ui.timeline.journal.visits.is_empty());
+        ui.perform(Action::Open(View::Timeline));
+        let start = Instant::now();
+        while !ui.timeline.journal.imported {
+            ui.poll_timeline_import();
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(ui.timeline.journal.visits.iter()
+            .any(|visit| visit.message == "chapter1.01100"));
+        assert_eq!(std::fs::read(&slot).unwrap(), b"{");
+        assert_eq!(std::fs::read(&backup).unwrap(), protected);
         std::fs::remove_dir_all(path).unwrap();
     }
 
@@ -1431,7 +1471,8 @@ mod tests {
                 ui.timeline.release();
             }
         }
-        assert!(!dir.exists(), "browsing must not alter saves");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing must not alter saves");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1794,7 +1835,8 @@ mod tests {
         ui.timeline_control(Control::Locate);
         assert_eq!(ui.timeline.selected, Some(start));
         assert_eq!(ui.timeline.browsing, None);
-        assert!(!dir.exists(), "browsing routes must not write player data");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing routes must not write player data");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1833,7 +1875,8 @@ mod tests {
         assert!(s.release() && (s.x - before).abs() > 100. && onscreen(s));
         assert_eq!((s.zoom, s.current), (scale, saved));
         assert!(!ui.resume_path().exists());
-        assert!(!dir.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1877,7 +1920,8 @@ mod tests {
             (pointer.0 - r[0] - r[2] * 0.6).abs() < 0.1
                 && (pointer.1 - r[1] - r[3] * 0.4).abs() < 0.1
         );
-        assert!(!dir.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

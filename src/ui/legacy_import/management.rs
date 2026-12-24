@@ -32,7 +32,7 @@ pub(super) fn skip_duplicates(plan: &mut ImportPlan, dir: &Path, occupied: &BTre
     // reached with different choices and route flags.
     let mut seen = BTreeSet::new();
     for n in occupied {
-        let Ok((saved, _)) = persistence::read_preview(&dir.join(format!("slot-{n}.json"))) else {
+        let Ok((saved, _)) = persistence::read_preview(&save_files::slot_path(dir, *n)) else {
             continue;
         };
         let Some(d) = saved.direction else { continue };
@@ -45,14 +45,14 @@ pub(super) fn skip_duplicates(plan: &mut ImportPlan, dir: &Path, occupied: &BTre
         if let Some(book) = legacy::tables::bookmark(&saved.node_id) {
             transfer::normalize_date(book.scene, &mut local);
         }
-        seen.insert((saved.node_id, local));
+        seen.insert((saved.node_id, local, d.state.return_stack));
     }
     for slot in &mut plan.slots {
         let Some(id) = &slot.node_id else { continue };
         let mut local = slot.local_flags.clone();
         local.retain(|_, v| *v != 0);
         transfer::normalize_date(&slot.scene, &mut local);
-        if !seen.insert((id.clone(), local)) {
+        if !seen.insert((id.clone(), local, slot.return_stack.clone())) {
             slot.blocked = Some("已有相同存档".into());
             slot.node_id = None;
             slot.target_slot = 0;
@@ -79,13 +79,14 @@ impl Ui {
             state.note = "请选择原版安装目录。".into();
             return;
         };
+        let installation = state.original_root.clone();
         let profile = self.save_dir.clone();
         let director = self.director.clone();
         let story = self.engine.story.id.clone();
         state.input_focused = false;
         state.note.clear();
         state.stage = Stage::Preparing(std::thread::spawn(move || {
-            transfer::Export::prepare(&root, profile, &story, &director)
+            transfer::Export::prepare(&root, installation.as_deref(), profile, &story, &director)
         }));
     }
 
@@ -133,7 +134,7 @@ impl Ui {
                 job.join()
                     .map_err(|_| anyhow::anyhow!("导出中断"))
                     .map(|(data, result)| match result {
-                        Ok(path) => Stage::Exported(path),
+                        Ok(path) => Stage::Exported(path, data.selected.len()),
                         Err(error) => {
                             state.note = error.to_string();
                             eprintln!("无法完成导出：{error:#}");
@@ -175,6 +176,7 @@ impl Ui {
         let buttons = &mut self.buttons;
         let cursor = self.cursor;
         buttons.clear();
+        f.begin_modal();
         let wide = matches!(state.stage, Stage::Export(_));
         let x = if wide { 465. } else { 743. };
         extras::cover(f, "uphill", [0., 0., x, 720.], 0.46, 1.);
@@ -221,6 +223,7 @@ impl Ui {
             INK,
             false,
         );
+        f.text.last_mut().unwrap().accessible_heading = Some(0);
         f.rect([left + 124., 266., 48., 1.], [0.65, 0.54, 0.36, 1.]);
         if matches!(state.stage, Stage::Home) {
             for (i, (name, desc, control)) in [
@@ -291,19 +294,22 @@ impl Ui {
                     ACCENT,
                     false,
                 );
-                buttons.push(Button::named(
-                    format!("transfer/option/{i}"),
-                    format!("{name}，{desc}"),
-                    rect,
-                    Action::LegacyImport(control),
-                ));
+                let mut button = Button::named(format!("transfer/option/{i}"), name, rect, Action::LegacyImport(control));
+                for text in f.text.iter_mut().filter(|text| text.id == format!("transfer.option{i}") || text.id == format!("transfer.hint{i}")) {
+                    button.add_caption(text);
+                }
+                buttons.push(button);
             }
             f.rect([left, 542., width, 1.], [0.78, 0.82, 0.73, 1.]);
-        } else if let Stage::Exported(path) = &state.stage {
+        } else if let Stage::Exported(path, count) = &state.stage {
             label(
                 f,
                 "transfer.ready",
-                "存档已导出",
+                &if *count == 0 {
+                    "已导出进度，未包含存档位".into()
+                } else {
+                    format!("已导出 {count} 个存档和游戏进度")
+                },
                 [left, 330., width, 43.],
                 24.,
                 INK,
@@ -351,6 +357,7 @@ impl Ui {
                 INK,
                 false,
             );
+            f.announce_last_text();
         }
 
         for id in ["transfer.wait", "transfer.ready", "transfer.where"] {
@@ -445,7 +452,7 @@ fn draw_export(
     label(
         f,
         "transfer.heading",
-        "导出存档",
+        state.path_title(),
         [left, 77., width, 53.],
         31.,
         INK,
@@ -454,7 +461,7 @@ fn draw_export(
     label(
         f,
         "transfer.path_label",
-        "保存位置",
+        state.path_label(),
         [left, 141., 120., 31.],
         16.,
         INK,
@@ -477,12 +484,7 @@ fn draw_export(
         MUTED,
         false,
     );
-    buttons.push(Button::named(
-        "transfer/path",
-        format!("保存位置，{shown}"),
-        path,
-        Action::LegacyImport(Control::Focus),
-    ));
+    path_input(f, buttons, "transfer/path", path, ["transfer.path_label", "transfer.path"]);
     import_button(
         f,
         buttons,
@@ -507,13 +509,19 @@ fn draw_export(
         buttons,
         cursor,
         "transfer.all",
-        if data.selected.is_empty() {
+        if data.needs_template() {
+            "选择模板"
+        } else if data.selected.is_empty() {
             "全选档位"
         } else {
             "取消全选"
         },
         [1100., 240., 128., 38.],
-        Action::LegacyImport(Control::All),
+        Action::LegacyImport(if data.needs_template() {
+            Control::Template
+        } else {
+            Control::All
+        }),
         false,
     );
     for (i, row) in data
@@ -532,18 +540,7 @@ fn draw_export(
                 if contains(rect, cursor) || data.focus == Some(i) {
                     f.rect(rect, [0.885, 0.93, 0.86, 1.]);
                 }
-                buttons.push(Button::named(
-                    format!("transfer/slot/{i}"),
-                    format!(
-                        "{}，{}，{}，{}",
-                        pos.title,
-                        pos.text,
-                        row.slot,
-                        if yes { "已选中" } else { "未选中" }
-                    ),
-                    rect,
-                    Action::LegacyImport(Control::Toggle(i)),
-                ));
+
                 (
                     format!(
                         "{}   {}",
@@ -557,16 +554,7 @@ fn draw_export(
                     },
                 )
             }
-            Err(reason) => {
-                if cfg!(feature = "accessibility") {
-                    buttons.push(Button::disabled(
-                        format!("transfer/slot/{i}"),
-                        format!("{}，{reason}，无法导出", row.label),
-                        rect,
-                    ));
-                }
-                (reason.chars().take(26).collect(), "无法导出".into())
-            }
+            Err(reason) => (reason.chars().take(26).collect(), "无法导出".into()),
         };
         let check = [left + 5., y + 11., 16., 16.];
         if yes {
@@ -591,6 +579,13 @@ fn draw_export(
                 false,
             );
         }
+        let id = format!("transfer/slot/{i}");
+        let mut button = Button::named(id.clone(), if yes { "已选中" } else { "未选中" }, rect, Action::LegacyImport(Control::Toggle(i)));
+        button.enabled = row.data.is_ok();
+        for text in f.text.iter_mut().filter(|text| ["label", "desc", "target"].iter().any(|part| text.id == format!("transfer.{part}{i}"))) {
+            button.add_caption(text);
+        }
+        buttons.push(button);
     }
     if data.rows.is_empty() {
         label(
@@ -624,7 +619,17 @@ fn draw_export(
         INK,
         false,
     );
-    if !p.read.is_empty() {
+    if !p.read.is_empty() && !data.read_available {
+        label(
+            f,
+            "transfer.no_read",
+            "缺少 read.sav，已读记录将跳过",
+            [977., 493., 251., 35.],
+            15.,
+            MUTED,
+            false,
+        );
+    } else if !p.read.is_empty() {
         import_button(
             f,
             buttons,
@@ -659,12 +664,28 @@ fn draw_export(
         INK,
         false,
     );
+    if !data.can_write() {
+        label(
+            f,
+            "transfer.unavailable",
+            "暂无可导出内容",
+            [1062., 616., 166., 49.],
+            16.,
+            MUTED,
+            false,
+        );
+        return;
+    }
     import_button(
         f,
         buttons,
         cursor,
         "transfer.write",
-        "确认导出",
+        if data.selected.is_empty() {
+            "仅导出进度"
+        } else {
+            "确认导出"
+        },
         [1062., 616., 166., 49.],
         Action::LegacyImport(Control::Write),
         true,

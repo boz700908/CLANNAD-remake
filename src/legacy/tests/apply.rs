@@ -37,6 +37,7 @@ fn slot(scene: &str, line: u32) -> Slot {
         scene: scene.to_string(),
         line,
         local,
+        return_stack: vec![],
     }
 }
 
@@ -61,6 +62,7 @@ fn planned(progress: clannad_legacy::plan::PlanProgress) -> ImportPlan {
             line_adjusted: false,
             day: Some(415),
             local_flags: Default::default(),
+            return_stack: vec![],
             target_slot: 1,
             blocked: None,
         }],
@@ -218,6 +220,7 @@ fn legacy33_manifest_lists_slots_progress_and_skips() {
         line_adjusted: false,
         day: None,
         local_flags: Default::default(),
+        return_stack: vec![],
         target_slot: 0,
         blocked: Some("找不到对应节点".into()),
     });
@@ -268,6 +271,7 @@ fn legacy35_large_import_requires_distinct_positions() {
             line_adjusted: false,
             day: None,
             local_flags: Default::default(),
+            return_stack: vec![],
             target_slot: index as usize + 1,
             blocked: None,
         })

@@ -8,8 +8,9 @@ mod fonts;
 mod movie_stream;
 mod render;
 mod settings;
-mod title_lettering;
+mod updates;
 mod ui;
+mod title_lettering;
 mod window_size;
 use anyhow::{Context, Result};
 use clannad_remake::gamepad;
@@ -229,13 +230,14 @@ impl App {
             WindowEvent::MouseInput { .. } => {}
             WindowEvent::ModifiersChanged(modifiers) => setup.modifiers(modifiers.state()),
             WindowEvent::KeyboardInput { event, .. } => {
-                if event.state == ElementState::Pressed && setup.key(&event.logical_key) {
+                if event.state == ElementState::Pressed
+                    && (!event.repeat || matches!(&event.logical_key,
+                        Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Tab)))
+                    && setup.key(&event.logical_key) {
                     events.exit();
                 }
             }
-            WindowEvent::Ime(Ime::Commit(text)) => setup.insert(text),
-            WindowEvent::Ime(Ime::Preedit(text, _)) => setup.preedit(text.clone()),
-            WindowEvent::Ime(Ime::Disabled) => setup.preedit(String::new()),
+            WindowEvent::Ime(_) => {}
             WindowEvent::MouseWheel { delta, .. } => setup.wheel(match delta {
                 MouseScrollDelta::LineDelta(_, y) => *y,
                 MouseScrollDelta::PixelDelta(p) => (p.y / 30.) as f32,
@@ -572,6 +574,7 @@ impl ApplicationHandler for App {
                 let signal = self.ui.mouse_released(button, artwork);
                 self.signal(signal, events);
             }
+            WindowEvent::DroppedFile(path) => self.ui.art_drop(path),
             WindowEvent::MouseWheel { delta, .. } => {
                 self.ui.mouse_activity();
                 let y = match delta {
@@ -602,6 +605,7 @@ impl ApplicationHandler for App {
                 }
                 if event.repeat
                     && !self.ui.text_search_active()
+                    && !self.ui.accessibility_navigation_repeat(&event.logical_key)
                     && !(matches!(self.ui.view, View::Settings | View::Fonts)
                         && matches!(
                             event.logical_key,
@@ -755,7 +759,7 @@ impl ApplicationHandler for App {
                     renderer
                         .window
                         .set_cursor_visible(self.audio_setup.is_some() || self.ui.cursor_visible());
-                    match renderer.draw(&frame) {
+                    match renderer.draw(frame) {
                         Ok(true) => {}
                         Ok(false) => return,
                         Err(error) => {
@@ -815,6 +819,10 @@ impl ApplicationHandler for App {
         }
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.ui.poll_native_input();
+        if let Some(signal) = self.ui.take_accessibility_signal() {
+            self.signal(signal, events);
+        }
         self.poll_gamepads(events);
         if self.smoke && self.smoke_started.elapsed() > Duration::from_secs(60) {
             self.error = Some("游戏烟雾测试超时，已退出，避免测试进程持续运行。".into());

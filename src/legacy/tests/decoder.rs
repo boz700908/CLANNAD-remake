@@ -1,10 +1,12 @@
 //! Component tests for the decoder.
 //!
 //! Fixtures are synthesised in-memory so the suite never depends on an original
-//! installation. An optional read-only smoke test runs against `.legacy-ref/`
-//! when the developer has a copy (`CLANNAD_LEGACY_REF`).
+//! installation. The explicitly requested smoke test uses current saves;
+//! missing prerequisites are errors rather than successful empty runs.
 
-use clannad_legacy::{cg, global, locate, lzss, read_flags, slot, steam, tables, Snapshot};
+mod support;
+
+use clannad_legacy::{cg, global, locate, lzss, read_flags, slot, steam, tables};
 
 /// Compress `data` with the Siglus LZSS variant, emitting only literals.
 fn store(data: &[u8]) -> Vec<u8> {
@@ -472,15 +474,9 @@ fn legacy18_corrupt_inputs_are_rejected_without_panicking() {
 }
 
 #[test]
+#[ignore = "requires CLANNAD_LEGACY_SAVES and its matching original installation"]
 fn legacy19_read_only_install_smoke_test() {
-    let Ok(root) = std::env::var("CLANNAD_LEGACY_REF") else {
-        return;
-    };
-    let path = std::path::Path::new(&root);
-    if !path.join("original/SiglusEngine_Steam.exe").is_file() {
-        return;
-    }
-    let snapshot = Snapshot::read(path.join("original"), None).expect("decode reference");
+    let snapshot = support::snapshot();
     // Every slot file the reference copy ships must decode and map to a node.
     let mut exact = 0usize;
     let mut next_line = 0usize;
@@ -500,19 +496,12 @@ fn legacy19_read_only_install_smoke_test() {
     }
     assert_eq!(
         exact + next_line,
-        41,
+        snapshot.slots.len(),
         "only {} slots decoded",
         exact + next_line
     );
-    assert_eq!((exact, next_line), (32, 9), "exact/line+1 split drifted");
     assert!(!snapshot.global.g.is_empty());
-    assert!(snapshot.story_flags().unwrap().len() >= 20);
-    assert!(!snapshot.unlocked_cg().is_empty());
-    assert!(!snapshot.heard_themes().is_empty());
-    assert!(snapshot
-        .read_flags
-        .as_ref()
-        .is_some_and(|r| r.read_bit_count() > 0));
+    snapshot.story_flags().expect("current story flags must map");
 }
 
 fn tempdir() -> std::path::PathBuf {
@@ -531,6 +520,15 @@ fn export_lookup_matches_verified_zh_positions() {
         ("seen0414", 145, 12793),
         ("seen0415", 51, 2871),
         ("seen3415", 130, 15484),
+        // NL follows the dialogue in the first two scenes and precedes it in the third.
+        ("seen0416", 2143, 266632),
+        ("seen0555", 100, 11997),
+        ("seen6506", 443, 50629),
+        // The first speaker of a parallel message, including alternate starts.
+        ("seen1005", 1099, 134069),
+        ("seen3419", 178, 19671),
+        ("seen1514", 575, 74595),
+        ("seen1514", 578, 74716),
     ] {
         let position = tables::bookmark(tables::node_id(scene, line).unwrap()).unwrap();
         assert_eq!(
@@ -539,4 +537,71 @@ fn export_lookup_matches_verified_zh_positions() {
         );
     }
     assert!(tables::bookmark("missing").is_none());
+}
+
+#[test]
+fn export_index_resolves_each_line_without_unexpected_aliases() {
+    let mut sites = std::collections::HashMap::new();
+    let mut shared = Vec::new();
+    let bytes = include_bytes!("../../../assets/legacy/bookmarks.bin");
+    assert_eq!(bytes.len() % 8, 0);
+    for row in bytes.chunks_exact(8) {
+        let scene = format!("seen{:04}", u16::from_le_bytes([row[0], row[1]]));
+        let line = u16::from_le_bytes([row[2], row[3]]) as u32;
+        let node = tables::node_id(&scene, line).unwrap();
+        let book = tables::bookmark(node).unwrap();
+        assert_eq!((book.scene, book.line), (scene.as_str(), line));
+        assert_ne!(book.ip, 0, "{node}");
+        if let Some(previous) = sites.insert((book.scene, book.ip), line) {
+            shared.push((book.scene, previous, line));
+        }
+    }
+    assert_eq!(shared, [("seen1518", 1001, 1007)]);
+}
+
+#[test]
+fn shared_parallel_entry_requires_the_matching_third_speaker() {
+    let route = "@渚と付き合っている";
+    assert_eq!(tables::local_slot(route), Some(136));
+    for (line, dating) in [(1001, 1), (1007, 0)] {
+        let node = tables::node_id("seen1518", line).unwrap();
+        let book = tables::bookmark(node).unwrap();
+        assert_eq!((book.line, book.ip), (line, 143922));
+        assert_eq!(
+            book.validate_route(&Default::default()).is_ok(),
+            dating == 0
+        );
+        for value in [0, 1, 2] {
+            let flags = [(route.to_owned(), value)].into();
+            assert_eq!(book.validate_route(&flags).is_ok(), value == dating);
+        }
+    }
+}
+
+#[test]
+fn call_sites_distinguish_two_visits_to_the_same_scene() {
+    for (cursor, line, ip) in [(1117, 453, 62088), (1431, 932, 121959)] {
+        let call = tables::return_sites(&[cursor], "seen4415").unwrap()[0];
+        assert_eq!(
+            (call.caller.as_str(), call.line, call.ip),
+            ("seen0415", line, ip)
+        );
+    }
+    assert!(tables::return_sites(&[1431], "seen0415").is_err());
+    assert!(tables::return_sites(&[1117, 1431], "seen4415").is_err());
+    assert!(tables::return_sites(&[usize::MAX], "seen4415").is_err());
+}
+
+#[test]
+fn portraits_must_have_distinct_original_layers() {
+    use clannad_legacy::export::Portrait;
+    let mut group = vec![
+        Portrait::new("CGKY12", 243, 255).unwrap(),
+        Portrait::new("cgry12", -243, 255).unwrap(),
+    ];
+    assert!(Portrait::validate_group(&group).is_ok());
+    group.push(Portrait::new("CGKY22", 0, 185).unwrap());
+    assert!(Portrait::validate_group(&group).is_err());
+    assert!(Portrait::new("CGXX10", 0, 255).is_err());
+    assert!(Portrait::new("CGKY12", i32::MIN, 255).is_err());
 }

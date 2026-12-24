@@ -134,6 +134,49 @@ pub fn read_save(source: &Source, nodes: &BTreeSet<String>) -> Result<(Vec<u8>, 
     Ok((lzss::encode(header, &raw, &source.mask)?, written))
 }
 
+/// The original engine addresses each actor by identity, not drawing order.
+/// Changing a pose later replaces that same object.
+#[derive(Debug)]
+pub struct Portrait {
+    pub resource: String,
+    pub x: i32,
+    pub alpha: u8,
+    layer: usize,
+}
+
+impl Portrait {
+    pub fn new(resource: &str, x: i32, alpha: u8) -> Result<Self> {
+        const CHARACTERS: [&str; 20] = [
+            "ak", "bt", "fu", "ko", "kp", "kt", "ky", "me", "ms", "ng", "ny", "ry", "sh", "si",
+            "sn", "tm", "ts", "us", "yk", "ys",
+        ];
+        let resource = resource.to_ascii_lowercase();
+        let code = resource.strip_prefix("cg").and_then(|id| id.get(..2));
+        let index = CHARACTERS
+            .iter()
+            .position(|&id| Some(id) == code)
+            .context("无法确定原版角色图层")?;
+        ensure!(x.unsigned_abs() <= 2560, "立绘位置异常");
+        Ok(Self {
+            resource,
+            x,
+            alpha,
+            layer: 10 + index,
+        })
+    }
+
+    pub fn validate_group(group: &[Self]) -> Result<()> {
+        ensure!(group.len() <= 3, "原版最多同时记录三名角色");
+        for (i, portrait) in group.iter().enumerate() {
+            ensure!(
+                !group[..i].iter().any(|other| other.layer == portrait.layer),
+                "同一角色有多张立绘，无法确定原版图层"
+            );
+        }
+        Ok(())
+    }
+}
+
 pub struct Position {
     pub book: tables::Bookmark,
     pub stamp: [i32; 8],
@@ -141,7 +184,8 @@ pub struct Position {
     pub text: String,
     pub flags: BTreeMap<String, i32>,
     pub background: String,
-    pub portraits: Vec<String>,
+    pub portraits: Vec<Portrait>,
+    pub return_stack: Vec<usize>,
     pub music: String,
     pub calendar: Option<String>,
 }
@@ -152,6 +196,66 @@ const BANK_SIZE: usize = 8008;
 const OBJECT_SIZE: usize = 599;
 const OBJECT_COUNT: usize = 101;
 const FRAME: usize = 1958;
+const CALL_FRAME: usize = 448;
+const SYSTEM_DEPTH: usize = 4;
+
+fn bookmark_bytes(scene: &str, line: u32, ip: u32) -> Vec<u8> {
+    let mut bytes = string(scene);
+    bytes.extend(line.to_le_bytes());
+    bytes.extend(ip.to_le_bytes());
+    bytes
+}
+
+fn append_calls(b: &mut Vec<u8>, stack: usize, save: &Position) -> Result<()> {
+    let calls = tables::return_sites(&save.return_stack, save.book.scene)?;
+    put(b, stack, (SYSTEM_DEPTH + calls.len()) as i32);
+    for call in calls {
+        // FARCALL expects an integer result. Two empty local banks hold
+        // 50 integers and 50 strings. These sites take no local arguments.
+        let start = b.len();
+        put(b, start - 4, 10);
+        b.extend(bookmark_bytes(&call.caller, call.line, call.ip));
+        b.resize(start + CALL_FRAME, 0);
+        for (offset, value) in [(28, 50), (232, 50), (440, 2)] {
+            put(b, start + offset, value);
+        }
+    }
+    Ok(())
+}
+
+/// Older editions still use the importer's normal route replay. Restore exact
+/// return sites only for a complete chain of recognized Steam Chinese frames.
+pub(crate) fn saved_calls(raw: &[u8], scene: &str) -> Result<Vec<usize>> {
+    // Some older import-only layouts don't have Steam's frame table.
+    // Once recognized, however, never silently replace an unknown caller
+    // with the one the review route happens to take.
+    let Ok((body, _)) = slot_body(raw) else {
+        return Ok(Vec::new());
+    };
+    let Ok(layout) = Layout::parse(body) else {
+        return Ok(Vec::new());
+    };
+    let depth = word(body, layout.stack)? - SYSTEM_DEPTH;
+    let mut calls = Vec::with_capacity(depth);
+    for n in 0..depth {
+        let at = layout.stack + FRAME + n * CALL_FRAME;
+        let (caller, line) = crate::slot::locate_bookmark(&body[at..at + 24])?;
+        let ip = word(body, at + 24)? as u32;
+        let cursor = tables::return_cursor(&caller, line, ip).context("无法确定返回点")?;
+        calls.push(cursor);
+    }
+    tables::return_sites(&calls, scene)?;
+    Ok(calls)
+}
+
+fn slot_body(raw: &[u8]) -> Result<(&[u8], usize)> {
+    let mut pos = 14;
+    for _ in 0..5 {
+        pos = end_string(raw, pos)?;
+    }
+    let end = pos + 4 + word(raw, pos)?;
+    Ok((raw.get(pos + 4..end).context("原版存档缺失剧情数据")?, end))
+}
 
 /// Absolute offsets are relative to the inner stream. Walk the declared
 /// tables, including the nested window records, before changing any lengths.
@@ -246,10 +350,28 @@ impl Layout {
         pos = table(b, &mut ends, music.end + 18, 16)? + 8;
         pos = table(b, &mut ends, pos, 16)?;
         let stack = table(b, &mut ends, pos, 4)?;
+        let depth = word(b, stack)?;
         ensure!(
-            word(b, stack)? == 4 && word(b, stack + FRAME)? == 8 && stack + FRAME + 28 <= b.len(),
-            "需要原版普通剧情的手动存档作为模板"
+            (SYSTEM_DEPTH..=SYSTEM_DEPTH + 8).contains(&depth),
+            "不支持的原版调用层数"
         );
+        let current = stack + FRAME + (depth - SYSTEM_DEPTH) * CALL_FRAME;
+        ensure!(
+            word(b, 578)? == SYSTEM_DEPTH
+                && current + 28 <= b.len()
+                && word(b, current)? == 8
+                && b[..20] == b[current..current + 20],
+            "原版剧情调用记录不匹配"
+        );
+        for at in (stack + FRAME..current).step_by(CALL_FRAME) {
+            ensure!(
+                word(b, at)? == 8
+                    && word(b, at + 28)? == 50
+                    && word(b, at + 232)? == 50
+                    && word(b, at + 440)? == 2,
+                "不支持的原版返回记录"
+            );
+        }
         Ok(Self {
             ends,
             banks,
@@ -268,9 +390,9 @@ impl Layout {
             book.ip != 0 && book.scene.len() == 8 && book.scene.is_ascii(),
             "未找到唯一的原版剧情位置"
         );
-        let mut bookmark = string(book.scene);
-        bookmark.extend(book.line.to_le_bytes());
-        bookmark.extend(book.ip.to_le_bytes());
+        book.validate_route(&save.flags)?;
+        Portrait::validate_group(&save.portraits)?;
+        let bookmark = bookmark_bytes(book.scene, book.line, book.ip);
         b[..28].copy_from_slice(&bookmark);
         // The opaque engine block before TITLE includes the active stack depth.
         // Reset only the typed variable banks.
@@ -296,7 +418,12 @@ impl Layout {
             }
         }
         let date = format!(
-            "a{:02}{:02}",
+            "{}{:02}{:02}",
+            if save.flags.get("@編目") == Some(&1) {
+                'b'
+            } else {
+                'a'
+            },
             save.flags.get("@日付月").unwrap_or(&4),
             save.flags.get("@日付日").unwrap_or(&14)
         );
@@ -311,7 +438,7 @@ impl Layout {
                 1001..=1003 => save
                     .portraits
                     .get(i - 1001)
-                    .map(String::as_str)
+                    .map(|p| p.resource.as_str())
                     .unwrap_or("none"),
                 1004 => save.calendar.as_deref().unwrap_or(""),
                 _ => "",
@@ -325,18 +452,19 @@ impl Layout {
                     put(&mut obj, 160, -10);
                     Some(&save.background)
                 }
-                22 => save.portraits.first(),
                 100 => save.calendar.as_ref(),
-                _ => None,
+                _ => save.portraits.iter().find(|p| p.layer == i).map(|p| {
+                    put(&mut obj, 8, 1);
+                    put(&mut obj, 176, p.x);
+                    put(&mut obj, 368, p.alpha.into());
+                    put(&mut obj, 464, 10);
+                    &p.resource
+                }),
             };
             if let Some(name) = name {
                 put(&mut obj, 0, 2);
                 put(&mut obj, 4, i32::from(i != 100));
                 put(&mut obj, 108, 1);
-                if i == 22 {
-                    put(&mut obj, 8, 1);
-                    put(&mut obj, 464, 10);
-                }
                 if i == 100 {
                     put(&mut obj, 176, -36);
                     put(&mut obj, 184, -36);
@@ -349,6 +477,7 @@ impl Layout {
         // inherit the template's dialogue log, rollback chain or previous date.
         b.truncate(self.stack + FRAME);
         put(&mut b, self.stack + FRAME - 4, 0);
+        append_calls(&mut b, self.stack, save)?;
         b.extend(bookmark);
         // The original reader requires at least one history item, even on
         // the first line. Use a neutral date marker, never the template's log.
@@ -373,6 +502,9 @@ impl Layout {
         for n in [0i32, 1, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0] {
             b.extend(n.to_le_bytes());
         }
+        // An empty resource with the template's play flag still set opens
+        // an original-engine missing BGM dialog on every silent load.
+        b[self.music.end + 8] = u8::from(!save.music.is_empty());
         let edits = [
             (self.music.clone(), string(&save.music)),
             (self.objects.clone(), objects),
@@ -407,29 +539,20 @@ impl SlotTemplate {
     pub fn read(path: &Path, mask: &[u8; 256]) -> Result<Self> {
         let (header, raw) = template(path, SLOT_HEADER, mask)?;
         ensure!(word(&header, 0)? == 1, "原版存档版本不匹配");
-        let mut pos = 14;
-        for _ in 0..5 {
-            pos = end_string(&raw, pos)?;
-        }
-        let end = pos + 4 + word(&raw, pos)?;
-        let body = raw
-            .get(pos + 4..end)
-            .context("原版存档缺失剧情数据")?
-            .to_vec();
+        let (body, end) = slot_body(&raw)?;
         ensure!(word(&raw, end)? == 44, "原版存档控制表不匹配");
         let control = raw
             .get(end..end + 48)
             .context("原版存档控制表不完整")?
             .to_vec();
         Ok(Self {
-            layout: Layout::parse(&body)?,
-            body,
+            layout: Layout::parse(body)?,
+            body: body.to_vec(),
             control,
         })
     }
 
     pub fn encode(&self, save: &Position, mask: &[u8; 256]) -> Result<Vec<u8>> {
-        ensure!(save.portraits.len() <= 1, "暂不支持多人同时出场的存档");
         let body = self.layout.rebuild(self.body.clone(), save)?;
         let mut header = vec![0; SLOT_HEADER];
         let mut raw = vec![];
@@ -454,9 +577,14 @@ impl SlotTemplate {
         raw.extend(&self.control);
         raw.extend(0u32.to_le_bytes());
         let encoded = lzss::encode(header, &raw, mask)?;
-        let check = Slot::parse(&lzss::container(&encoded, SLOT_HEADER, mask, "导出存档")?)?;
+        let decoded = lzss::container(&encoded, SLOT_HEADER, mask, "导出存档")?;
+        let check = Slot::parse(&decoded)?;
+        let (body, _) = slot_body(&decoded)?;
         ensure!(
-            check.scene == save.book.scene && check.line == save.book.line,
+            check.scene == save.book.scene
+                && check.line == save.book.line
+                && word(body, 24)? == save.book.ip as usize
+                && check.return_stack == save.return_stack,
             "导出存档回读失败"
         );
         Ok(encoded)

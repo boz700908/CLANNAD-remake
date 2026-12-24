@@ -54,7 +54,11 @@ impl Cache {
             .name("timeline-thumbnails".into())
             .spawn(move || {
                 while let Ok(Request { index, bytes }) = work.recv() {
-                    if completed.send((index, decode(bytes))).is_err() {
+                    let image = match super::hd_art::patch::image(index) {
+                        Some(image) => Ok(image.thumbnail(EDGE, EDGE).to_rgba8()),
+                        None => decode(bytes),
+                    };
+                    if completed.send((index, image)).is_err() {
                         break;
                     }
                 }
