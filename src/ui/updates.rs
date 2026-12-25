@@ -406,7 +406,7 @@ mod tests {
         assert!(ui.updates.offset > 0.);
         ui.key_pressed(&Key::Named(NamedKey::PageUp));
         assert_eq!(ui.updates.offset, 0.);
-        ui.gamepad(clannad_remake::gamepad::Event::Scroll(0., -1.));
+        ui.gamepad(clannad_remake::gamepad::Event::Scroll(-1.));
         assert!(ui.updates.offset > 0.);
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(!ui.updates.open());

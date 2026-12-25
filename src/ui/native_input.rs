@@ -29,7 +29,7 @@ pub(super) struct State {
     pending: Option<Pending>,
     synchronous_windows: usize,
     #[cfg(test)]
-    intercept_requests: bool,
+    pub(super) intercept_requests: bool,
 }
 impl State {
     pub fn active(&self) -> bool {
