@@ -706,6 +706,47 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn accessibility_modal_notice_keeps_static_text_and_excludes_owned_control_captions() {
+        let (mut ui, path) = temporary_ui("a11y-modal-caption-notice");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(0));
+        ui.frame();
+        ui.buttons.clear();
+        ui.panel.sliders.clear();
+        ui.accessibility.choice_groups.clear();
+        let mut frame = Frame::default();
+        frame.begin_modal();
+        frame.text("panel_heading", "操作确认", [20., 20., 400., 30.], 20., [255; 4]);
+        // This unowned description intentionally contains the active caption's
+        // word. It is real static content, not another instance of that widget.
+        frame.text("modal_static_detail", "这里的标准只是说明文字。", [20., 60., 500., 30.], 18., [255; 4]);
+        let expected = frame.text.iter().map(|text|
+            clannad_remake::accessibility::speech::clean(&text.value)).collect::<Vec<_>>().join("，");
+        for (id, caption_id, caption, rect, action, enabled) in [
+            ("confirm/true", "owned_active", "标准", [20., 110., 140., 30.], Action::SettingsTab(0), true),
+            ("confirm/disabled", "owned_disabled", "缺少组件", [180., 110., 140., 30.], Action::Ignore, false),
+            ("confirm/false", "owned_cancel", "取消", [340., 110., 140., 30.], Action::CancelReset, true),
+        ] {
+            frame.text(caption_id, caption, rect, 18., [255; 4]);
+            let mut button = Button::captioned(id, rect, action, frame.text.last_mut().unwrap());
+            button.enabled = enabled;
+            ui.buttons.push(button);
+        }
+        ui.accessibility_frame(&mut frame);
+        assert_eq!(ui.accessibility.page_notice, expected);
+        assert!(ui.accessibility.disabled.contains("confirm/disabled"));
+        assert!(ui.accessibility.targets.iter().find(|target|
+            target.id == "confirm/true").unwrap().name.ends_with("已选中"));
+        assert!(ui.accessibility.targets.iter().find(|target|
+            target.id == "confirm/disabled").unwrap().name.contains("不可用"));
+        assert!(!ui.accessibility.targets.iter().any(|target|
+            target.id == "screen/text/modal_static_detail"));
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
     fn assert_visible_words_reachable(ui: &Ui, frame: &Frame) {
         let words = |value: &str| {
             value
@@ -4148,9 +4189,11 @@ impl Ui {
                                 item.id == "reset_heading" || item.id == "confirm_archive"
                             }))
                         && !targets.iter().any(|target| {
-                            !matches!(target.action, Action::Ignore)
-                                && target.name
-                                    == clannad_remake::accessibility::speech::clean(&text.value)
+                            (!matches!(target.action, Action::Ignore)
+                                || self.accessibility.disabled.contains(&target.id))
+                                && (layout::owns_text(target, text)
+                                    || target.name
+                                        == clannad_remake::accessibility::speech::clean(&text.value))
                         })
                 })
                 .collect();
