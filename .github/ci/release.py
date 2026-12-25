@@ -397,11 +397,17 @@ def build_ipad(source, output, tag):
 
 
 def build(source, output):
-    tag, platform = os.environ["RELEASE_TAG"], os.environ["RELEASE_PLATFORM"]
+    platform = os.environ["RELEASE_PLATFORM"]
     row = next(row for row in read_sources() if row["platform"] == platform)
     commit = run("git", "rev-parse", "HEAD", cwd=source, stdout=subprocess.PIPE,
                  text=True).stdout.strip()
     package = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+    if platform == "macos-arm64":
+        if package.get("authors", [None])[0] != SOURCE_AUTHOR:
+            raise ValueError("Unexpected macOS source author")
+        tag = os.environ.get("RELEASE_TAG", "v" + package["version"])
+    else:
+        tag = os.environ["RELEASE_TAG"]
     if commit != row["sha"] or (platform != "ios-arm64" and package["version"] != tag_version(tag)):
         raise ValueError("Checked-out source does not match the release plan")
     # Refuse older platform sources that still distribute embedded originals.
@@ -438,6 +444,9 @@ def build(source, output):
     if not archive.is_file():
         raise ValueError("Missing expected release package: " + archive.name)
     package_archive(archive, output, tag, platform)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            stream.write(f"tag={tag}\n")
 
 
 def stage(output):

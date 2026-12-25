@@ -1108,6 +1108,7 @@ impl Ui {
                 }
                 if self.view == View::LegacyImport {
                     self.reset_legacy_import();
+                    self.legacy_import.reset_motion();
                 }
                 if self.view == View::Timeline && self.timeline.back() {
                     return Signal::None;

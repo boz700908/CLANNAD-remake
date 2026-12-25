@@ -299,6 +299,8 @@ pub(crate) fn ffmpeg(
 }
 
 pub struct OriginalAudio {
+    #[cfg(windows)]
+    _lease: Option<File>,
     music: BTreeMap<String, PathBuf>,
     effects: BTreeMap<String, PathBuf>,
     voices: BTreeMap<String, PathBuf>,
@@ -325,6 +327,8 @@ impl OriginalAudio {
 
     pub fn open_cancellable(root: &Path, cancel: &std::sync::atomic::AtomicBool) -> Result<Self> {
         let root = root.canonicalize()?;
+        #[cfg(windows)]
+        let lease = super::setup::windows::read_lease(&root)?;
         let files = scan_cancellable(&root, cancel)?;
         if files.music.is_empty()
             && files.effects.is_empty()
@@ -343,6 +347,8 @@ impl OriginalAudio {
             files.movies.len()
         );
         Ok(Self {
+            #[cfg(windows)]
+            _lease: lease,
             music: files.music,
             effects: files.effects,
             voices: files.voices,

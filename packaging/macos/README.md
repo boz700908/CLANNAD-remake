@@ -55,7 +55,11 @@ macOS 构建将大型美术资源保留为本地读取的描述符，以避免�
 python3 -m unittest discover -s tools -p test_macos_bundle.py -v
 ```
 
-非 macOS 环境验证模拟 Mach-O 工具和签名返回、ZIP 文件清单、权限、错误处理、失败清理与重试。Apple Silicon macOS 还会编译无游戏内容的最小测试程序，使用与生产打包相同的流程签名 app，解压检查权限、架构、系统最低版本、系统库依赖和签名，随后启动该测试程序。这不代表实际游戏启动成功。
+这组测试的宿主是 **Linux 或原生 macOS**，需要 Python 3.11+、`unzip`，以及支持 Unix 权限、符号链接、硬链接和 `fcntl.flock` 的本地文件系统。Ubuntu/Debian 可先安装 `python3 unzip`。合成测试模拟 Mach-O 工具和签名返回，但真实执行 ZIP 文件清单、Unix 权限、错误处理、失败清理与重试检查，不需要原版素材、实际 FFmpeg 或游戏可执行文件。
+
+Windows Python 可以导入共享打包模块，但不能执行这组 Unix 打包事务测试。NTFS 的 `chmod` 不提供被检查的 Unix 执行位，Windows 也没有 `fcntl`；直接运行后出现的失败不能计为通过，也不应通过忽略测试或伪造权限修复。Windows 开发者应在 Linux CI、原生 macOS，或隔离的 Linux 容器/WSL Linux 文件系统中运行上述命令；临时输出放在 Linux 文件系统中，不放在 `/mnt/c`、`/mnt/d` 等 Windows 挂载目录。容器只需读取这三个脚本：`test_macos_bundle.py`、`macos_bundle.py`、`bundle_resources.py`。
+
+只有 `test_native_synthetic_signed_roundtrip` 要求原生 Apple Silicon macOS 和 Xcode Command Line Tools；Linux 上明确跳过该原生测试，不能据此宣称 macOS 原生验证完成。macOS CI 必须运行这一项，它会编译无游戏内容的最小测试程序，使用与生产打包相同的流程签名 app，解压检查权限、架构、系统最低版本、系统库依赖和签名，随后启动该测试程序。这不代表实际游戏启动成功。
 
 如已核实可打包的内容权利，才可在本机运行 `python3 tools/package.py --profile debug` 创建游戏应用包。macOS 打包要求使用与真实 Mach-O 单一架构相符的原生 Python（ARM64 主机不可用 Rosetta），检查 Mach-O 文件类型、最低 macOS 版本及系统库依赖；最低版本记录到 Info.plist，并不等于该版本已有实机测试。当前最小 app 不包含第三方动态库，因此拒绝 Homebrew、本地构建路径和 @rpath 依赖。
 

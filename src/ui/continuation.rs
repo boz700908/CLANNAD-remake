@@ -75,7 +75,7 @@ static CHECKPOINTS: LazyLock<Vec<Checkpoint>> = LazyLock::new(|| {
 });
 
 const PAGE_SIZE: usize = 6;
-const AFTER_STORY: usize = 37;
+pub(super) const AFTER_STORY: usize = 37;
 const CHAPTER_ROWS: usize = 7;
 const SHEET: Rect = [50., 38., 1180., 644.];
 const LEAF: [u8; 3] = [46, 108, 83];

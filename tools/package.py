@@ -20,6 +20,13 @@ parser.add_argument('--bundle-resource-root', type=Path,
 parser.add_argument('--bundle-audio-helper', type=Path,
                     help='macOS arm64 only: prebuilt helper output from packaging/macos/build-audio-helper.sh (local testing)')
 args=parser.parse_args()
+runtime_notices = list(FONT_NOTICES)
+if args.accessibility:
+    runtime_notices.extend([
+        ('packaging/accessibility/README.zh-CN.txt', '无障碍使用说明.txt'),
+        ('assets/accessibility/NOTICE.txt', 'licenses/CPyMO-FEEDBACK-NOTICE.txt'),
+        ('assets/accessibility/LICENSE.txt', 'licenses/CPyMO-LICENSE.txt'),
+    ])
 from verify_audio_policy import check_source
 check_source(base)
 system=platform.system().lower()
@@ -59,7 +66,7 @@ if system=='darwin':
         subprocess.run(['bash', str(recipe), str(helper)], check=True)
     archive=package_macos(output, source, 'CLANNAD.app',
         dict(CFBundleName='CLANNAD',CFBundleDisplayName='CLANNAD 春日坂道',CFBundleExecutable='clannad-remake',CFBundleIdentifier='org.springhill.clannad-remake',CFBundlePackageType='APPL',CFBundleShortVersionString=release.version,CFBundleVersion=str(release.build),NSHumanReadableCopyright=release.publisher,NSHighResolutionCapable=True),
-        [(base/relative, name_) for relative, name_ in FONT_NOTICES],
+        [(base/relative, name_) for relative, name_ in runtime_notices],
         expected, system_version, check_package,
         (lambda archive: sign_archive(archive, identity)) if identity is not None else None,
         resource_root=resource_root, helper_output=helper,
@@ -86,9 +93,7 @@ if system=='windows':
     shutil.copy2(matching[0],destination)
     package_files.append(destination)
 if args.accessibility:
-    notices=[('packaging/accessibility/README.zh-CN.txt','无障碍使用说明.txt')]
-    notices.extend([('assets/accessibility/NOTICE.txt','licenses/CPyMO-FEEDBACK-NOTICE.txt'),
-                    ('assets/accessibility/LICENSE.txt','licenses/CPyMO-LICENSE.txt')])
+    notices=[]
     if system=='windows':
         notices.extend([('vendor/tolk/LICENSE.txt','licenses/TOLK-LICENSE.txt'),
                         ('vendor/tolk/LICENSE-NVDA.txt','licenses/NVDA-LICENSE.txt'),
@@ -123,7 +128,7 @@ if system=='linux':
 if args.profile=='debug' and system=='linux' and shutil.which('strip'):
     subprocess.run(['strip',str(binary)],check=True)
 # Ship player-facing runtime files and notices; development records stay in Git.
-for relative, name_ in FONT_NOTICES:
+for relative, name_ in runtime_notices:
     destination=output/name_
     destination.parent.mkdir(parents=True,exist_ok=True)
     shutil.copy2(base/relative,destination)

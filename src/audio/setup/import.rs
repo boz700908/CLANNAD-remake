@@ -75,11 +75,11 @@ pub(super) fn store() -> io::Result<PathBuf> {
 pub(super) fn select_current(
     saved: Option<PathBuf>, primary: Option<&Path>, legacy: Option<&Path>,
 ) -> Option<PathBuf> {
-    if let Some(path) = primary.map(|p| p.join("current")).filter(|p| p.is_dir()) {
+    if let Some(path) = primary.and_then(active).filter(|p| p.is_dir()) {
         return Some(path);
     }
     if saved.as_ref().is_none_or(|p| !p.is_dir())
-        && let Some(path) = legacy.map(|p| p.join("current")).filter(|p| p.is_dir())
+        && let Some(path) = legacy.and_then(active).filter(|p| p.is_dir())
     {
         return Some(path);
     }
@@ -90,6 +90,29 @@ pub(super) fn select_current(
 fn private_directory(path: &Path, recursive: bool) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new().recursive(recursive).mode(0o700).create(path)
+}
+
+pub(super) fn active(store: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        super::windows::active(store)
+            .ok()
+            .map(|p| p.canonicalize().unwrap_or(p))
+    }
+    #[cfg(not(windows))]
+    {
+        Some(store.join("current"))
+    }
+}
+pub(crate) fn is_managed(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        super::windows::is_managed(path)
+    }
+    #[cfg(not(windows))]
+    {
+        path.ends_with(Path::new(FOLDER).join("current"))
+    }
 }
 
 fn lock(store: &Path) -> io::Result<File> {
@@ -126,29 +149,48 @@ fn discard_pending(store: &Path) -> io::Result<()> {
     }
 }
 
+pub(super) fn needs_cleanup(store: &Path) -> bool {
+    #[cfg(windows)]
+    if super::windows::stale_slot(store).is_some() {
+        return true;
+    }
+    store.join(STAGING).exists()
+}
 pub(super) fn cleanup(store: &Path) {
-    // Do not create anything on ordinary launches, or touch another live writer's work.
-    if store.join(STAGING).exists()
+    if needs_cleanup(store)
         && let Ok(_lock) = lock(store)
-        && let Err(e) = discard_pending(store)
     {
-        eprintln!("未完成的资源导入暂未清理：{e}");
+        if let Err(e) = discard_pending(store) {
+            eprintln!("未完成的资源导入暂未清理：{e}");
+        }
+        #[cfg(windows)]
+        if let Some(old) = super::windows::stale_slot(store) {
+            let _ = super::windows::remove_unused(&old);
+        }
     }
 }
 
 pub(super) struct Staging {
     store: PathBuf,
     _lock: File,
+    #[cfg(windows)]
+    destination: PathBuf,
 }
 impl Staging {
     pub(super) fn new(store: &Path) -> io::Result<Self> {
         let lock = lock(store)?;
         // Use the canonical store for the published index and rebound provider.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         let canonical = store.canonicalize()?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         let store = canonical.as_path();
         discard_pending(store)?;
+        #[cfg(windows)]
+        let destination = {
+            let dir = super::windows::inactive(store)?;
+            super::windows::remove_unused(&dir)?;
+            dir
+        };
         #[cfg(target_os = "macos")]
         private_directory(&store.join(STAGING), false)?;
         #[cfg(not(target_os = "macos"))]
@@ -156,13 +198,22 @@ impl Staging {
         Ok(Self {
             store: store.to_owned(),
             _lock: lock,
+            #[cfg(windows)]
+            destination,
         })
     }
     pub(super) fn path(&self) -> PathBuf {
         self.store.join(STAGING)
     }
     pub(super) fn destination(&self) -> PathBuf {
-        self.store.join("current")
+        #[cfg(windows)]
+        {
+            self.destination.clone()
+        }
+        #[cfg(not(windows))]
+        {
+            self.store.join("current")
+        }
     }
     #[cfg(any(not(target_os = "macos"), test))]
     pub(super) fn publish(self) -> io::Result<()> {
@@ -173,36 +224,45 @@ impl Staging {
     // Recheck cancellation/request validity after the potentially slow syncs,
     // immediately before the atomic publication commit point.
     pub(super) fn publish_checked(&self, check: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        let src = self.path();
-        let dst = self.destination();
-        File::open(&src)?.sync_all()?;
-        let parent = File::open(&self.store)?;
-        parent.sync_all()?;
-        check()?;
-        #[cfg(target_os = "macos")]
-        publish_macos(&parent, &dst)?;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         {
-            if dst.try_exists()? {
-                #[cfg(target_os = "linux")]
-                rustix::fs::renameat_with(
-                    rustix::fs::CWD,
-                    &src,
-                    rustix::fs::CWD,
-                    &dst,
-                    rustix::fs::RenameFlags::EXCHANGE,
-                )?;
-                #[cfg(not(target_os = "linux"))]
-                return Err(io::Error::other("此平台尚未接入替换已导入资源"));
-            } else {
-                fs::rename(src, dst)?;
+            check()?;
+            super::windows::publish(&self.store, &self.path(), &self.destination)
+        }
+        #[cfg(not(windows))]
+        {
+            let src = self.path();
+            let dst = self.destination();
+            File::open(&src)?.sync_all()?;
+            let parent = File::open(&self.store)?;
+            parent.sync_all()?;
+            check()?;
+            #[cfg(target_os = "macos")]
+            publish_macos(&parent, &dst)?;
+            #[cfg(not(target_os = "macos"))]
+            {
+                if dst.try_exists()? {
+                    #[cfg(target_os = "linux")]
+                    rustix::fs::renameat_with(
+                        rustix::fs::CWD,
+                        &src,
+                        rustix::fs::CWD,
+                        &dst,
+                        rustix::fs::RenameFlags::EXCHANGE,
+                    )?;
+                    #[cfg(not(target_os = "linux"))]
+                    return Err(io::Error::other("此平台尚未接入替换已导入资源"));
+                } else {
+                    fs::rename(src, dst)?;
+                }
             }
+            // The rename is the commit point. A late sync error cannot undo that rename.
+            if let Err(error) = parent.sync_all() {
+                eprintln!("资源已启用，但系统未确认目录已写入磁盘：{error}");
+            }
+            Ok(())
+
         }
-        // The rename is the commit point. A late sync error cannot undo that rename.
-        if let Err(error) = parent.sync_all() {
-            eprintln!("资源已启用，但系统未确认目录已写入磁盘：{error}");
-        }
-        Ok(())
     }
 }
 /// Darwin RENAME_SWAP is an atomic exchange: current never disappears, and a
@@ -246,6 +306,14 @@ pub(super) struct Input {
 
 pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) -> io::Result<()> {
     let folder = stage.path();
+    #[cfg(windows)]
+    {
+        let remaining: u64 = files.iter().map(|f| f.stamp.bytes).sum();
+        if super::windows::available_space(&folder)? < remaining {
+            return Err(io::Error::new(io::ErrorKind::StorageFull,
+                format!("remake 所在磁盘空间不足，还需要 {} MiB。", remaining.div_ceil(1 << 20))));
+        }
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let remaining: u64 = files
@@ -440,7 +508,7 @@ mod tests {
         fs::write(stage.path().join("track"), b"new fixture").unwrap();
         let result = stage.publish_checked(|| Err(io::ErrorKind::Interrupted.into()));
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
-        assert_eq!(fs::read(store.join("current/track")).unwrap(), b"old fixture");
+        assert_eq!(fs::read(active(&store).unwrap().join("track")).unwrap(), b"old fixture");
         assert!(Staging::new(&store).is_err(), "writer lock must remain held");
         drop(stage);
         assert!(!store.join(STAGING).exists());
@@ -479,7 +547,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
         drop(writer);
         assert!(!store.join(STAGING).exists());
-        assert_eq!(fs::read(store.join("current/track")).unwrap(), b"old");
+        assert_eq!(fs::read(active(&store).unwrap().join("track")).unwrap(), b"old");
         fs::create_dir(store.join(STAGING)).unwrap();
         fs::write(store.join(".partial/track"), b"interrupted").unwrap();
         cleanup(&store);
@@ -487,7 +555,7 @@ mod tests {
         let retry = Staging::new(&store).unwrap();
         fs::write(retry.path().join("track"), b"new").unwrap();
         retry.publish().unwrap();
-        assert_eq!(fs::read(store.join("current/track")).unwrap(), b"new");
+        assert_eq!(fs::read(active(&store).unwrap().join("track")).unwrap(), b"new");
         assert!(!store.join(STAGING).exists());
         fs::remove_dir_all(store).unwrap();
     }

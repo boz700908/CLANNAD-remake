@@ -2,6 +2,9 @@
 //! Optionally import verified containers into the game directory.
 mod background;
 mod import;
+#[cfg(windows)]
+pub(in crate::audio) mod windows;
+pub(crate) use import::is_managed as is_imported_audio_directory;
 pub use background::BackgroundImport;
 mod index;
 mod startup;
@@ -119,7 +122,7 @@ pub(crate) fn invalidate(config: &Path, source: &Path) {
 pub fn startup_directory(saved: Option<PathBuf>) -> Option<PathBuf> {
     if saved
         .as_ref()
-        .is_none_or(|p| p.ends_with(Path::new(import::FOLDER).join("current")))
+        .is_none_or(|p| import::is_managed(p))
     {
         let store = import::store().ok();
         // Preserve previous imports for reading, without writing into the app
@@ -135,7 +138,7 @@ pub fn startup_directory(saved: Option<PathBuf>) -> Option<PathBuf> {
 
 pub fn clean_interrupted_import() {
     if let Ok(store) = import::store()
-        && store.join(import::STAGING).exists()
+        && import::needs_cleanup(&store)
     {
         std::thread::spawn(move || import::cleanup(&store));
     }
@@ -538,7 +541,7 @@ fn run_check(
     next.seal_current();
     save_index(cache_path, &cache, &next);
     let plan = destination
-        .filter(|store| store.join("current").canonicalize().ok().as_ref() != Some(&root))
+        .filter(|store| import::active(store).and_then(|p| p.canonicalize().ok()).as_ref() != Some(&root))
         .map(|store| background::Plan {
             store: store.to_owned(),
             source: root.clone(),
@@ -1174,13 +1177,16 @@ mod tests {
             verified.sources.opening_audio,
             sources::OpeningAudio::Silent
         );
-        let imported = verified
-            .plan
-            .unwrap()
-            .copy(&cancel, &base.join("config.json"))
-            .unwrap();
+        let plan = verified.plan.unwrap();
+        let config = base.join("config.json");
+        remember(&config, &plan.source, true).unwrap();
+        let imported = plan.copy(&cancel, &config).unwrap();
         assert_eq!(imported.opening_audio, sources::OpeningAudio::Silent);
-        let live = store.join("current");
+        let live = import::active(&store).unwrap();
+        let saved = remembered(&config).unwrap().unwrap();
+        assert_eq!(saved.original_directory.canonicalize().unwrap(), live.canonicalize().unwrap());
+        assert!(!saved.import_requested);
+        assert_eq!(Index::load(&live.join(INDEX_FILE)).source, Some(live.clone()));
         assert_eq!(
             fs::read(live.join("OP00_HIGH.wmv")).unwrap(),
             b"no audio stream"

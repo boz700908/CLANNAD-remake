@@ -121,6 +121,18 @@ python3 tools/package.py --profile release --accessibility --signing-config /act
 
 普通版的 cargo 与打包命令都去掉无障碍参数。应用自签、CMS 完整性签名、Apple Developer 签名和公证是不同检查。个人素材/helper 打包选项不用于公开发行。
 
+### Python 打包测试的宿主要求
+
+`tools/test_macos_bundle.py` 应在 Linux 或原生 macOS 上从仓库根目录运行：
+
+```bash
+python3 -B -m unittest discover -s tools -p test_macos_bundle.py -v
+```
+
+需要 Python 3.11+、`unzip` 和支持 Unix 权限、符号链接、硬链接、`fcntl.flock` 的本地文件系统；Ubuntu/Debian 安装 `python3 unzip` 即可运行合成夹具，不要求 FFmpeg、Rust 构建产物或原版游戏。Windows Python 直接运行这组测试会因执行位和 `fcntl` 缺失失败，不能将这种失败计为通过，也不要修改生产权限检查来适应错误宿主。使用 Linux CI、原生 macOS 或隔离的 Linux 容器/WSL Linux 文件系统；临时输出保留在 Linux 文件系统。
+
+Linux 只执行合成打包事务，原生 Apple Silicon 签名往返测试会明确标为跳过。该项须另在 macOS 和 Xcode Command Line Tools 环境执行，Linux 成功不能代替原生结果。不要把所有 `tools/test_*.py` 都视为任意宿主可运行；按对应平台工作流选择测试组，并分别记录宿主、通过、失败和原生检查未完成的项目。详见 [macOS 构建指南](../packaging/macos/README.md#应用包结构检查)。
+
 ## iOS：ios_platform
 
 需要完整 Xcode 和 iPhoneOS SDK（仅 Command Line Tools 不够）、Python 3.11+、Rust、Node.js/npm、Bash、GNU make、curl、xz、sevenzip、openssl。独立工作流的媒体工具配置如下：

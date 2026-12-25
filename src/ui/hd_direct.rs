@@ -359,6 +359,15 @@ mod tests {
         }
         assert!(ui.buttons.iter().all(|button| button.semantic.as_ref().is_some_and(|(id, _)| id.starts_with("hd/help/"))));
         assert!(ui.panel.sliders.is_empty());
+        if cfg!(feature = "accessibility") {
+            assert_eq!(ui.accessibility.navigation_focus(), Some("hd/help/0"));
+            for (index, &(text, _)) in HELP_TEXT.iter().enumerate() {
+                let id = format!("hd/help/{index}");
+                let target = ui.accessibility.targets().iter()
+                    .find(|target| target.id == id).expect("guide paragraph is unreachable");
+                assert_eq!(target.name, text);
+            }
+        }
 
         // Underlying controls and clicks on the infographic cannot activate.
         ui.perform(Action::SettingsTab(3));
@@ -381,6 +390,14 @@ mod tests {
         ui.pointer_moved((CLOSE_RECT[0] + 10., CLOSE_RECT[1] + 10.));
         ui.mouse_released(MouseButton::Left, &[]);
         assert!(!ui.hd_import.help);
+        if cfg!(feature = "accessibility") {
+            ui.perform(Action::HdHelp);
+            ui.frame();
+            assert_eq!(ui.accessibility.navigation_focus(), Some("hd/help/0"));
+            ui.accessibility_focus("hd/help/close");
+            ui.key_pressed(&Key::Named(NamedKey::Enter));
+            assert!(!ui.hd_import.help, "the focused close button did not activate");
+        }
         ui.perform(Action::HdHelp);
         ui.key_pressed(&Key::Named(NamedKey::Escape));
         assert!(!ui.hd_import.help);

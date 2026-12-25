@@ -44,7 +44,8 @@ pub const CONFIRM_TEXTURE: usize = GAMEPAD_TEXTURE + 1;
 pub const HD_HELP_TEXTURE: usize = CONFIRM_TEXTURE + 1;
 pub const HILL_ENVIRONMENT_TEXTURE: usize = HD_HELP_TEXTURE + 1;
 pub(crate) const EDIT_PREVIEW_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
-pub const TV_ENDING_TEXTURE: usize = EDIT_PREVIEW_TEXTURE + 1;
+pub(crate) const SAVE_BOOKS_TEXTURE: usize = EDIT_PREVIEW_TEXTURE + 1;
+pub const TV_ENDING_TEXTURE: usize = SAVE_BOOKS_TEXTURE + 1;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
     ChevronDown = 2,
@@ -675,6 +676,7 @@ impl Renderer {
         debug_assert_eq!(texture_bytes.len(), HILL_ENVIRONMENT_TEXTURE);
         texture_bytes.push(Some(AssetData::Embedded(include_bytes!("../assets/cinematics/hill/environment.png"))));
         texture_bytes.push(None); // Only used by the editor's pending preview.
+        texture_bytes.push(Some(AssetData::Embedded(include_bytes!("../assets/ui/saves/books.png"))));
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
         texture_bytes.extend(clannad_remake::movies::TV_FILM.pictures.iter().copied().map(|bytes| Some(AssetData::Embedded(bytes))));
         let textures = textures::TextureCache::new(layout, sampler, texture_bytes, hd_sources)?;

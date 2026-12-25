@@ -53,6 +53,25 @@ class Draft:
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_standalone_macos_uses_the_pinned_source_version_without_release_tag(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            (source / "Cargo.toml").write_text(
+                '[package]\nversion="2.2.1"\nauthors=["Murongxin"]\n', encoding="utf-8")
+            (source / "dist").mkdir()
+            archive = source / "dist" / release.expected_original("v2.2.1", "macos-arm64")
+            archive.write_bytes(b"signed fixture archive")
+            output = source / "github-output"
+            env = {"RELEASE_PLATFORM": "macos-arm64", "GITHUB_OUTPUT": str(output),
+                   "RELEASE_SOURCES": json.dumps([{"platform": "macos-arm64", "sha": "a" * 40}])}
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(release, "prepare_signing", return_value="fixture-signing.json"), \
+                    patch.object(release, "run", return_value=subprocess.CompletedProcess([], 0, "a" * 40)), \
+                    patch.object(release, "package_archive") as package:
+                release.build(source, source / "packages")
+                package.assert_called_once_with(archive, source / "packages", "v2.2.1", "macos-arm64")
+                self.assertEqual(output.read_text(encoding="utf-8"), "tag=v2.2.1\n")
+
     def test_release_notes_match_version_and_packaged_platforms(self):
         sources = [dict(platform=platform, branch=branch, sha="a" * 40)
                    for platform, (branch, _) in release.PLATFORMS.items()]
