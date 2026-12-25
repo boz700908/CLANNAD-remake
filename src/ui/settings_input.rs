@@ -365,6 +365,7 @@ impl Ui {
                 self.settings.show_date = d.show_date;
                 self.settings.clean_reading = d.clean_reading;
                 self.settings.audio.continue_voice = d.audio.continue_voice;
+                self.settings.accessibility_wait_for_voice = d.accessibility_wait_for_voice;
             }
             ResetScope::Page(2) => {
                 self.settings.audio.volumes = d.audio.volumes;

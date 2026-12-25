@@ -1371,6 +1371,7 @@ mod tests {
     #[test]
     fn large_cards_use_previews_and_only_the_inspected_scene_is_preloaded() {
         let (mut ui, dir) = super::super::tests::temporary_ui("timeline-previews");
+        let before = ui.director.snapshot();
         ui.settings.hide_spoilers = false;
         ui.perform(Action::Open(View::Timeline));
         let (node, artwork) = MAP

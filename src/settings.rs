@@ -19,6 +19,7 @@ pub struct Settings {
     pub window_opacity: f32,
     pub show_date: bool,
     pub clean_reading: bool,
+    pub accessibility_wait_for_voice: bool,
     pub skip_unread: bool,
     pub mark_choices: bool,
     pub hide_spoilers: bool,
@@ -46,6 +47,7 @@ impl Default for Settings {
             window_opacity: 0.86,
             show_date: true,
             clean_reading: false,
+            accessibility_wait_for_voice: true,
             skip_unread: false,
             mark_choices: true,
             hide_spoilers: true,
@@ -131,6 +133,14 @@ pub struct ReadProgress {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn voice_wait_setting_migrates_and_round_trips_without_losing_opt_out() {
+        let default: Settings = serde_json::from_str("{}").unwrap();
+        assert!(default.accessibility_wait_for_voice);
+        let settings: Settings = serde_json::from_str(r#"{"accessibility_wait_for_voice":false}"#).unwrap();
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(!restored.accessibility_wait_for_voice);
+    }
     use super::*;
     #[test]
     fn spoiler_protection_defaults_on_and_respects_explicit_opt_out() {

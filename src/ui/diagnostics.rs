@@ -992,6 +992,7 @@ mod tests {
         assert!(text.contains("result=text_revealed"));
         let original = ui
             .diagnostics
+            .as_ref().expect("verbose diagnostics must own its active logger")
             .audio_sources
             .get(&track.asset)
             .map(String::as_str)

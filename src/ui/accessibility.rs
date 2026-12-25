@@ -434,16 +434,36 @@ mod tests {
         for _ in 0..20 {
             ui.menu.tick(50, true);
             let frame = ui.frame();
-            saw_outgoing |= frame.text.iter().any(|text| text.id.starts_with("menu_outgoing_"));
-            assert!(!ui.accessibility.targets.iter().any(|target| target.id.contains("menu_outgoing_")));
+            saw_outgoing |= frame
+                .text
+                .iter()
+                .any(|text| text.id.starts_with("menu_outgoing_"));
+            assert!(
+                !ui.accessibility
+                    .targets
+                    .iter()
+                    .any(|target| target.id.contains("menu_outgoing_"))
+            );
+            assert_eq!(
+                frame.accessible_modal_start,
+                frame.text.iter().position(|text| text.id == "reset_heading"),
+                "modal ownership must track the current text even during transitions"
+            );
             if !ui.menu.pointer_ready() {
                 assert!(ui.accessibility.targets.is_empty());
                 continue;
             }
-            let start = frame.accessible_modal_start.expect("modal boundary was lost in menu cache");
+            let start = frame
+                .accessible_modal_start
+                .expect("modal boundary was lost in menu cache");
             saw_modal = true;
             assert_eq!(frame.text[start].id, "reset_heading");
-            assert!(ui.accessibility.targets.iter().all(|target| target.id.starts_with("confirm/")));
+            assert!(
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .all(|target| target.id.starts_with("confirm/"))
+            );
             assert_eq!(ui.accessibility.focus.as_deref(), Some("confirm/false"));
         }
         assert!(saw_modal && saw_outgoing);
@@ -2317,10 +2337,7 @@ mod tests {
     #[test]
     fn accessibility_art_style_confirm_and_arrows_share_the_same_field() {
         let (mut ui, path) = temporary_ui("a11y-art-style");
-        // Exercise cancelling the asynchronous scan. A system folder picker
-        // owns keyboard input until it returns; its isolation is tested in
-        // native_input instead of cancelling it through the covered page.
-        ui.artwork_directory(Some(&path));
+        // Configure the native handoff directory and exercise its cancellable scan.
         ui.settings.no_window_animation = true;
         ui.resume_artwork(&path);
         ui.perform(Action::Open(View::Settings));
@@ -3131,6 +3148,7 @@ impl Ui {
             S::BgmDucking => "配音时降低音乐",
             S::MuteUnfocused => "失焦静音",
             S::ContinueVoice => "换句后继续配音",
+            S::WaitForVoice => "朗读正文前等待配音",
             S::CharacterEnabled(i) => return format!("角色{}语音", i + 1),
             S::AutoSpeed(_) => "自动阅读速度",
             S::TransitionSpeed(_) => "演出速度",
@@ -3263,7 +3281,9 @@ impl Ui {
                 || voice.is_some_and(|id| {
                     self.deferred_voice.as_deref() == Some(id) || self.audio.speaking_clip(id)
                 });
-            if !waiting {
+            if (!self.settings.accessibility_wait_for_voice || !waiting)
+                && !(self.automatic && self.accessibility.output.speech.busy())
+            {
                 self.accessibility.body_read = true;
                 self.accessibility.answer(text);
             }
