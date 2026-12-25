@@ -180,6 +180,7 @@ pub enum Signal {
 #[derive(Clone)]
 pub struct Button {
     pub enabled: bool,
+    pub(crate) focusable: bool,
     pub rect: Rect,
     pub action: Action,
     semantic: Option<(String, String)>,
@@ -188,22 +189,51 @@ impl Button {
     fn new(rect: Rect, action: Action) -> Self {
         Self {
             enabled: true,
+            focusable: true,
             rect,
             action,
+            // Resolve the name with the actual frame text. Explicit names are
+            // reserved for image-only controls and grouped semantics.
             semantic: None,
         }
     }
     fn named(id: impl Into<String>, name: impl Into<String>, rect: Rect, action: Action) -> Self {
         Self {
             enabled: true,
+            focusable: true,
             rect,
             action,
             semantic: Some((id.into(), name.into())),
         }
     }
+    fn captioned(
+        id: impl Into<String>,
+        rect: Rect,
+        action: Action,
+        text: &mut crate::render::Text,
+    ) -> Self {
+        let id = id.into();
+        text.accessible_owner = Some(id.clone());
+        Self::named(id, text.value.clone(), rect, action)
+    }
+    fn pointer_area(rect: Rect, action: Action) -> Self {
+        let mut button = Self::new(rect, action);
+        button.focusable = false;
+        button
+    }
+    fn add_caption(&mut self, text: &mut crate::render::Text) {
+        if let Some((id, name)) = &mut self.semantic {
+            text.accessible_owner = Some(id.clone());
+            if !text.value.trim().is_empty() && !name.contains(&text.value) {
+                name.push('，');
+                name.push_str(&text.value);
+            }
+        }
+    }
     fn disabled(id: impl Into<String>, name: impl Into<String>, rect: Rect) -> Self {
         Self {
             enabled: false,
+            focusable: true,
             rect,
             action: Action::Ignore,
             semantic: Some((id.into(), name.into())),

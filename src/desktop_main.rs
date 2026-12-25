@@ -165,9 +165,7 @@ impl App {
                     events.exit();
                 }
             }
-            WindowEvent::Ime(Ime::Commit(text)) => setup.insert(text),
-            WindowEvent::Ime(Ime::Preedit(text, _)) => setup.preedit(text.clone()),
-            WindowEvent::Ime(Ime::Disabled) => setup.preedit(String::new()),
+            WindowEvent::Ime(_) => {},
             WindowEvent::MouseWheel { delta, .. } => setup.wheel(match delta {
                 MouseScrollDelta::LineDelta(_, y) => *y,
                 MouseScrollDelta::PixelDelta(p) => (p.y / 30.) as f32,

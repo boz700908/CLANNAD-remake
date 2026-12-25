@@ -216,7 +216,7 @@ impl Export {
             format!("{:x}", hash.finalize()) == SCENE_HASH,
             "当前只支持已验证的 Steam 中文版，场景版本不同"
         );
-        let art = Pack::open(&source.root.join("g00"))?;
+        let art = Pack::open(&source.root.join("g00"), &std::sync::atomic::AtomicBool::new(false))?;
         let template = source
             .slot_files()?
             .iter()

@@ -4,7 +4,7 @@ use crate::{
     audio::setup::{self, Event, Job, LABELS, Progress, Verified},
     render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE, TextStyle},
 };
-use std::{path::PathBuf, time::{Duration, Instant}};
+use std::{path::PathBuf, time::Instant};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 const PATH_LABEL: &str = "原版游戏位置";
@@ -70,8 +70,6 @@ pub struct State {
     started: Instant,
     tick: Instant,
     progress: Progress,
-    interactive_check: bool,
-    opening_notice_until: Option<Instant>,
     silent: bool,
     busy: bool,
     searching: bool,
@@ -151,8 +149,6 @@ impl State {
             started: Instant::now(),
             tick: Instant::now(),
             progress: Progress::default(),
-            interactive_check: false,
-            opening_notice_until: None,
             silent: false,
             busy: false,
             searching: false,
@@ -175,14 +171,10 @@ impl State {
         state
     }
     fn start(&mut self, root: Option<PathBuf>, interactive: bool) {
-        self.interactive_check = interactive;
-        self.opening_notice_until = None;
         self.silent = !interactive && root.is_some() && !self.force && !self.import_audio;
-        self.worker = Some(if self.silent {
-            setup::startup_check(root, self.force, self.import_audio, &self.config)
-        } else {
-            setup::check(root, self.force, self.import_audio, Some(&self.config))
-        });
+        // iOS uses the full official check for both automatic and manual entry.
+        // Do not import the macOS-only receipt/optional opening-audio policy.
+        self.worker = Some(setup::check(root, self.force, self.import_audio, Some(&self.config)));
         self.busy = true;
         self.searching = false;
         self.progress = Progress {
@@ -256,15 +248,6 @@ impl State {
         self.tick = Instant::now();
         let target = if self.help { 1. } else { 0. };
         self.help_amount += (target - self.help_amount).clamp(-dt / 0.24, dt / 0.24);
-        // Keep the result readable on manual import only. Leave Finished queued
-        // so changing the directory or cancelling still discards the old job.
-        if self.progress.opening_failed
-            && self
-                .opening_notice_until
-                .is_some_and(|until| self.tick < until)
-        {
-            return None;
-        }
         while let Some(worker) = &self.worker {
             let event = match worker.receiver.try_recv() {
                 Ok(event) => event,
@@ -285,15 +268,6 @@ impl State {
                 Event::Progress(progress) => {
                     self.silent = false;
                     self.progress = progress;
-                    if self.interactive_check
-                        && self.progress.opening_failed
-                        && self.progress.errors.is_empty()
-                        && self.opening_notice_until.is_none()
-                    {
-                        self.progress.message = "片头将静音播放，不影响进入游戏。".into();
-                        self.opening_notice_until = Some(self.tick + Duration::from_secs(2));
-                        return None;
-                    }
                 }
                 Event::Finished(result) => {
                     self.worker = None;
@@ -630,7 +604,7 @@ impl State {
                 } else {
                     "查看检测详情"
                 },
-                self.progress.errors.len()
+                self.progress.errors.len().saturating_add(self.progress.omitted_errors)
             ),
             Control::Quit => "退出游戏".into(),
             Control::Check => "检查目录".into(),
@@ -645,9 +619,6 @@ impl State {
         }
     }
     fn progress_row(&self, index: usize) -> String {
-        if index == 3 && self.progress.opening_failed {
-            return "解析失败".into();
-        }
         let done = self.progress.done[index];
         let total = self.progress.total[index];
         if total > 0 && done == total {
@@ -660,6 +631,9 @@ impl State {
             "等待检查".into()
         }
     }
+    fn omitted_error_summary(&self) -> Option<String> {
+        (self.progress.omitted_errors > 0).then(|| format!("另有 {} 项问题未逐项列出。", self.progress.omitted_errors))
+    }
     fn progress_description(&self) -> String {
         let mut parts = vec![self.progress.message.clone()];
         if self.directory_check_total() > 0 {
@@ -670,10 +644,11 @@ impl State {
         if !self.progress.errors.is_empty() {
             parts.push(format!(
                 "{}项问题。{}",
-                self.progress.errors.len(),
+                self.progress.errors.len().saturating_add(self.progress.omitted_errors),
                 self.progress.errors.join("。")
             ));
         }
+        if let Some(summary) = self.omitted_error_summary() { parts.push(summary); }
         if let Some(warning) = &self.warning {
             parts.push(warning.clone());
         }
@@ -884,7 +859,7 @@ impl State {
             self.help_amount * 218.
         };
         let details = if self.details {
-            self.progress.errors.len().min(128) as f32 * 42. + 12.
+            (self.progress.errors.len().min(128) + usize::from(self.progress.omitted_errors > 0)) as f32 * 42. + 12.
         } else {
             0.
         };
@@ -1041,7 +1016,7 @@ impl State {
                     14.,
                     MUTED,
                 );
-                let opening_failed = index == 3 && self.progress.opening_failed;
+                let unresolved = !self.busy && self.progress.total[index] > self.progress.done[index];
                 let value = self.progress_row(index);
                 text(
                     &mut frame,
@@ -1049,7 +1024,7 @@ impl State {
                     &value,
                     [722., row, 290., 24.],
                     14.,
-                    if opening_failed { [128, 85, 46, 255] } else { MUTED },
+                    if unresolved { [128, 85, 46, 255] } else { MUTED },
                     false,
                 );
                 frame.text.last_mut().unwrap().style.right_aligned = true;
@@ -1098,6 +1073,10 @@ impl State {
                     13.,
                     [128, 85, 46, 255],
                 );
+                section_y += 42.;
+            }
+            if let Some(summary) = self.omitted_error_summary() {
+                frame.text("audio-setup-errors-omitted", summary, [298., section_y, 714., 42.], 13., [128, 85, 46, 255]);
                 section_y += 42.;
             }
             section_y += 12.;
@@ -1177,7 +1156,7 @@ impl State {
                 &mut frame,
                 Control::Check,
                 [884., footer, 128., 44.],
-                if self.progress.opening_failed && self.progress.errors.is_empty() { "正在进入…" } else { "正在检查…" },
+                "正在检查…",
                 true,
                 false,
             );
@@ -1448,44 +1427,49 @@ pub(super) fn text(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn opening_failure_is_visible_before_automatic_entry() {
+    fn opening_failure_stays_visible_and_does_not_enter_or_remember_the_directory() {
         let root = std::env::temp_dir().join(format!("clannad-op-ui-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
         let config = root.join("config.json");
         let mut state = State::new(config.clone(), None, false, true);
         state.set_input(root.to_string_lossy().into_owned());
         state.busy = true;
-        state.interactive_check = true;
         let (sender, receiver) = std::sync::mpsc::channel();
-        state.worker = Some(Job {
-            receiver,
-            cancel: Default::default(),
-        });
-        sender
-            .send(Event::Progress(Progress {
-                total: [1; 4],
-                done: [1; 4],
-                opening_failed: true,
-                ..Default::default()
-            }))
-            .ok()
-            .unwrap();
-        sender
-            .send(Event::Finished(Ok(setup::test_verified(root.clone()))))
-            .ok()
-            .unwrap();
+        state.worker = Some(Job { receiver, cancel: Default::default() });
+        let progress = Progress {
+            total: [1; 4], done: [1, 1, 1, 0],
+            message: "资源核验未通过，请展开详情检查缺失、损坏或版本问题。".into(),
+            errors: vec!["片头音轨／OP00：无法解析音轨".into()],
+            ..Default::default()
+        };
+        sender.send(Event::Progress(progress.clone())).unwrap();
+        sender.send(Event::Finished(Err(progress))).ok().unwrap();
         assert!(state.poll().is_none());
         let frame = state.frame(false, None);
-        assert!(
-            frame
-                .text
-                .iter()
-                .any(|t| t.id == "audio-setup-result-3" && t.value == "解析失败")
-        );
-        assert!(!state.failed() && !config.exists());
-        state.opening_notice_until = Some(Instant::now());
-        assert!(state.poll().is_some());
-        assert!(config.exists());
+        assert!(frame.text.iter().any(|t| t.id == "audio-setup-result-3" && t.value == "尚缺 1 项"));
+        assert!(state.failed() && !state.checking());
+        assert!(state.progress_description().contains("片头音轨／OP00：无法解析音轨"));
+        state.details = true;
+        assert!(state.frame(false, None).text.iter().any(|t| t.value.contains("无法解析音轨")));
+        assert!(state.poll().is_none());
+        assert!(!config.exists(), "failed original resources must not be remembered or auto-entered");
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn bounded_error_summary_is_shared_by_visible_details_and_narration() {
+        let mut state = State::new(PathBuf::from("/nonexistent/bounded-setup-errors.json"), None, false, true);
+        state.progress = Progress {
+            errors: vec!["原版文件损坏".into()], omitted_errors: 7,
+            message: "资源核验未通过。".into(), ..Default::default()
+        };
+        state.details = true;
+        let summary = state.omitted_error_summary().unwrap();
+        assert!(state.progress_description().contains("8项问题"));
+        assert!(state.progress_description().contains(&summary));
+        assert!(state.accessible_name(Control::Details).contains("8项问题"));
+        let frame = state.frame(false, None);
+        assert!(frame.text.iter().any(|text| text.id == "audio-setup-errors-omitted" && text.value == summary));
+        assert!(state.page_text.iter().any(|(_, text, _)| text == &summary));
     }
     use super::*;
     #[test]

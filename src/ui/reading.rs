@@ -1,6 +1,6 @@
 //! Dialogue geometry and temporary toolbar. Times here use the UI clock;
 //! the script clock can pause, seek or fast-forward independently.
-use super::{Action, FontTarget, Frame, Ui, View, contains, text::LanguageBlock};
+use super::{Action, FontTarget, Frame, Rect, Ui, View, contains, text::LanguageBlock};
 
 const EDGE_HEIGHT: f32 = 40.;
 const LAYOUT_MS: u64 = 240;
@@ -124,17 +124,20 @@ impl State {
 }
 
 impl Ui {
+    fn reading_edge(&self) -> Rect {
+        let [left, top, width, height] = self.display_bounds;
+        [left, top + height - EDGE_HEIGHT, width, EDGE_HEIGHT]
+    }
     pub(super) fn reveal_reading_controls_at(&mut self, x: f32, y: f32) -> bool {
         if self.view == View::Play && self.settings.clean_reading && !self.hidden
-            && contains(EDGE, (x, y)) {
+            && contains(self.reading_edge(), (x, y)) {
             self.reading.reveal_toolbar();
             true
         } else { false }
     }
     pub(super) fn reading_press(&mut self) -> bool {
         // The controls follow the bottom of the safe viewport, including on 4:3 displays.
-        let [left, top, width, height] = self.display_bounds;
-        let edge = [left, top + height - EDGE_HEIGHT, width, EDGE_HEIGHT];
+        let edge = self.reading_edge();
         if self.view != View::Play
             || self.menu.closing()
             || self.hidden
@@ -388,6 +391,25 @@ mod tests {
         ui.pointer_moved((1340., 700.));
         assert!(ui.reading_press());
         assert_eq!(ui.director.snapshot(), before);
+        std::fs::remove_dir_all(path).ok();
+    }
+
+    #[test]
+    fn accessibility_reveal_uses_the_same_safe_bottom_edge_without_advancing() {
+        let (mut ui, path) = temporary_ui("reading-accessible-safe-edge");
+        ui.settings.clean_reading = true;
+        ui.perform(Action::Jump("hill.question".into()));
+        ui.director.tick(500);
+        let before = ui.director.snapshot();
+        for bounds in [[0., 0., 1280., 720.], [-120., 0., 1520., 720.], [0., 24., 1280., 672.]] {
+            ui.display_bounds = bounds;
+            let [left, top, width, height] = bounds;
+            let point = (left + width - 10., top + height - 10.);
+            assert!(ui.reveal_reading_controls_at(point.0, point.1));
+            assert!(!ui.reveal_reading_controls_at(point.0, top + height + 1.));
+            assert!(!ui.reveal_reading_controls_at(left - 1., point.1));
+            assert_eq!(ui.director.snapshot(), before);
+        }
         std::fs::remove_dir_all(path).ok();
     }
 

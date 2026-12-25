@@ -244,6 +244,7 @@ pub(super) struct State {
     pub(super) disabled: std::collections::HashSet<String>,
     line_changed: bool,
     suspended: bool,
+    external_suspended: bool,
     pub gestures: gesture::Gestures,
     clipboard: clannad_remake::accessibility::clipboard::Clipboard,
     vibration: Option<u32>,
@@ -289,6 +290,7 @@ impl Default for State {
             disabled: Default::default(),
             line_changed: true,
             suspended: false,
+            external_suspended: false,
             gestures: Default::default(),
             clipboard: Default::default(),
             content_epoch: 0,
@@ -341,15 +343,31 @@ mod tests {
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(0));
         ui.frame();
+        let first_tab_controls: Vec<String> = ui.accessibility.targets().iter()
+            .filter(|target| matches!(target.action, Action::SettingsTab(_)))
+            .map(|target| target.id.clone()).collect();
+
+        // Record the real destination default without a pending request. A
+        // reused return button can itself be that default, so it cannot prove
+        // whether a stale request was accepted or discarded.
+        ui.perform(Action::SettingsTab(1));
+        ui.frame();
+        let baseline = ui.accessibility.navigation_focus()
+            .expect("settings destination has no default focus").to_owned();
         let shared = ui.accessibility.targets().iter()
-            .find(|target| matches!(target.action, Action::Back | Action::ReturnFromSettings))
-            .expect("settings has no return control").id.clone();
+            .find(|target| matches!(target.action, Action::SettingsTab(_))
+                && target.id != baseline
+                && first_tab_controls.contains(&target.id))
+            .expect("settings tabs have no shared non-default tab control").id.clone();
+
+        ui.perform(Action::SettingsTab(0));
+        ui.frame();
         ui.accessibility_request_focus(shared.clone());
         ui.perform(Action::SettingsTab(1));
         ui.frame();
         assert!(ui.accessibility.targets().iter().any(|target| target.id == shared));
-        assert_ne!(ui.accessibility.navigation_focus(), Some(shared.as_str()),
-            "a pending request from the old tab claimed a reused control ID");
+        assert_eq!(ui.accessibility.navigation_focus(), Some(baseline.as_str()),
+            "a pending request from the old tab changed the destination default");
         assert!(ui.accessibility.pending_focus.is_none());
         ui.perform(Action::RequestReset(settings_input::ResetScope::All));
         ui.accessibility_request_focus("confirm/true".into());
@@ -3432,21 +3450,24 @@ impl Ui {
                 .any(|button| matches!(button.action, Action::HistoryLanguage(_)));
         // Use the renderer's foreground boundary: popup labels must not absorb
         // text from the covered album, even when their rectangles overlap.
-        let foreground_start = if gallery_picker || history_language_picker {
-            frame.overlay_start.map_or(0, |(_, text)| text)
-        } else {
-            0
-        };
+        let foreground_start = frame.accessible_modal_start.unwrap_or_else(|| {
+            if gallery_picker || history_language_picker {
+                frame.overlay_start.map_or(0, |(_, text)| text)
+            } else {
+                0
+            }
+        });
         self.accessibility.disabled.clear();
         let previous_notice = std::mem::take(&mut self.accessibility.page_notice);
-        if let Some(name) = self.accessibility_body() {
+        let modal = frame.accessible_modal_start.is_some();
+        if !modal && let Some(name) = self.accessibility_body() {
             targets.push(Target {
                 id: "play/body".into(),
                 name,
                 rect: self.accessibility.body_rect.unwrap_or([0.; 4]),
                 action: Action::Advance,
             });
-        } else if self.view == View::Play && self.hidden {
+        } else if !modal && self.view == View::Play && self.hidden {
             targets.push(Target {
                 id: "play/show".into(),
                 name: "显示对话框".into(),
@@ -3568,18 +3589,18 @@ impl Ui {
                 });
             }
         }
-        if self.view == View::History {
+        if self.view == View::History && !modal {
             let mut rows = self.accessibility_history_targets();
             targets.retain(|target| !rows.iter().any(|row| row.id == target.id));
             rows.append(&mut targets);
             targets = rows;
         }
-        if self.view == View::MusicRoom {
+        if self.view == View::MusicRoom && !modal {
             let mut tracks = self.accessibility_music_targets();
             tracks.append(&mut targets);
             targets = tracks;
         }
-        if self.view == View::CgGallery {
+        if self.view == View::CgGallery && !modal {
             let mut groups = self.accessibility_gallery_targets();
             targets.retain(|t| !groups.iter().any(|g| g.id == t.id));
             groups.append(&mut targets);
@@ -3595,7 +3616,7 @@ impl Ui {
                 });
             }
         }
-        if self.view == View::Achievements {
+        if self.view == View::Achievements && !modal {
             let mut rows = self.accessibility_achievement_targets();
             targets.retain(|t| {
                 !matches!(
@@ -3606,7 +3627,7 @@ impl Ui {
             rows.append(&mut targets);
             targets = rows;
         }
-        if self.view == View::Timeline && !self.timeline.accessible_details_open() {
+        if !modal && self.view == View::Timeline && !self.timeline.accessible_details_open() {
             targets.push(Target {
                 id: "timeline/details/empty".into(),
                 name: "当前没有打开的场景详情，请先选择场景并确认查看详情".into(),
@@ -3614,7 +3635,7 @@ impl Ui {
                 action: Action::Ignore,
             });
         }
-        if self.view == View::Timeline {
+        if !modal && self.view == View::Timeline {
             let mut status = Target {
                 id: "timeline/graph/status".into(),
                 name: String::new(),
@@ -3634,7 +3655,7 @@ impl Ui {
                 targets.push(status);
             }
         }
-        if self.view == View::Settings && self.settings_tab == 3 && self.panel.reset.is_none() {
+        if !modal && self.view == View::Settings && self.settings_tab == 3 && self.panel.reset.is_none() {
             for (i, character) in crate::audio::VOICE_CHARACTERS.iter().enumerate() {
                 if !targets
                     .iter()
@@ -3723,6 +3744,7 @@ impl Ui {
                         "tl-results" | "tl-results-count" | "tl-empty-results" | "tl-shield-note"
                     );
                 if scope.ends_with("/confirm")
+                    && !modal
                     && !text.id.starts_with("confirm")
                     && !(self.controller_swap_pending()
                         && matches!(text.id.as_str(), "pc_pad_hint" | "pc_capture_tip"))
@@ -3827,7 +3849,7 @@ impl Ui {
                     return true;
                 }
                 if modal {
-                    id == "panel_heading"
+                    frame.accessible_modal_start.is_some() || id == "panel_heading"
                         || id == "reset_heading"
                         || id.starts_with("confirm")
                         || (self.controller_swap_pending()
@@ -5031,9 +5053,6 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
-            Action::LegacyImport(control) if self.accessibility_legacy_toggle(control).is_some() => {
-                format!("{name}，{}", if self.accessibility_legacy_toggle(control).unwrap() { "已选中" } else { "未选中" })
-            }
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {
