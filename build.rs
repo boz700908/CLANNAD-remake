@@ -128,7 +128,13 @@ struct WindowsPack {
 impl WindowsPack {
     fn new() -> Self {
         let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-        println!("cargo:rustc-env=CLANNAD_BUILD_DIR={}", out.parent().unwrap().file_name().unwrap().to_str().unwrap());
+        // Cargo supports both build/package-hash/out and build/package/hash/out.
+        // Record only the profile-relative path; no developer path goes into the loader.
+        let profile = out.ancestors()
+            .find(|directory| directory.file_name().is_some_and(|name| name == "build"))
+            .and_then(Path::parent).expect("Cargo build profile");
+        let relative = out.strip_prefix(profile).expect("profile-relative build output");
+        println!("cargo:rustc-env=CLANNAD_BUILD_OUTPUT={}", relative.display());
         let file = BufWriter::new(fs::File::create(out.join("standard.pak.tmp")).unwrap());
         Self { out, file, digest: Sha256::new(), len: 0 }
     }

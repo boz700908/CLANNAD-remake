@@ -5,12 +5,12 @@ use std::{
     env,
     fs::{File, OpenOptions},
     os::windows::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
+    path::Path,
     sync::LazyLock,
 };
 
 include!(concat!(env!("OUT_DIR"), "/pack_id.rs"));
-const NAME: &str = "standard.pak";
+mod path;
 
 struct Pack {
     map: Mmap,
@@ -18,30 +18,9 @@ struct Pack {
     _file: File,
 }
 
-fn pack_path(directory: &Path) -> Result<PathBuf> {
-    let portable = directory.join(NAME);
-    if portable.try_exists()? {
-        return Ok(portable);
-    }
-    // cargo run/test keep build-script outputs under the active profile.
-    let profile = if directory.ends_with("deps") {
-        directory.parent().unwrap_or(directory)
-    } else {
-        directory
-    };
-    if profile.join(".cargo-lock").is_file() {
-        return Ok(profile
-            .join("build")
-            .join(env!("CLANNAD_BUILD_DIR"))
-            .join("out")
-            .join(NAME));
-    }
-    Ok(portable)
-}
-
 fn open() -> Result<Pack> {
     let exe = env::current_exe()?;
-    let path = pack_path(exe.parent().context("无法定位游戏目录")?)?;
+    let path = path::find(exe.parent().context("无法定位游戏目录")?, Path::new(env!("CLANNAD_BUILD_OUTPUT")))?;
     let file = OpenOptions::new()
         .read(true)
         .share_mode(1 /* FILE_SHARE_READ */)

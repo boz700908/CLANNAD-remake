@@ -1,93 +1,54 @@
-//! The HD artwork row has one entry point until a pack is available.
-use super::settings::SettingChange;
-use super::settings_design::{ACCENT, color, line, rounded_all_corners};
-use super::{Action, Button, Frame, TextStyle, Ui};
-use glyphon::Weight;
+//! Keep optional pack management behind a single, quiet settings row.
+use super::hd_import::{Control, Status, Tier};
+use super::settings_design::{MUTED, color, line, rounded_all_corners};
+use super::{Action, Button, Frame, Ui};
 
 impl Ui {
-    pub(super) fn hd_install_button(&mut self, f: &mut Frame, y: f32, action: Action) {
-        let rect = [375., y, 216., 40.];
-        let (_, _, lift) = self.settings_hover_style(rect);
-        let top = y - lift;
-        let paper = [375., top, 216., 40.];
-        rounded_all_corners(
-            f,
-            paper,
-            color([244, 255, 237], 0.62 + lift * 0.13),
-            20.,
-            0.,
-        );
-        rounded_all_corners(f, paper, color([47, 114, 86], 0.25), 20., 1.);
-        let tint = color([23, 79, 62], 1.);
-        line(f, [420., top + 19.5], [434., top + 19.5], tint);
-        line(f, [427.5, top + 13.], [427.5, top + 27.], tint);
-        f.styled_text(
-            "hd_import",
-            "导入高清素材",
-            [443., top + 8., 130., 29.],
-            17.5,
-            [23, 79, 62, 255],
-            TextStyle {
-                weight: Weight::SEMIBOLD,
-                ..Default::default()
-            },
-        );
-        self.buttons.push(Button::named("hd/import","导入高清素材",rect,action));
-    }
-
-    pub(super) fn hd_status_button(
-        &mut self,
-        f: &mut Frame,
-        y: f32,
-        label: &str,
-        incomplete: bool,
-        action: Action,
-    ) {
+    pub(super) fn draw_hd_entry(&mut self, f: &mut Frame, y: f32, status: Status) {
         let enabled = self.settings.hd_art;
-        self.labeled_settings_toggle(
-            f,
-            "hd_art",
-            [375., y, 96., 40.],
-            if enabled { "开启" } else { "关闭" },
-            enabled,
-            Action::Setting(SettingChange::HdArt),
-        );
-        // Leave separate focus targets for toggling artwork and managing its source.
-        let width: f32 = label
-            .chars()
-            .map(|c| match c {
-                ' ' => 4.,
-                '×' => 12.,
-                '%' => 15.,
-                '·' => 10.,
-                c if c.is_ascii_digit() => 10.,
-                _ => 17.,
-            })
-            .sum();
-        let rect = [472., y, width + 48., 40.];
-        let (_, _, lift) = self.settings_hover_style(rect);
-        let ink = if incomplete {
-            [102, 73, 31, 255]
-        } else {
-            ACCENT
+        // Fit the hit area to the current value and arrow. The title and note are passive.
+        let width = match (enabled, status) {
+            (false, _) | (_, Status::Empty) => 44.,
+            (_, Status::Partial(Tier::Mixed) | Status::Complete(Tier::Mixed)) => 138.,
+            _ => 96.,
         };
-        f.rect([471., y + 12., 1., 16.], color([51, 101, 76], 0.29));
-        f.styled_text(
-            "hd_status",
-            label,
-            [488., y + 9. - lift, width + 12., 28.],
-            16.5,
-            ink,
-            TextStyle {
-                weight: Weight::MEDIUM,
-                ..Default::default()
-            },
+        let left = 375.;
+        let text_x = left + 15.;
+        let x = text_x + width + 6.;
+        let rect = [left, y, x + 21. - left, 40.];
+        let hover = self.settings_hover_amount(rect);
+        if hover > 0. {
+            rounded_all_corners(f, rect, color([248, 255, 244], 0.23 * hover), 8., 0.);
+        }
+        f.text(
+            "hd_quality",
+            status.label(enabled),
+            [text_x, y + 8., width, 28.],
+            17.5,
+            MUTED,
         );
-        let x = 497. + width + lift;
-        let middle = y + 19.5 - lift;
-        let tint = color([ink[0], ink[1], ink[2]], 1.);
-        line(f, [x, middle - 5.], [x + 5., middle], tint);
-        line(f, [x + 5., middle], [x, middle + 5.], tint);
-        self.buttons.push(Button::named("hd/manage",format!("管理高清素材，{label}"),rect,action));
+        if enabled && matches!(status, Status::Partial(_)) {
+            f.text(
+                "hd_incomplete",
+                "部分缺失",
+                [x + 30., y + 10., 92., 26.],
+                15.5,
+                [103, 81, 48, 255],
+            );
+        }
+        let middle = y + 20.;
+        let tint = color([46, 80, 66], 0.65 + 0.30 * hover);
+        line(f, [x, middle - 5.5], [x + 5.5, middle], tint);
+        line(f, [x + 5.5, middle], [x, middle + 5.5], tint);
+        let quality = f.text.iter().position(|text| text.id == "hd_quality").unwrap();
+        let title = f.text.iter().position(|text| text.id == "hd_art_label");
+        let mut button = Button::captioned(
+            "hd/open", rect, Action::Hd(Control::Open), &mut f.text[title.unwrap_or(quality)],
+        );
+        button.add_caption(&mut f.text[quality]);
+        if let Some(note) = f.text.iter_mut().find(|text| text.id == "hd_incomplete") {
+            button.add_caption(note);
+        }
+        self.buttons.push(button);
     }
 }

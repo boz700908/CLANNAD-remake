@@ -17,6 +17,7 @@ use std::{
 #[derive(Clone, Debug)]
 pub enum Control {
     Open,
+    Quality(bool),
     Pick,
     Cancel,
     Page(i32),
@@ -31,7 +32,6 @@ pub(super) struct State {
 
 pub(super) struct Prompt {
     pub status: Status,
-    pub title: &'static str,
     pub detail: String,
     pub sections: Vec<String>,
     pub page: usize,
@@ -69,45 +69,52 @@ impl State {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tier {
+    Double,
+    Mixed,
+    Quad,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Status {
     Empty,
-    Partial,
-    Double,
-    Mixed(usize),
-    Ready,
+    Partial(Tier),
+    Complete(Tier),
 }
 
 impl Status {
     fn from_coverage(c: Coverage) -> Self {
-        if c.installed() == 0 {
-            Self::Empty
-        } else if c.missing() > 0 {
-            Self::Partial
-        } else if c.quad == 0 {
-            Self::Double
-        } else if c.double > 0 {
-            Self::Mixed(100 * c.quad / c.total)
+        let tier = match (c.double, c.quad) {
+            (0, 0) => return Self::Empty,
+            (_, 0) => Tier::Double,
+            (0, _) => Tier::Quad,
+            _ => Tier::Mixed,
+        };
+        if c.missing() > 0 {
+            Self::Partial(tier)
         } else {
-            Self::Ready
+            Self::Complete(tier)
         }
     }
 
-    fn label(self) -> String {
+    pub(super) fn label(self, enabled: bool) -> &'static str {
         match self {
-            Self::Empty => "导入高清素材".into(),
-            Self::Partial => "补充素材".into(),
-            Self::Double => "2× 可升级".into(),
-            Self::Mixed(percent) => format!("混合 · 4× 占 {percent}%"),
-            Self::Ready => "4× 已就绪".into(),
+            Self::Empty => "标准",
+            Self::Partial(_) | Self::Complete(_) if !enabled => "标准",
+            Self::Partial(tier) | Self::Complete(tier) => match tier {
+                Tier::Double => "高清 · 2×",
+                Tier::Mixed => "高清 · 2× / 4×",
+                Tier::Quad => "高清 · 4×",
+            },
         }
     }
 
     pub(super) fn select(self) -> &'static str {
         match self {
-            Self::Empty => "选择资源包",
-            Self::Partial => "补充素材",
-            Self::Double | Self::Mixed(_) => "升级至 4×",
-            Self::Ready => "重新导入",
+            Self::Empty => "导入高清素材",
+            Self::Partial(_) => "补充素材",
+            Self::Complete(Tier::Double | Tier::Mixed) => "升级至 4×",
+            Self::Complete(Tier::Quad) => "重新导入",
         }
     }
 }
@@ -224,37 +231,28 @@ impl Ui {
         let c = pack.coverage();
         let mut sections = Vec::new();
         let status = Status::from_coverage(c);
-        let (title, detail) = match status {
-            Status::Empty => (
-                "导入高清素材",
-                "请选择一个或多个高清素材 ZIP，可混选 2× 和 4×。\n导入完成后会自动开启高清素材。"
-                    .into(),
-            ),
-            Status::Partial => {
-                sections = self.missing_sections(&pack);
-                (
-                    "补充高清素材",
-                    format!("缺少 {} 张高清图，涉及以下章节或场景", c.missing()),
-                )
+        let detail = match status {
+            Status::Empty => {
+                "当前使用标准素材。\n可一次导入多个 2× 或 4× 高清素材包。".into()
             }
-            Status::Mixed(_) | Status::Double => (
-                "升级高清素材",
-                format!(
-                    "还有 {} 张图片可从 2× 升级至 4×。\n请选择一个或多个 4× ZIP，其他图片仍可使用 2×。",
-                    c.double
-                ),
+            Status::Partial(_) => {
+                sections = self.missing_sections(&pack);
+                format!("缺少 {} 张高清图，涉及以下章节或场景", c.missing())
+            }
+            Status::Complete(Tier::Double) => {
+                "已安装完整的 2× 高清素材。\n导入 4× 素材包后，对应图片会优先使用 4×。".into()
+            }
+            Status::Complete(Tier::Mixed) => format!(
+                "已安装的高清素材中，4× 占 {}%。\n还有 {} 张图片可以从 2× 升级至 4×。",
+                100 * c.quad / c.total, c.double
             ),
-            Status::Ready => (
-                "管理高清素材",
-                "已安装完整的 4× 高清素材。\n如需更新或修复，可以重新导入高清素材包。".into(),
-            ),
+            Status::Complete(Tier::Quad) => "已安装完整的 4× 高清素材。".into(),
         };
         self.confirmation.begin_overlay();
         self.panel.focus = None;
         self.buttons.clear();
         self.hd_import.prompt = Some(Prompt {
             status,
-            title,
             detail,
             sections,
             page: 0,
@@ -264,6 +262,17 @@ impl Ui {
     pub(super) fn hd_control(&mut self, control: Control) {
         match control {
             Control::Open => self.open_hd_import(),
+            Control::Quality(enabled) => {
+                if self.hd_import.prompt.as_ref().is_some_and(|p| p.status != Status::Empty)
+                    && !self.settings.original_art
+                    && !self.hd_import.busy()
+                    && self.settings.hd_art != enabled
+                {
+                    self.settings.hd_art = enabled;
+                    self.save_settings();
+                    self.accessibility_control_changed(format!("hd/quality/{enabled}"));
+                }
+            }
             Control::Page(delta) => {
                 if let Some(prompt) = &mut self.hd_import.prompt {
                     let next = (prompt.page as i32 + delta).clamp(0, prompt.page_count() as i32 - 1)
@@ -373,20 +382,6 @@ impl Ui {
         self.draw_hd_entry(f, y, status);
     }
 
-    fn draw_hd_entry(&mut self, f: &mut Frame, y: f32, status: Status) {
-        if status == Status::Empty {
-            self.hd_install_button(f, y, Action::Hd(Control::Open));
-        } else {
-            self.hd_status_button(
-                f,
-                y,
-                &status.label(),
-                status == Status::Partial,
-                Action::Hd(Control::Open),
-            );
-        }
-    }
-
     fn draw_hd_progress(&mut self, f: &mut Frame, y: f32, p: Progress, cancelling: bool) {
         let track = [378., y + 17.5, 216., 5.];
         if p.total == 0 {
@@ -490,18 +485,21 @@ mod tests {
     #[test]
     fn hd_actions_follow_coverage_including_mixed_and_incomplete() {
         for (double, quad, label, button) in [
-            (0, 0, "导入高清素材", "选择资源包"),
-            (4, 1, "补充素材", "补充素材"),
-            (10, 0, "2× 可升级", "升级至 4×"),
-            (3, 7, "混合 · 4× 占 70%", "升级至 4×"),
-            (0, 10, "4× 已就绪", "重新导入"),
+            (0, 0, "标准", "导入高清素材"),
+            (4, 0, "高清 · 2×", "补充素材"),
+            (0, 1, "高清 · 4×", "补充素材"),
+            (4, 1, "高清 · 2× / 4×", "补充素材"),
+            (10, 0, "高清 · 2×", "升级至 4×"),
+            (3, 7, "高清 · 2× / 4×", "升级至 4×"),
+            (0, 10, "高清 · 4×", "重新导入"),
         ] {
             let status = Status::from_coverage(Coverage {
                 total: 10,
                 double,
                 quad,
             });
-            assert_eq!(status.label(), label);
+            assert_eq!(status.label(true), label);
+            assert_eq!(status.label(false), "标准");
             assert_eq!(status.select(), button);
         }
         assert_eq!(
@@ -519,12 +517,7 @@ mod tests {
         ui.perform(Action::SettingsTab(0));
         ui.settings.original_art = false;
         let before = ui.settings.hd_art;
-        if hd_art::available() {
-            ui.perform(Action::Hd(Control::Open));
-        } else {
-            ui.perform(Action::Setting(SettingChange::HdArt));
-            assert_eq!(ui.hd_import.prompt.as_ref().unwrap().title, "导入高清素材");
-        }
+        ui.perform(Action::Hd(Control::Open));
         let frame = ui.frame();
         let prompt = ui.hd_import.prompt.as_ref().unwrap();
         assert!(
@@ -537,7 +530,7 @@ mod tests {
             frame
                 .text
                 .iter()
-                .any(|t| t.id == "hd_import_heading" && t.value == prompt.title)
+                .any(|t| t.id == "hd_import_heading" && t.value == "素材清晰度")
         );
         assert!(ui.buttons.iter().all(|b| matches!(b.action, Action::Hd(_))));
         if prompt.page_count() > 1 {
@@ -566,39 +559,42 @@ mod tests {
         ui.perform(Action::SettingsTab(0));
         ui.menu.tick(1000, false);
         ui.settings.original_art = false;
-        for status in [
-            Status::Empty,
-            Status::Partial,
-            Status::Double,
-            Status::Mixed(70),
-            Status::Ready,
-        ] {
-            let mut f = Frame::default();
-            ui.buttons.clear();
-            ui.draw_hd_entry(&mut f, 332., status);
-            assert!(f.text.iter().any(|t| t.value == status.label()));
-            assert!(!f.text.iter().any(|t| t.value == "重新导入"));
-            let open = ui
-                .buttons
-                .iter()
-                .find(|b| matches!(b.action, Action::Hd(Control::Open)))
-                .unwrap();
-            assert_eq!(open.rect[1], 332.);
-            if status == Status::Empty {
+        for enabled in [false, true] {
+            ui.settings.hd_art = enabled;
+            for status in [
+                Status::Empty,
+                Status::Partial(Tier::Double),
+                Status::Partial(Tier::Mixed),
+                Status::Complete(Tier::Double),
+                Status::Complete(Tier::Mixed),
+                Status::Complete(Tier::Quad),
+            ] {
+                let mut f = Frame::default();
+                ui.buttons.clear();
+                ui.draw_hd_entry(&mut f, 332., status);
+                assert!(f.text.iter().any(|t| t.value == status.label(enabled)));
+                assert_eq!(
+                    f.text.iter().any(|t| t.value == "部分缺失"),
+                    enabled && matches!(status, Status::Partial(_))
+                );
+                assert!(!f.text.iter().any(|t| t.value == status.select()));
                 assert_eq!(ui.buttons.len(), 1);
-                assert_eq!(open.rect, [375., 332., 216., 40.]);
-                assert!(!f.text.iter().any(|t| t.id == "hd_art"));
-            } else {
-                assert_eq!(ui.buttons.len(), 2);
-                let toggle = ui
-                    .buttons
-                    .iter()
-                    .find(|b| matches!(b.action, Action::Setting(SettingChange::HdArt)))
-                    .unwrap();
-                assert!(toggle.rect[0] + toggle.rect[2] <= open.rect[0]);
+                let open = &ui.buttons[0];
+                assert!(matches!(open.action, Action::Hd(Control::Open)));
+                let hit = |x| crate::ui::contains(open.rect, (x, 352.));
+                let value = f.text.iter().find(|t| t.id == "hd_quality").unwrap();
+                assert!(!hit(160.) && !hit(674.));
+                assert!(hit(value.rect[0]) && hit(value.rect[0] + value.rect[2] + 10.));
+                if value.value == "标准" {
+                    assert!(open.rect[2] <= 96.);
+                }
+                if let Some(note) = f.text.iter().find(|t| t.id == "hd_incomplete") {
+                    assert!(!hit(note.rect[0]));
+                }
             }
         }
         let before = ui.frame();
+        assert!(before.text.iter().any(|t| t.value == "素材清晰度"));
         let row = |f: &Frame| {
             f.text
                 .iter()
@@ -609,11 +605,35 @@ mod tests {
         ui.settings.original_art = true;
         let after = ui.frame();
         assert!(!after.text.iter().any(|t| t.id.starts_with("hd_")));
-        assert!(!ui.buttons.iter().any(|b| matches!(
-            b.action,
-            Action::Hd(_) | Action::Setting(SettingChange::HdArt)
-        )));
+        assert!(!ui.buttons.iter().any(|b| matches!(b.action, Action::Hd(_))));
         assert_eq!(row(&before) - row(&after), 48.);
+        let _ = std::fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn empty_library_offers_import_only_inside_the_dialog() {
+        let (mut ui, path) = super::super::tests::temporary_ui("hd-empty");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.menu.tick(1000, false);
+        ui.settings.original_art = false;
+        ui.settings.hd_art = false;
+        ui.hd_import.prompt = Some(Prompt {
+            status: Status::Empty,
+            detail: "当前使用标准素材。".into(),
+            sections: vec![],
+            page: 0,
+        });
+        let frame = ui.frame();
+        assert!(frame.text.iter().any(|t| t.value == "导入高清素材"));
+        assert!(ui.buttons.iter().all(|b| matches!(
+            b.action,
+            Action::Hd(Control::Pick | Control::Cancel)
+        )));
+        ui.perform(Action::Hd(Control::Quality(true)));
+        assert!(!ui.settings.hd_art);
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(ui.hd_import.prompt.is_none() && !ui.hd_import.busy());
         let _ = std::fs::remove_dir_all(path);
     }
 
@@ -623,9 +643,10 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.menu.tick(1000, false);
+        ui.settings.original_art = false;
+        ui.settings.hd_art = false;
         ui.hd_import.prompt = Some(Prompt {
-            status: Status::Ready,
-            title: "管理高清素材",
+            status: Status::Complete(Tier::Quad),
             detail: "已安装完整的 4× 高清素材。".into(),
             sections: vec![],
             page: 0,
@@ -639,6 +660,14 @@ mod tests {
         let done = button(|a| matches!(a, Action::Hd(Control::Cancel)));
         assert!(pick[0] < done[0]);
         assert_eq!(ui.panel.focus, Some(done));
+        let high = button(|a| matches!(a, Action::Hd(Control::Quality(true))));
+        ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+        assert_eq!(ui.panel.focus, Some(high));
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(ui.hd_import.prompt.is_some());
+        assert!(ui.settings.hd_art);
+        assert!(crate::settings::Settings::load(&ui.settings_path).unwrap().hd_art);
+        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(ui.hd_import.prompt.is_none() && !ui.hd_import.busy());
         assert_eq!(ui.view, View::Settings);
@@ -687,7 +716,7 @@ mod tests {
         );
         assert!(!ui.buttons.iter().any(|b| matches!(
             b.action,
-            Action::Setting(SettingChange::HdArt | SettingChange::OriginalArt(true))
+            Action::Setting(SettingChange::OriginalArt(true))
                 | Action::Hd(Control::Open)
         )));
         assert!(

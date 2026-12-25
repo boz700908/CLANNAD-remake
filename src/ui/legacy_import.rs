@@ -1035,9 +1035,17 @@ mod tests {
     #[cfg(feature = "accessibility")]
     #[test]
     fn accessibility_all_transfer_stages_exclude_outer_and_outgoing_layers() {
-        let (mut ui, path) = super::super::tests::temporary_ui("a11y-transfer-layers");
+        for from_extras in [false, true] {
+        let (mut ui, path) = super::super::tests::temporary_ui(&format!("a11y-transfer-layers-{from_extras}"));
         ui.settings.no_window_animation = true;
-        ui.perform(Action::Open(View::LegacyImport));
+        if from_extras {
+            ui.perform(Action::Open(View::Extras));
+            ui.perform(Action::Open(View::LegacyImport));
+        } else {
+            ui.offer_legacy_import();
+        }
+        assert_eq!(ui.legacy_import.first_run, !from_extras);
+        ui.frame();
         let stages = [
             Stage::Home,
             Stage::Editing,
@@ -1063,6 +1071,10 @@ mod tests {
             );
             ui.draw_legacy_import(&mut frame);
             assert!(frame.accessible_modal_start.is_some_and(|start| start > 0));
+            let heading = frame.text.iter().find(|text| text.id == "import.heading").unwrap();
+            assert_eq!(heading.value, ui.legacy_import.layout().0);
+            assert!(frame.accessible_modal_start.unwrap() <= frame.text.iter()
+                .position(|text| text.id == "import.heading").unwrap());
             let mut isolated = Frame::default();
             ui.draw_legacy_import(&mut isolated);
             let ids = |frame: &Frame| frame.text[frame.accessible_modal_start.unwrap()..]
@@ -1106,7 +1118,20 @@ mod tests {
                 );
             }
         }
+        // Upstream distinguishes a first-run offer from the Extras manager.
+        // Back closes the offer, but returns an ordinary subpage to Home.
+        ui.perform(Action::Back);
+        if from_extras {
+            assert_eq!(ui.view, View::LegacyImport);
+            assert!(matches!(ui.legacy_import.stage, Stage::Home));
+            ui.frame();
+            ui.perform(Action::LegacyImport(Control::Close));
+            assert_eq!(ui.view, View::Extras);
+        } else {
+            assert_eq!(ui.view, View::Title);
+        }
         std::fs::remove_dir_all(path).unwrap();
+        }
     }
 
     #[test]
