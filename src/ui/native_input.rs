@@ -14,7 +14,7 @@ pub(super) struct State {
     pending:Option<Pending>,
     synchronous_windows:usize,
     #[cfg(test)]
-    intercept_requests:bool,
+    pub(super) intercept_requests: bool,
 }
 impl State {pub fn active(&self)->bool {self.pending.is_some() || self.synchronous_windows != 0} }
 
@@ -34,7 +34,28 @@ impl Ui {
         self.accessibility_update_suspension();
         self.reset_frame_clock();
     }
+    fn native_input_context(&self, action: &Action) -> bool {
+        let fonts = (self.view == View::Fonts
+            || (self.view == View::Settings && self.settings_tab == 5))
+            && self.panel.reset.is_none()
+            && self.font_color_picker.is_none();
+        match action {
+            Action::Timeline(super::timeline::Control::Search | super::timeline::Control::SearchIcon) =>
+                self.view == View::Timeline,
+            Action::ReviewSearch => self.view == View::Continue
+                && self.review_group == super::continuation::AFTER_STORY,
+            Action::FontSearch => fonts && self.font_dropdown.is_some(),
+            Action::FontSizeInput => fonts,
+            Action::LegacyImport(super::legacy_import::Control::Focus) =>
+                self.native_legacy_path_editable(),
+            _ => false,
+        }
+    }
     fn native_input_spec(&self,action:&Action)->Option<(Target,Dialog)> {
+        if !self.native_input_context(action) {
+            return None;
+        }
+
         use super::timeline::Control as Timeline;
         let (target,title,prompt,value,limit)=match action {
             Action::Timeline(Timeline::Search|Timeline::SearchIcon)=>
@@ -58,7 +79,14 @@ impl Ui {
         // exercise these same production entry points with a queued OS reply.
         #[cfg(test)]
         if !self.native_input.intercept_requests {return false;}
-        let Some((target,dialog))=self.native_input_spec(action) else {return false;};
+        let Some((target, dialog)) = self.native_input_spec(action) else {
+            // A stale text-field action must not fall through into a hidden
+            // inline editor after its page, tab or sheet has been closed.
+            return matches!(action,
+                Action::Timeline(super::timeline::Control::Search | super::timeline::Control::SearchIcon)
+                    | Action::ReviewSearch | Action::FontSearch | Action::FontSizeInput
+                    | Action::LegacyImport(super::legacy_import::Control::Focus));
+        };
         self.clear_held_inputs();
         let focus=self.accessibility.navigation_focus().map(str::to_owned);
         #[cfg(test)]
@@ -322,82 +350,132 @@ mod tests {
     use super::*;
     #[test]
     fn native_input_errors_stay_visible_and_are_read_after_the_restored_focus() {
-        let (mut ui,path)=super::super::tests::temporary_ui("native-input-errors");
-        ui.settings.no_window_animation=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-errors");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(5));
         ui.frame();
-        for answer in [Err("输入窗口已中断，请重试".into()),Ok(Some((u16::from(crate::fonts::MAX_FONT_SIZE)+1).to_string()))] {
-            let original=ui.font_preferences.size(ui.font_edit_target);
+        for answer in [
+            Err("输入窗口已中断，请重试".into()),
+            Ok(Some(
+                (u16::from(crate::fonts::MAX_FONT_SIZE) + 1).to_string(),
+            )),
+        ] {
+            let original = ui.font_preferences.size(ui.font_edit_target);
             ui.accessibility_focus("fonts/size/input");
-            let (target,dialog)=ui.native_input_spec(&Action::FontSizeInput).unwrap();
-            let job=enqueue(dialog);
-            let id=job.id;
-            let focus=ui.accessibility.navigation_focus().map(str::to_owned);
-            ui.native_input.pending=Some(Pending{job,target,view:ui.view,focus});
+            let (target, dialog) = ui.native_input_spec(&Action::FontSizeInput).unwrap();
+            let job = enqueue(dialog);
+            let id = job.id;
+            let focus = ui.accessibility.navigation_focus().map(str::to_owned);
+            ui.native_input.pending = Some(Pending {
+                job,
+                target,
+                view: ui.view,
+                focus,
+            });
             ui.accessibility_update_suspension();
             ui.accessibility.output.take_recorded();
-            complete(id,answer);
+            complete(id, answer);
             ui.poll_native_input();
-            assert_eq!(ui.font_preferences.size(ui.font_edit_target),original);
-            let visible=ui.toast.as_ref().expect("native error must be visible").0.clone();
-            if cfg!(feature="accessibility") {
+            assert_eq!(ui.font_preferences.size(ui.font_edit_target), original);
+            let visible = ui
+                .toast
+                .as_ref()
+                .expect("native error must be visible")
+                .0
+                .clone();
+            if cfg!(feature = "accessibility") {
                 ui.accessibility_test_complete_speech();
-                let spoken:Vec<_>=ui.accessibility.output.take_recorded().into_iter().filter_map(|effect| {
-                    if let clannad_remake::accessibility::Effect::Speak(text)=effect {Some(text)} else {None}
-                }).collect();
-                assert_eq!(spoken.iter().filter(|text|**text==visible).count(),1,"native error was lost or repeated: {spoken:?}");
-                assert_eq!(spoken.last(),Some(&visible),"error interrupted the restored focus");
+                let spoken: Vec<_> = ui
+                    .accessibility
+                    .output
+                    .take_recorded()
+                    .into_iter()
+                    .filter_map(|effect| {
+                        if let clannad_remake::accessibility::Effect::Speak(text) = effect {
+                            Some(text)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    spoken.iter().filter(|text| **text == visible).count(),
+                    1,
+                    "native error was lost or repeated: {spoken:?}"
+                );
+                assert_eq!(
+                    spoken.last(),
+                    Some(&visible),
+                    "error interrupted the restored focus"
+                );
             }
         }
         std::fs::remove_dir_all(path).unwrap();
     }
     #[test]
     fn native_dialog_ownership_is_nested_and_preserves_external_suspension() {
-        let (mut ui,path)=super::super::tests::temporary_ui("native-window-nesting");
-        ui.settings.no_window_animation=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-window-nesting");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.frame();
-        let story=ui.director.snapshot();
+        let story = ui.director.snapshot();
         ui.begin_native_dialog();
         ui.begin_native_dialog();
         assert!(ui.native_window_active());
-        assert_eq!(ui.accessibility.is_suspended(),cfg!(feature="accessibility"));
+        assert_eq!(
+            ui.accessibility.is_suspended(),
+            cfg!(feature = "accessibility")
+        );
         ui.perform(Action::Open(View::Extras));
-        ui.key_pressed(&winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
-        assert_eq!(ui.view,View::Settings);
+        ui.key_pressed(&winit::keyboard::Key::Named(
+            winit::keyboard::NamedKey::Escape,
+        ));
+        assert_eq!(ui.view, View::Settings);
         ui.end_native_dialog();
         assert!(ui.native_window_active());
         ui.accessibility_suspend(true);
         ui.end_native_dialog();
         assert!(!ui.native_window_active());
-        assert_eq!(ui.accessibility.is_suspended(),cfg!(feature="accessibility"));
+        assert_eq!(
+            ui.accessibility.is_suspended(),
+            cfg!(feature = "accessibility")
+        );
         ui.accessibility_suspend(false);
         assert!(!ui.accessibility.is_suspended());
         ui.perform(Action::Open(View::Extras));
-        assert_eq!(ui.view,View::Extras);
-        assert_eq!(ui.director.snapshot(),story);
+        assert_eq!(ui.view, View::Extras);
+        assert_eq!(ui.director.snapshot(), story);
         std::fs::remove_dir_all(path).unwrap();
     }
     #[test]
     fn native_folder_button_keeps_its_picker_owner_until_the_result_is_consumed() {
         use super::super::legacy_import::Control;
-        let (mut ui,path)=super::super::tests::temporary_ui("native-folder-owner");
-        ui.settings.no_window_animation=true;
-        ui.native_input.intercept_requests=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-folder-owner");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
         ui.perform(Action::Open(View::LegacyImport));
         ui.perform(Action::LegacyImport(Control::Import));
         ui.frame();
         ui.perform(Action::LegacyImport(Control::Browse));
         assert!(ui.native_window_active());
-        assert!(ui.native_input.pending.is_none(), "choose folder was replaced by a path editor");
-        assert_eq!(ui.accessibility.is_suspended(),cfg!(feature="accessibility"));
+        assert!(
+            ui.native_input.pending.is_none(),
+            "choose folder was replaced by a path editor"
+        );
+        assert_eq!(
+            ui.accessibility.is_suspended(),
+            cfg!(feature = "accessibility")
+        );
         ui.perform(Action::Back);
-        assert_eq!(ui.view,View::LegacyImport);
-        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+        assert_eq!(ui.view, View::LegacyImport);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while ui.native_window_active() {
             ui.update();
-            assert!(std::time::Instant::now()<deadline,"cancelled picker never returned ownership");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "cancelled picker never returned ownership"
+            );
             std::thread::yield_now();
         }
         ui.frame();
@@ -406,33 +484,39 @@ mod tests {
     }
     #[test]
     fn native_artwork_picker_returns_through_the_game_update_without_consuming_background_input() {
-        use winit::{event::MouseButton,keyboard::{Key,NamedKey}};
-        let (mut ui,path)=super::super::tests::temporary_ui("native-artwork-owner");
-        ui.settings.no_window_animation=true;
+        use winit::{
+            event::MouseButton,
+            keyboard::{Key, NamedKey},
+        };
+        let (mut ui, path) = super::super::tests::temporary_ui("native-artwork-owner");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.frame();
         ui.select_original_art(true);
         assert!(ui.native_window_active());
-        let focus=ui.accessibility.navigation_focus().map(str::to_owned);
-        let cursor=ui.cursor;
-        ui.pointer_moved((1200.,700.));
+        let focus = ui.accessibility.navigation_focus().map(str::to_owned);
+        let cursor = ui.cursor;
+        ui.pointer_moved((1200., 700.));
         ui.mouse_pressed(MouseButton::Left);
-        ui.mouse_released(MouseButton::Left,&[]);
+        ui.mouse_released(MouseButton::Left, &[]);
         ui.wheel(-1.);
         ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
-        assert_eq!(ui.cursor,cursor);
-        assert_eq!(ui.accessibility.navigation_focus(),focus.as_deref());
+        assert_eq!(ui.cursor, cursor);
+        assert_eq!(ui.accessibility.navigation_focus(), focus.as_deref());
         assert!(ui.artwork.native_window_open());
-        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while ui.native_window_active() {
             ui.update();
-            assert!(std::time::Instant::now()<deadline,"artwork picker never returned through update");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "artwork picker never returned through update"
+            );
             std::thread::yield_now();
         }
         assert!(!ui.settings.original_art);
         ui.frame();
         assert!(!ui.accessibility.is_suspended());
-        assert_eq!(ui.accessibility.navigation_focus(),focus.as_deref());
+        assert_eq!(ui.accessibility.navigation_focus(), focus.as_deref());
         std::fs::remove_dir_all(path).unwrap();
     }
     #[test]
@@ -440,10 +524,18 @@ mod tests {
         let (mut ui, path) = super::super::tests::temporary_ui("native-input-template-path");
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::LegacyImport));
-        ui.perform(Action::LegacyImport(super::super::legacy_import::Control::Template));
+        ui.perform(Action::LegacyImport(
+            super::super::legacy_import::Control::Template,
+        ));
         ui.native_input.intercept_requests = true;
-        ui.perform(Action::LegacyImport(super::super::legacy_import::Control::Focus));
-        let pending = ui.native_input.pending.as_ref().expect("template path did not open a standard dialog");
+        ui.perform(Action::LegacyImport(
+            super::super::legacy_import::Control::Focus,
+        ));
+        let pending = ui
+            .native_input
+            .pending
+            .as_ref()
+            .expect("template path did not open a standard dialog");
         let (title, label) = ui.native_legacy_field();
         assert_eq!(pending.job.dialog.title, title);
         assert_eq!(pending.job.dialog.prompt, label);
@@ -455,151 +547,301 @@ mod tests {
     }
     #[test]
     fn native_input_clear_search_reopens_the_standard_transaction() {
-        let (mut ui,path)=super::super::tests::temporary_ui("native-input-clear-search");
-        ui.settings.no_window_animation=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-clear-search");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Timeline));
-        ui.native_input.intercept_requests=true;
+        ui.native_input.intercept_requests = true;
         ui.perform(Action::Timeline(super::super::timeline::Control::Search));
-        let id=ui.native_input.pending.as_ref().unwrap().job.id;
-        complete(id,Ok(Some("古河".into())));
+        let id = ui.native_input.pending.as_ref().unwrap().job.id;
+        complete(id, Ok(Some("古河".into())));
         ui.poll_native_input();
-        assert_eq!(ui.native_timeline_query(),"古河");
+        assert_eq!(ui.native_timeline_query(), "古河");
         assert!(!ui.text_search_active());
-        ui.perform(Action::Timeline(super::super::timeline::Control::EraseQuery));
-        let pending=ui.native_input.pending.as_ref().expect("clear search fell back to the inline editor");
+        ui.perform(Action::Timeline(
+            super::super::timeline::Control::EraseQuery,
+        ));
+        let pending = ui
+            .native_input
+            .pending
+            .as_ref()
+            .expect("clear search fell back to the inline editor");
         assert!(pending.job.dialog.value.is_empty());
         assert!(!ui.text_search_active());
-        complete(pending.job.id,Ok(None));
+        complete(pending.job.id, Ok(None));
         ui.poll_native_input();
         assert!(ui.native_timeline_query().is_empty());
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
         ui.perform(Action::FontSearch);
-        let id=ui.native_input.pending.as_ref().unwrap().job.id;
-        complete(id,Ok(Some("Noto".into())));
+        let id = ui.native_input.pending.as_ref().unwrap().job.id;
+        complete(id, Ok(Some("Noto".into())));
         ui.poll_native_input();
-        assert_eq!(ui.native_font_query(),"Noto");
+        assert_eq!(ui.native_font_query(), "Noto");
         assert!(!ui.native_input.active());
         std::fs::remove_dir_all(path).unwrap();
     }
     #[test]
     fn native_input_freezes_story_and_never_overrides_external_suspension() {
-        let (mut ui,path)=super::super::tests::temporary_ui("native-input-focus-ownership");
-        ui.settings.no_window_animation=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-focus-ownership");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Jump("hill.question".into()));
-        ui.automatic=true;
-        let (target,dialog)=ui.native_input_spec(&Action::FontSearch).unwrap();
-        let job=enqueue(dialog);
-        let id=job.id;
-        ui.native_input.pending=Some(Pending{job,target,view:ui.view,focus:None});
-        ui.accessibility_update_suspension();
-        let before=ui.director.snapshot();
-        let skip=ui.settings.bindings.get(crate::bindings::Shortcut::Skip)[0].clone();
-        let held=super::super::HeldInput::Key(winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::ControlLeft));
-        assert!(!ui.hold_skip_input(&skip,held));
+        ui.automatic = true;
+        // Exercise the shared ownership lifecycle while gameplay is active;
+        // real text fields are tested through their own visible page below.
+        ui.begin_native_dialog();
+        let before = ui.director.snapshot();
+        let skip = ui.settings.bindings.get(crate::bindings::Shortcut::Skip)[0].clone();
+        let held = super::super::HeldInput::Key(winit::keyboard::PhysicalKey::Code(
+            winit::keyboard::KeyCode::ControlLeft,
+        ));
+        assert!(!ui.hold_skip_input(&skip, held));
         assert!(ui.automatic);
-        ui.last_tick=std::time::Instant::now()-std::time::Duration::from_secs(10);
+        ui.last_tick = std::time::Instant::now() - std::time::Duration::from_secs(10);
         ui.update();
-        assert_eq!(ui.director.snapshot(),before);
+        assert_eq!(ui.director.snapshot(), before);
         ui.accessibility_suspend(true);
-        complete(id,Ok(None));
-        ui.poll_native_input();
-        assert_eq!(ui.accessibility.is_suspended(),cfg!(feature="accessibility"));
+        ui.end_native_dialog();
+        assert_eq!(
+            ui.accessibility.is_suspended(),
+            cfg!(feature = "accessibility")
+        );
         ui.accessibility_suspend(false);
         assert!(!ui.accessibility.is_suspended());
-        assert!(ui.hold_skip_input(&skip,held),"normal skip binding stopped working after the dialog");
+        assert!(
+            ui.hold_skip_input(&skip, held),
+            "normal skip binding stopped working after the dialog"
+        );
         ui.clear_held_inputs();
         std::fs::remove_dir_all(path).unwrap();
     }
     #[test]
     fn native_dialog_results_preserve_unicode_cancellation_and_request_identity() {
-        let dialog=Dialog::text("标题","提示","原值".into(),8);
-        let mut job=enqueue(dialog.clone());
-        let id=job.id;
-        complete(id+1000,Ok(Some("不属于本请求".into())));
+        let dialog = Dialog::text("标题", "提示", "原值".into(), 8);
+        let mut job = enqueue(dialog.clone());
+        let id = job.id;
+        complete(id + 1000, Ok(Some("不属于本请求".into())));
         assert!(job.poll().is_none());
-        complete(id,Ok(Some("中文 日本語".into())));
-        assert_eq!(job.poll(),Some(Ok(Some("中文 日本語".into()))));
-        assert_eq!(dialog.value,"原值");
-        let mut number=dialog;number.numeric=true;
+        complete(id, Ok(Some("中文 日本語".into())));
+        assert_eq!(job.poll(), Some(Ok(Some("中文 日本語".into()))));
+        assert_eq!(dialog.value, "原值");
+        let mut number = dialog;
+        number.numeric = true;
         assert!(number.validate("12a".into()).is_err());
         assert!(number.validate("20".into()).is_ok());
     }
     #[test]
     fn native_input_commits_only_its_target_and_cancel_restores_focus_and_navigation() {
-        let (mut ui,path)=super::super::tests::temporary_ui("native-input-transaction");
-        ui.settings.no_window_animation=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-transaction");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(5));
         ui.frame();
-        for accepted in [true,false] {
-            let input=ui.accessibility.targets().iter()
-                .find(|target|matches!(target.action,Action::FontSizeInput))
-                .map(|target|target.id.clone());
-            if cfg!(feature="accessibility") { assert!(input.is_some(),"the visible size field must be navigable"); }
-            if let Some(input)=&input { ui.accessibility_focus(input); }
-            let (target,dialog)=ui.native_input_spec(&Action::FontSizeInput).unwrap();
-            let old=ui.font_preferences.size(ui.font_edit_target);
-            let focus=ui.accessibility.navigation_focus().map(str::to_owned);
-            let job=enqueue(dialog);
-            let id=job.id;
-            ui.native_input.pending=Some(Pending{job,target,view:ui.view,focus:focus.clone()});
+        for accepted in [true, false] {
+            let input = ui
+                .accessibility
+                .targets()
+                .iter()
+                .find(|target| matches!(target.action, Action::FontSizeInput))
+                .map(|target| target.id.clone());
+            if cfg!(feature = "accessibility") {
+                assert!(input.is_some(), "the visible size field must be navigable");
+            }
+            if let Some(input) = &input {
+                ui.accessibility_focus(input);
+            }
+            let (target, dialog) = ui.native_input_spec(&Action::FontSizeInput).unwrap();
+            let old = ui.font_preferences.size(ui.font_edit_target);
+            let focus = ui.accessibility.navigation_focus().map(str::to_owned);
+            let job = enqueue(dialog);
+            let id = job.id;
+            ui.native_input.pending = Some(Pending {
+                job,
+                target,
+                view: ui.view,
+                focus: focus.clone(),
+            });
             ui.accessibility_update_suspension();
             assert!(ui.native_input.active());
             // A refresh of the underlying page must not announce its interim
             // focus before the dialog's saved focus is restored.
-            if cfg!(feature="accessibility") {
-                let interim=ui.accessibility.targets().iter()
-                    .find(|target|Some(&target.id)!=focus.as_ref()).unwrap().id.clone();
-                ui.accessibility_select(interim,false);
+            if cfg!(feature = "accessibility") {
+                let interim = ui
+                    .accessibility
+                    .targets()
+                    .iter()
+                    .find(|target| Some(&target.id) != focus.as_ref())
+                    .unwrap()
+                    .id
+                    .clone();
+                ui.accessibility_select(interim, false);
             }
             ui.accessibility.output.take_recorded();
-            let story=ui.director.snapshot();
-            ui.key_pressed(&winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
-            assert_eq!(ui.view,View::Settings);
-            complete(id,Ok(accepted.then(||"32".into())));
+            let story = ui.director.snapshot();
+            ui.key_pressed(&winit::keyboard::Key::Named(
+                winit::keyboard::NamedKey::Escape,
+            ));
+            assert_eq!(ui.view, View::Settings);
+            complete(id, Ok(accepted.then(|| "32".into())));
             ui.poll_native_input();
             assert!(!ui.native_input.active());
             assert!(!ui.accessibility.is_suspended());
-            assert_eq!(ui.font_preferences.size(ui.font_edit_target),if accepted {32.}else{old});
-            assert_eq!(ui.director.snapshot(),story);
-            assert_eq!(ui.accessibility.navigation_focus(),focus.as_deref());
-            let spoken:Vec<_>=ui.accessibility.output.take_recorded().into_iter().filter_map(|effect| {
-                if let clannad_remake::accessibility::Effect::Speak(text)=effect {Some(text)} else {None}
-            }).collect();
-            if let Some(input)=input {
-                let expected=ui.accessibility.targets().iter().find(|target|target.id==input).unwrap().name.clone();
-                assert_eq!(spoken.len(),1,"dialog return announced an interim or repeated focus: {spoken:?}");
-                assert!(spoken[0].ends_with(&expected),"dialog return announced stale contents: {spoken:?}, expected {expected:?}");
-            } else { assert!(spoken.is_empty(),"ordinary edition spoke accessibility output"); }
+            assert_eq!(
+                ui.font_preferences.size(ui.font_edit_target),
+                if accepted { 32. } else { old }
+            );
+            assert_eq!(ui.director.snapshot(), story);
+            assert_eq!(ui.accessibility.navigation_focus(), focus.as_deref());
+            let spoken: Vec<_> = ui
+                .accessibility
+                .output
+                .take_recorded()
+                .into_iter()
+                .filter_map(|effect| {
+                    if let clannad_remake::accessibility::Effect::Speak(text) = effect {
+                        Some(text)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if let Some(input) = input {
+                let expected = ui
+                    .accessibility
+                    .targets()
+                    .iter()
+                    .find(|target| target.id == input)
+                    .unwrap()
+                    .name
+                    .clone();
+                assert_eq!(
+                    spoken.len(),
+                    1,
+                    "dialog return announced an interim or repeated focus: {spoken:?}"
+                );
+                assert!(
+                    spoken[0].ends_with(&expected),
+                    "dialog return announced stale contents: {spoken:?}, expected {expected:?}"
+                );
+            } else {
+                assert!(
+                    spoken.is_empty(),
+                    "ordinary edition spoke accessibility output"
+                );
+            }
         }
-        for action in [Action::ReviewSearch,Action::FontSearch,Action::Timeline(super::super::timeline::Control::Search),Action::LegacyImport(super::super::legacy_import::Control::Focus)] {
-            let (_,spec)=ui.native_input_spec(&action).expect("every editable entry has a standard dialog");
-            assert!(!spec.title.is_empty()&&!spec.prompt.is_empty()&&!spec.confirm.is_empty());
-        }
+        ui.open_font_browser(FontTarget::Game);
+        let (_, spec) = ui.native_input_spec(&Action::FontSearch).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
+        ui.perform(Action::Open(View::Continue));
+        ui.perform(Action::ReviewGroup(super::super::continuation::AFTER_STORY));
+        let (_, spec) = ui.native_input_spec(&Action::ReviewSearch).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
+        ui.perform(Action::Open(View::Timeline));
+        let (_, spec) = ui.native_input_spec(&Action::Timeline(super::super::timeline::Control::Search)).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(super::super::legacy_import::Control::Template));
+        let (_, spec) = ui.native_input_spec(&Action::LegacyImport(super::super::legacy_import::Control::Focus)).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
     fn native_input_keeps_story_and_other_page_models_untouched_until_confirmed() {
-        let (mut ui,path)=super::super::tests::temporary_ui("native-input-no-leak");
-        ui.settings.no_window_animation=true;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-no-leak");
+        ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
         ui.frame();
-        let story=ui.director.snapshot();
-        let query=ui.native_font_query();
-        let (target,dialog)=ui.native_input_spec(&Action::FontSearch).unwrap();
-        let job=enqueue(dialog);
-        let id=job.id;
-        ui.native_input.pending=Some(Pending{job,target,view:ui.view,focus:None});
+        let story = ui.director.snapshot();
+        let query = ui.native_font_query();
+        let (target, dialog) = ui.native_input_spec(&Action::FontSearch).unwrap();
+        let job = enqueue(dialog);
+        let id = job.id;
+        ui.native_input.pending = Some(Pending {
+            job,
+            target,
+            view: ui.view,
+            focus: None,
+        });
         ui.type_font_query("must-not-leak");
         ui.search_preedit("no".into());
         ui.type_font_size("99");
-        assert_eq!(ui.native_font_query(),query);
-        complete(id,Ok(Some("family query".into())));
+        assert_eq!(ui.native_font_query(), query);
+        complete(id, Ok(Some("family query".into())));
         ui.poll_native_input();
-        assert_eq!(ui.native_font_query(),"family query");
-        assert_eq!(ui.director.snapshot(),story);
+        assert_eq!(ui.native_font_query(), "family query");
+        assert_eq!(ui.director.snapshot(), story);
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn native_input_rejects_old_actions_after_page_tab_and_field_changes() {
+        use super::super::timeline::Control as Timeline;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-stale-context");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
+        for action in [Action::FontSearch, Action::FontSizeInput, Action::ReviewSearch,
+                       Action::Timeline(Timeline::Search), Action::Timeline(Timeline::SearchIcon)] {
+            match &action {
+                Action::FontSearch | Action::FontSizeInput => {
+                    ui.perform(Action::Open(View::Settings));
+                    ui.perform(Action::SettingsTab(5));
+                    ui.open_font_browser(FontTarget::Game);
+                }
+                Action::ReviewSearch => {
+                    ui.perform(Action::Open(View::Continue));
+                    ui.perform(Action::ReviewGroup(super::super::continuation::AFTER_STORY));
+                }
+                _ => { ui.perform(Action::Open(View::Timeline)); }
+            }
+            assert!(ui.native_input_spec(&action).is_some(), "entry was not reachable: {action:?}");
+            ui.perform(Action::Open(View::Extras));
+            let queries = (ui.native_font_query(), ui.native_review_query(), ui.native_timeline_query());
+            ui.perform(action);
+            assert!(!ui.native_input.active());
+            assert!(!ui.text_search_active());
+            assert!(ui.font_size_editor.is_none());
+            assert_eq!(queries, (ui.native_font_query(), ui.native_review_query(), ui.native_timeline_query()));
+        }
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
+        assert!(ui.native_input_spec(&Action::FontSearch).is_some());
+        ui.toggle_font_dropdown(FontTarget::Game);
+        ui.perform(Action::FontSearch);
+        assert!(!ui.native_input.active());
+        assert!(!ui.font_search_active());
+        ui.open_font_browser(FontTarget::Game);
+        ui.perform(Action::SettingsTab(0));
+        for action in [Action::FontSearch, Action::FontSizeInput] {
+            ui.perform(action);
+            assert!(!ui.native_input.active());
+            assert!(!ui.text_search_active());
+            assert!(ui.font_size_editor.is_none());
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn native_input_does_not_reopen_a_closing_legacy_sheet() {
+        use super::super::legacy_import::Control;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-closing-sheet");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(Control::Template));
+        let stale_focus = Action::LegacyImport(Control::Focus);
+        assert!(ui.native_input_spec(&stale_focus).is_some());
+        let root = ui.native_legacy_path();
+        ui.settings.no_window_animation = false;
+        ui.perform(Action::LegacyImport(Control::Close));
+        assert!(!ui.native_legacy_path_editable());
+        ui.perform(stale_focus);
+        assert!(!ui.native_input.active());
+        assert_eq!(ui.native_legacy_path(), root);
+        assert!(!ui.accessibility_legacy_editing());
+        assert!(!ui.text_search_active());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
 }

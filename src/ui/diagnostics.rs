@@ -101,18 +101,39 @@ impl Logger {
 }
 
 impl Ui {
+    pub(crate) fn cancel_pointer_input(&mut self) {
+        self.clear_held_inputs();
+        self.reading.consumed_press = false;
+        self.inputs.skip_clicks.remove(&MouseButton::Left);
+        self.finish_slider();
+        self.timeline.release();
+        self.end_archive_drag();
+        self.cancel_music_drag();
+        self.cg_gallery.release_mouse();
+        self.updates.end_drag();
+        if let Some(editor) = &mut self.art_editor {
+            editor.end_drag();
+        }
+    }
+
     pub fn enable_verbose_audio_diagnostics(&mut self) {
         self.diagnostics.verbose_audio = true;
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
-        if self.accessibility_input_blocked() { return; }
-        self.accessibility_note_input();
-        if let Some(editor) = &mut self.art_editor {
-            if button == MouseButton::Left { editor.press(self.cursor); }
+        if self.accessibility_input_blocked() {
             return;
         }
-        if button == MouseButton::Left && self.press_update_scroll() { return; }
+        self.accessibility_note_input();
+        if let Some(editor) = &mut self.art_editor {
+            if button == MouseButton::Left {
+                editor.press(self.cursor);
+            }
+            return;
+        }
+        if button == MouseButton::Left && self.press_update_scroll() {
+            return;
+        }
         if button == MouseButton::Left {
             self.reading.consumed_press = false;
         }
@@ -177,8 +198,15 @@ impl Ui {
         artwork: &[PresentedArtwork],
         output: &mut impl Write,
     ) -> Signal {
-        if self.accessibility_input_blocked() { return Signal::None; }
-        if button == MouseButton::Left && self.art_editor.as_mut().is_some_and(|editor| editor.end_drag()) {
+        if self.accessibility_input_blocked() {
+            return Signal::None;
+        }
+        if button == MouseButton::Left
+            && self
+                .art_editor
+                .as_mut()
+                .is_some_and(|editor| editor.end_drag())
+        {
             return Signal::None;
         }
         if button == MouseButton::Left && self.updates.end_drag() {
@@ -227,7 +255,9 @@ impl Ui {
         let input = crate::bindings::mouse(button);
         let action = match button {
             _ if skip_click => None,
-            MouseButton::Left if std::mem::take(&mut self.reading.consumed_press) => Some(Action::Ignore),
+            MouseButton::Left if std::mem::take(&mut self.reading.consumed_press) => {
+                Some(Action::Ignore)
+            }
             MouseButton::Left if archive_dragged || music_dragged || gallery_compared => None,
             MouseButton::Left if slider_released => slider_target.map(Action::Slider),
             MouseButton::Left if self.view == View::Title && !self.title.ready() => {
@@ -249,12 +279,17 @@ impl Ui {
                 }
             }
             _ if hit.is_some() => hit,
-            MouseButton::Right if self.updates.open() || self.art_editor.is_some() => Some(Action::Back),
+            MouseButton::Right if self.updates.open() || self.art_editor.is_some() => {
+                Some(Action::Back)
+            }
             _ if self.view == View::Play => match input.and_then(|i| self.mapped_action(i)) {
                 Some(Action::ToggleDialogue) => None, // Already handled on press.
                 Some(Action::Advance)
-                    if button == MouseButton::Left && self.settings.clean_reading
-                        && self.automatic && !self.hidden && self.director.choice_options().is_empty() =>
+                    if button == MouseButton::Left
+                        && self.settings.clean_reading
+                        && self.automatic
+                        && !self.hidden
+                        && self.director.choice_options().is_empty() =>
                 {
                     Some(Action::Auto)
                 }
@@ -482,7 +517,9 @@ impl Ui {
                 out,
                 "  chapter={} date_badge_visible={} flags={:?} choice_count={} review_mode={} shake={:?}",
                 director.state.date,
-                self.settings.show_date && director.state.date_visible() && !self.hidden
+                self.settings.show_date
+                    && director.state.date_visible()
+                    && !self.hidden
                     && self.reading.toolbar_amount(self.settings.clean_reading) > 0.,
                 director.state.flags,
                 director.choice_options().len(),
@@ -690,8 +727,13 @@ impl Ui {
             } else {
                 "unavailable"
             },
-            director.state.music.resource.as_deref()
-                .filter(|_| !director.state.music.stopped(now)).unwrap_or("none"),
+            director
+                .state
+                .music
+                .resource
+                .as_deref()
+                .filter(|_| !director.state.music.stopped(now))
+                .unwrap_or("none"),
             director.state.music.gain(now)
         );
         let tracks = self.audio.diagnostics();

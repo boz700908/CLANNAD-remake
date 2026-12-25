@@ -1,10 +1,10 @@
 //! Native counterpart of the approved bookmark-card preview.
+use super::native_input;
 use crate::{
     audio::setup::{self, Event, Job, LABELS, Progress, Verified},
     render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE, TextStyle},
 };
 use std::{path::PathBuf, time::Instant};
-use super::native_input;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 const PATH_LABEL: &str = "原版游戏位置";
@@ -42,6 +42,8 @@ const FOCUS: [Control; 9] = [
 const CARD_HEIGHT: f32 = 452.;
 
 pub struct State {
+    touch_gestures: clannad_remake::accessibility::gesture::Gestures,
+    touch_explored: Option<Control>,
     speech: clannad_remake::accessibility::Output,
     spoken_focus: Option<Control>,
     accessible_focus: Option<Control>,
@@ -117,6 +119,8 @@ impl State {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut state = Self {
+            touch_gestures: Default::default(),
+            touch_explored: None,
             speech: if cfg!(test) {
                 clannad_remake::accessibility::Output::silent()
             } else {
@@ -230,18 +234,20 @@ impl State {
         self.changed();
     }
     pub fn poll(&mut self) -> Option<Verified> {
-        if let Some(job)=&mut self.input {
-            let Some(result)=job.poll() else {return None;};
-            self.input=None;
+        if let Some(job) = &mut self.input {
+            let Some(result) = job.poll() else {
+                return None;
+            };
+            self.input = None;
             match result {
-                Ok(Some(value))=>self.set_input(value),
-                Ok(None)=>{},
-                Err(error)=>self.progress.message=error,
+                Ok(Some(value)) => self.set_input(value),
+                Ok(None) => {}
+                Err(error) => self.progress.message = error,
             }
-            self.spoken_focus=None;
-            self.pressed=None;
-            self.modifiers=ModifiersState::empty();
-            self.tick=Instant::now();
+            self.spoken_focus = None;
+            self.pressed = None;
+            self.modifiers = ModifiersState::empty();
+            self.tick = Instant::now();
             return None;
         }
         let dt = self.tick.elapsed().as_secs_f32().min(0.1);
@@ -327,7 +333,7 @@ impl State {
                 Event::Picked(_) => {}
             }
         }
-        if let Some(result)=self.picker.as_ref().and_then(Job::directory_result) {
+        if let Some(result) = self.picker.as_ref().and_then(Job::directory_result) {
             self.picker = None;
             match result {
                 Ok(Some(root)) => {
@@ -342,6 +348,7 @@ impl State {
     }
     pub fn focused(&mut self, focused: bool) {
         if !focused {
+            self.cancel_pointer_input();
             self.speech.clear();
             self.spoken_focus = None;
         }
@@ -363,26 +370,34 @@ impl State {
         self.modifiers = modifiers;
     }
     // The OS dialog owns text input; the game has no inline IME target.
-    pub fn text_rect(&self) -> Option<Rect> { None }
-    fn native_window_open(&self) -> bool { self.input.is_some() || self.picker.is_some() }
+    pub fn text_rect(&self) -> Option<Rect> {
+        None
+    }
+    pub(crate) fn native_window_open(&self) -> bool {
+        self.input.is_some() || self.picker.is_some()
+    }
     fn open_path_editor(&mut self) {
-        let dialog=native_input::Dialog::text("输入原版游戏位置",PATH_LABEL,self.path.clone(),4096);
+        self.cancel_pointer_input();
+        let dialog =
+            native_input::Dialog::text("输入原版游戏位置", PATH_LABEL, self.path.clone(), 4096);
         #[cfg(test)]
-        let request:Result<native_input::Job,String>=Ok(native_input::enqueue(dialog));
+        let request: Result<native_input::Job, String> = Ok(native_input::enqueue(dialog));
         #[cfg(not(test))]
-        let request=native_input::open(dialog);
+        let request = native_input::open(dialog);
         match request {
-            Ok(job)=>{
-                self.input=Some(job);
+            Ok(job) => {
+                self.input = Some(job);
                 self.speech.clear();
-                self.pressed=None;
-                self.modifiers=ModifiersState::empty();
+                self.pressed = None;
+                self.modifiers = ModifiersState::empty();
             }
-            Err(error)=>self.progress.message=error,
+            Err(error) => self.progress.message = error,
         }
     }
     pub fn pointer(&mut self, point: (f32, f32)) {
-        if self.native_window_open() {return;}
+        if self.native_window_open() {
+            return;
+        }
         self.pointer = point;
     }
     fn hit(&self) -> Option<Control> {
@@ -399,11 +414,15 @@ impl State {
         self.hit().is_some()
     }
     pub fn mouse_down(&mut self) {
-        if self.native_window_open() {return;}
+        if self.native_window_open() {
+            return;
+        }
         self.pressed = self.hit();
     }
     pub fn mouse_up(&mut self) -> bool {
-        if self.native_window_open() {return false;}
+        if self.native_window_open() {
+            return false;
+        }
         let hit = self.hit();
         if self.pressed.take() != hit {
             return false;
@@ -416,7 +435,9 @@ impl State {
         false
     }
     fn activate(&mut self, control: Control) -> bool {
-        if self.native_window_open() {return false;}
+        if self.native_window_open() {
+            return false;
+        }
         if cfg!(feature = "accessibility") {
             self.feedback = Some(if self.disabled_controls.contains(&control) {
                 1
@@ -433,7 +454,7 @@ impl State {
 
         match control {
             Control::Input => {
-                self.focus=0;
+                self.focus = 0;
                 self.open_path_editor();
             }
             Control::Choose => {
@@ -447,8 +468,8 @@ impl State {
                             ..Default::default()
                         };
                     }
+                    self.cancel_pointer_input();
                     self.speech.clear();
-                    self.pressed=None;
                     self.picker = Some(setup::choose_directory(
                         setup::normalize_path(&self.path).ok(),
                         self.window.clone(),
@@ -505,16 +526,26 @@ impl State {
         false
     }
     pub fn key(&mut self, key: &Key) -> bool {
-        if self.native_window_open() {return false;}
-        if let Some(result)=self.accessible_key(key) {return result;}
-        if matches!(key,Key::Named(NamedKey::Tab)) {
-            self.focus=(self.focus+if self.modifiers.shift_key() {FOCUS.len()-1} else {1})%FOCUS.len();
-        } else if matches!(key,Key::Named(NamedKey::Escape)) && self.busy {
+        if self.native_window_open() {
+            return false;
+        }
+        if let Some(result) = self.accessible_key(key) {
+            return result;
+        }
+        if matches!(key, Key::Named(NamedKey::Tab)) {
+            self.focus = (self.focus
+                + if self.modifiers.shift_key() {
+                    FOCUS.len() - 1
+                } else {
+                    1
+                })
+                % FOCUS.len();
+        } else if matches!(key, Key::Named(NamedKey::Escape)) && self.busy {
             return self.activate(Control::Cancel);
-        } else if matches!(key,Key::Named(NamedKey::Enter|NamedKey::Space)) {
-            let control=match FOCUS[self.focus] {
-                Control::Check if self.busy=>Control::Cancel,
-                control=>control,
+        } else if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) {
+            let control = match FOCUS[self.focus] {
+                Control::Check if self.busy => Control::Cancel,
+                control => control,
             };
             return self.activate(control);
         }
@@ -677,6 +708,108 @@ impl State {
             self.speech.automatic(description, now);
         }
     }
+    pub(crate) fn cancel_pointer_input(&mut self) {
+        self.pressed = None;
+        self.touch_gestures.cancel();
+        self.touch_explored = None;
+    }
+    pub(crate) fn accessibility_touch(
+        &mut self,
+        id: u64,
+        phase: clannad_remake::accessibility::gesture::Phase,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        let now = self.started.elapsed().as_millis() as u64;
+        self.accessibility_touch_at(id, phase, x, y, now)
+    }
+    fn accessibility_touch_at(
+        &mut self,
+        id: u64,
+        phase: clannad_remake::accessibility::gesture::Phase,
+        x: f32,
+        y: f32,
+        now: u64,
+    ) -> bool {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.native_window_open() {
+            self.touch_gestures.cancel();
+            self.touch_explored = None;
+            return false;
+        }
+        if matches!(phase, clannad_remake::accessibility::gesture::Phase::Start) {
+            self.touch_explored = None;
+        }
+        let actions = self.touch_gestures.update(id, phase, x, y, now);
+        self.accessibility_touch_actions(actions)
+    }
+    pub(crate) fn accessibility_touch_tick(&mut self) -> bool {
+        let now = self.started.elapsed().as_millis() as u64;
+        self.accessibility_touch_tick_at(now)
+    }
+    fn accessibility_touch_tick_at(&mut self, now: u64) -> bool {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.native_window_open() {
+            self.touch_gestures.cancel();
+            self.touch_explored = None;
+            return false;
+        }
+        let actions = self.touch_gestures.tick(now);
+        self.accessibility_touch_actions(actions)
+    }
+    fn accessibility_touch_actions(
+        &mut self,
+        actions: Vec<clannad_remake::accessibility::gesture::Action>,
+    ) -> bool {
+        use clannad_remake::accessibility::gesture::Action as G;
+        for action in actions {
+            let key = match action {
+                G::Up => Some(NamedKey::ArrowUp),
+                G::Down => Some(NamedKey::ArrowDown),
+                G::Confirm => Some(NamedKey::Enter),
+                G::Cancel => {
+                    self.feedback = Some(1);
+                    Some(NamedKey::Escape)
+                }
+                G::Explore(x, y) => {
+                    // The drawn controls already own label merging and disabled state.
+                    let controls = self.accessible_controls();
+                    if let Some(control) = self
+                        .buttons
+                        .iter()
+                        .rev()
+                        .find(|(control, rect)| {
+                            controls.contains(control) && contains(*rect, (x, y))
+                        })
+                        .map(|(control, _)| *control)
+                    {
+                        if self.touch_explored != Some(control) {
+                            self.touch_explored = Some(control);
+                            if self.accessible_focus != Some(control) {
+                                self.feedback = Some(2);
+                            }
+                            self.spoken_focus = None;
+                            self.accessible_focus = Some(control);
+                            if let Some(index) = FOCUS.iter().position(|item| *item == control) {
+                                self.focus = index;
+                            }
+                            self.accessible_tick();
+                        }
+                    }
+                    None
+                }
+                _ => {
+                    self.feedback = Some(1);
+                    None
+                }
+            };
+            if let Some(key) = key {
+                if self.key(&Key::Named(key)) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn take_accessibility_feedback(&mut self) -> Option<u8> {
         self.feedback.take()
     }
@@ -784,8 +917,7 @@ impl State {
             self.accessible_tick();
             return Some(false);
         }
-        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space))
-        {
+        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) {
             let result = self.activate(current);
             self.spoken_focus = None;
             self.accessible_tick();
@@ -794,7 +926,9 @@ impl State {
         None
     }
     pub fn wheel(&mut self, delta: f32) {
-        if self.native_window_open() {return;}
+        if self.native_window_open() {
+            return;
+        }
         if !self.candidates.is_empty() {
             self.candidate_scroll = (self.candidate_scroll as i32 - delta.signum() as i32)
                 .clamp(0, self.candidates.len().saturating_sub(4) as i32)
@@ -1301,13 +1435,24 @@ impl State {
         }
     }
     fn draw_input(&self, frame: &mut Frame, rect: Rect) {
-        frame.text("audio-setup-input",
-            if self.path.is_empty() {"输入或粘贴原版游戏安装目录"} else {&self.path},
-            [rect[0]+14.,rect[1]+14.,rect[2]-28.,30.],16.,
-            if self.path.is_empty() {[128,144,134,255]} else {INK});
-        let text=frame.text.last_mut().unwrap();
+        frame.text(
+            "audio-setup-input",
+            if self.path.is_empty() {
+                "输入或粘贴原版游戏安装目录"
+            } else {
+                &self.path
+            },
+            [rect[0] + 14., rect[1] + 14., rect[2] - 28., 30.],
+            16.,
+            if self.path.is_empty() {
+                [128, 144, 134, 255]
+            } else {
+                INK
+            },
+        );
+        let text = frame.text.last_mut().unwrap();
         text.set_fixed_font("Noto Sans CJK SC");
-        text.clip=Some(rect);
+        text.clip = Some(rect);
     }
 }
 fn contains(rect: Rect, p: (f32, f32)) -> bool {
@@ -1385,18 +1530,164 @@ mod tests {
     use super::*;
     #[test]
     fn interrupted_directory_picker_releases_setup_and_exposes_the_failure() {
-        let mut state=State::new(PathBuf::from("/nonexistent/audio-picker-interruption.json"),None,false,true);
-        let (sender,receiver)=std::sync::mpsc::channel();
-        state.picker=Some(Job{receiver,cancel:std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false))});
+        let mut state = State::new(
+            PathBuf::from("/nonexistent/audio-picker-interruption.json"),
+            None,
+            false,
+            true,
+        );
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.picker = Some(Job {
+            receiver,
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        });
         drop(sender);
         assert!(state.native_window_open());
         assert!(state.poll().is_none());
         assert!(!state.native_window_open());
         assert!(state.progress.message.contains("中断"));
-        state.frame(false,None);
-        if cfg!(feature="accessibility") {
-            assert!(state.accessible_controls().iter().any(|control|state.accessible_name(*control).contains("中断")));
+        state.frame(false, None);
+        if cfg!(feature = "accessibility") {
+            assert!(
+                state
+                    .accessible_controls()
+                    .iter()
+                    .any(|control| state.accessible_name(*control).contains("中断"))
+            );
         }
+    }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_touch_native_round_trip_cancels_taps_without_an_intervening_tick() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        for choose_folder in [false, true] {
+            let folder = std::env::temp_dir().join(format!(
+                "clannad-setup-native-touch-{}-{choose_folder}", std::process::id()));
+            std::fs::create_dir(&folder).unwrap();
+            let mut state = State::new(folder.join("config.json"), None, false, true);
+            state.frame(false, None);
+            state.accessible_focus = Some(Control::Help);
+            let rect = state.buttons.iter().find(|(control, _)| *control == Control::Import).unwrap().1;
+            let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+            state.accessibility_touch_at(0, P::Start, x, y, 0);
+            state.accessibility_touch_at(0, P::End, x, y, 40);
+            // Complete the real transaction boundary without calling a gesture
+            // tick while ownership belongs to the operating-system dialog.
+            state.activate(if choose_folder { Control::Choose } else { Control::Input });
+            assert!(state.native_window_open());
+            if !choose_folder {
+                state.input.as_ref().unwrap().test_answer(Ok(None));
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while state.native_window_open() {
+                assert!(state.poll().is_none());
+                assert!(Instant::now() < deadline, "cancelled picker did not return");
+                std::thread::yield_now();
+            }
+            state.accessibility_touch_tick_at(500);
+            assert_eq!(state.accessible_focus, Some(Control::Help),
+                "a pending tap survived the native dialog round trip");
+            assert!(!state.help && state.path.is_empty());
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_touch_explores_then_double_taps_the_current_control() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        let config = std::env::temp_dir()
+            .join(format!("clannad-setup-touch-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.frame(false, None);
+        let (_, rect) = state
+            .buttons
+            .iter()
+            .find(|(control, _)| *control == Control::Help)
+            .unwrap();
+        let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+        assert!(!state.accessibility_touch_at(0, P::Start, x, y, 0));
+        assert!(!state.accessibility_touch_at(0, P::End, x, y, 40));
+        assert!(
+            !state.help,
+            "a first tap activated a control instead of exploration"
+        );
+        state.accessibility_touch_tick_at(500);
+        assert_eq!(state.accessible_focus, Some(Control::Help));
+        assert!(!state.help);
+        // Double tap elsewhere still activates the focused help control.
+        state.accessibility_touch_at(1, P::Start, 310., 235., 600);
+        state.accessibility_touch_at(1, P::End, 310., 235., 640);
+        state.accessibility_touch_at(2, P::Start, 310., 235., 700);
+        state.accessibility_touch_at(2, P::End, 310., 235., 740);
+        assert!(state.help);
+        assert!(
+            state.input.is_none(),
+            "double tap leaked into path-field mouse activation"
+        );
+        let _ = std::fs::remove_dir_all(config.parent().unwrap());
+    }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_touch_swipes_reuse_real_order_and_focus_loss_cancels_pending_taps() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        let config = std::env::temp_dir()
+            .join(format!("clannad-setup-touch-order-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.frame(false, None);
+        let controls = state.accessible_controls();
+        state.accessible_focus = Some(controls[0]);
+        state.accessibility_touch_at(0, P::Start, 600., 300., 0);
+        state.accessibility_touch_at(0, P::Move, 600., 350., 80);
+        state.accessibility_touch_at(0, P::End, 600., 410., 150);
+        assert_eq!(state.accessible_focus, Some(controls[1]));
+        assert!(
+            state.picker.is_none(),
+            "navigation activated the folder picker"
+        );
+        let before = state.accessible_focus;
+        state.accessibility_touch_at(1, P::Start, 310., 235., 600);
+        state.accessibility_touch_at(1, P::End, 310., 235., 640);
+        state.focused(false);
+        state.focused(true);
+        state.accessibility_touch_tick_at(1500);
+        assert_eq!(state.accessible_focus, before, "a tap survived focus loss");
+        state.accessibility_touch_at(2, P::Start, 310., 235., 1600);
+        state.accessibility_touch_at(2, P::Cancel, 310., 235., 1640);
+        state.accessibility_touch_tick_at(2200);
+        assert_eq!(state.accessible_focus, before);
+        let _ = std::fs::remove_dir_all(config.parent().unwrap());
+    }
+    #[test]
+    fn native_touch_pointer_path_keeps_single_click_activation_and_cancel_does_not_click() {
+        let config = std::env::temp_dir()
+            .join(format!(
+                "clannad-setup-pointer-touch-{}",
+                std::process::id()
+            ))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.frame(false, None);
+        let (_, rect) = state
+            .buttons
+            .iter()
+            .find(|(control, _)| *control == Control::Help)
+            .unwrap();
+        let point = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+        state.pointer(point);
+        state.mouse_down();
+        assert!(!state.help);
+        state.mouse_up();
+        assert!(
+            state.help,
+            "ordinary touch release did not activate the visible control"
+        );
+        state.mouse_down();
+        state.cancel_pointer_input();
+        state.mouse_up();
+        assert!(state.help, "cancelled ordinary touch activated a control");
+        let _ = std::fs::remove_dir_all(config.parent().unwrap());
     }
     #[cfg(feature = "accessibility")]
     #[test]
@@ -1550,37 +1841,61 @@ mod tests {
     }
     #[test]
     fn native_path_editor_commits_unicode_cancels_and_owns_setup_navigation() {
-        let mut state=State::new(PathBuf::from("/nonexistent/audio-setup-test.json"),None,false,true);
+        let mut state = State::new(
+            PathBuf::from("/nonexistent/audio-setup-test.json"),
+            None,
+            false,
+            true,
+        );
         state.set_input("D:/原版 目录".into());
-        state.frame(false,None);
+        state.frame(false, None);
         assert!(!state.key(&Key::Named(NamedKey::Enter)));
-        let job=state.input.as_ref().expect("the path field must open the standard dialog");
-        assert_eq!(job.test_dialog().prompt,PATH_LABEL);
-        assert_eq!(job.test_dialog().value,"D:/原版 目录");
+        let job = state
+            .input
+            .as_ref()
+            .expect("the path field must open the standard dialog");
+        assert_eq!(job.test_dialog().prompt, PATH_LABEL);
+        assert_eq!(job.test_dialog().value, "D:/原版 目录");
         state.key(&Key::Named(NamedKey::ArrowDown));
         state.wheel(-1.);
         state.mouse_down();
         state.mouse_up();
         state.speech.take_recorded();
-        state.frame(false,None);
-        assert!(state.speech.take_recorded().is_empty(),"setup spoke behind the native editor");
-        assert_eq!(state.focus,0);
+        state.frame(false, None);
+        assert!(
+            state.speech.take_recorded().is_empty(),
+            "setup spoke behind the native editor"
+        );
+        assert_eq!(state.focus, 0);
         assert!(state.poll().is_none());
-        state.input.as_ref().unwrap().test_answer(Ok(Some("D:/新目录/中文 日本語".into())));
+        state
+            .input
+            .as_ref()
+            .unwrap()
+            .test_answer(Ok(Some("D:/新目录/中文 日本語".into())));
         assert!(state.poll().is_none());
-        assert_eq!(state.path,"D:/新目录/中文 日本語");
+        assert_eq!(state.path, "D:/新目录/中文 日本語");
         assert!(!state.busy);
-        state.frame(false,None);
-        if cfg!(feature="accessibility") {
-            let spoken:Vec<_>=state.speech.take_recorded().into_iter().filter_map(|effect| {
-                if let clannad_remake::accessibility::Effect::Speak(text)=effect {Some(text)} else {None}
-            }).collect();
-            assert_eq!(spoken,vec![format!("{PATH_LABEL}，D:/新目录/中文 日本語")]);
+        state.frame(false, None);
+        if cfg!(feature = "accessibility") {
+            let spoken: Vec<_> = state
+                .speech
+                .take_recorded()
+                .into_iter()
+                .filter_map(|effect| {
+                    if let clannad_remake::accessibility::Effect::Speak(text) = effect {
+                        Some(text)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(spoken, vec![format!("{PATH_LABEL}，D:/新目录/中文 日本語")]);
         }
         state.activate(Control::Input);
         state.input.as_ref().unwrap().test_answer(Ok(None));
         state.poll();
-        assert_eq!(state.path,"D:/新目录/中文 日本語");
+        assert_eq!(state.path, "D:/新目录/中文 日本語");
         assert!(state.input.is_none());
     }
     #[test]
@@ -1716,9 +2031,16 @@ mod tests {
             .ok()
             .unwrap();
         state.activate(Control::Input);
-        assert!(state.poll().is_none(),"a queued success escaped the native input window");
+        assert!(
+            state.poll().is_none(),
+            "a queued success escaped the native input window"
+        );
         assert!(!config.exists());
-        state.input.as_ref().unwrap().test_answer(Ok(Some("/games/new".into())));
+        state
+            .input
+            .as_ref()
+            .unwrap()
+            .test_answer(Ok(Some("/games/new".into())));
         assert!(state.poll().is_none());
         assert!(state.poll().is_none());
         assert!(!config.exists());

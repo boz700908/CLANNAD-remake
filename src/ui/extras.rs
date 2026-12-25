@@ -93,7 +93,8 @@ pub(super) fn smooth(t: f32) -> f32 {
 impl Ui {
     pub(super) fn collection_page(&self) -> Option<crate::render::CollectionPage> {
         use crate::render::CollectionPage;
-        if self.settings.no_window_animation {
+        // Save management draws over Extras and animates its own sheet.
+        if self.settings.no_window_animation || self.view == View::LegacyImport {
             return None;
         }
         if self.view == View::Extras {
@@ -420,7 +421,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_extras_and_its_five_subpages_take_part_in_the_dissolve() {
+    fn only_extras_and_full_pages_take_part_in_the_dissolve() {
         use crate::render::CollectionPage;
         let (mut ui, directory) = super::super::tests::temporary_ui("extras-navigation");
         ui.settings.no_window_animation = false;
@@ -432,7 +433,6 @@ mod tests {
             View::CgGallery,
             View::Credits,
             View::Achievements,
-            View::LegacyImport,
         ] {
             assert_eq!(ui.frame().collection_page, Some(CollectionPage::Index));
             ui.perform(Action::Open(target));
@@ -440,6 +440,12 @@ mod tests {
             ui.perform(Action::Back);
             assert_eq!(ui.view, View::Extras);
         }
+        ui.perform(Action::Open(View::LegacyImport));
+        let frame = ui.frame();
+        assert_eq!(frame.collection_page, None);
+        assert!(frame.frost.is_some());
+        ui.perform(Action::Back);
+        assert_eq!(ui.view, View::Extras);
         ui.settings.no_window_animation = true;
         assert_eq!(ui.frame().collection_page, None);
         ui.perform(Action::Open(View::LegacyImport));
