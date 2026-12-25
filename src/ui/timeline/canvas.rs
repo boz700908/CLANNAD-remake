@@ -140,6 +140,7 @@ fn short(value: &str, width: f32, size: f32) -> String {
 fn hit(buttons: &mut Vec<Button>, r: Rect, viewport: Rect, c: Control) {
     if let Some(rect) = intersect(r, viewport) {
         buttons.push(Button {
+            focusable: true,
             enabled: true,
             semantic: None,
             rect,

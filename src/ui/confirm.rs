@@ -513,7 +513,7 @@ impl Ui {
     fn draw_overlay_confirmation(&mut self, frame: &mut Frame, dialog: Dialog) {
         self.buttons.clear();
         self.panel.sliders.clear();
-        frame.begin_overlay();
+        frame.begin_modal();
         let first_quad = frame.quads.len();
         let first_text = frame.text.len();
         frame.rect([0., 0., 1280., 720.], color([11, 33, 46], 0.48));

@@ -89,6 +89,8 @@ struct Layer {
     quads: Vec<Quad>,
     text: Vec<Text>,
     overlay: Option<(usize, usize)>,
+    /// Text index relative to this layer, restored only for the current surface.
+    modal_text: Option<usize>,
     pause: bool,
     stationary: Option<(usize, usize)>,
 }
@@ -826,10 +828,14 @@ impl Ui {
                 text.style.shadow = None;
                 text.style.weight = Weight::SEMIBOLD;
             }
+            let modal_text = f
+                .accessible_modal_start
+                .and_then(|index| index.checked_sub(start.1));
             let layer = Layer {
                 quads: f.quads.split_off(start.0),
                 text: f.text.split_off(start.1),
                 overlay,
+                modal_text,
                 pause: self.view == View::Pause,
                 stationary: self
                     .menu
@@ -837,6 +843,10 @@ impl Ui {
                     .map(|(q, t)| (q - start.0, t - start.1)),
             };
             f.overlay_start = None;
+            if modal_text.is_some() {
+                // The captured modal is not foreground until its layer is painted.
+                f.accessible_modal_start = None;
+            }
             if layer.pause {
                 self.menu.drawer_layer = Some(layer);
             } else {
@@ -894,6 +904,11 @@ impl Ui {
 impl Layer {
     fn paint(&self, f: &mut Frame, amount: f32, transform: SurfaceTransform, outgoing: bool) {
         let start = (f.quads.len(), f.text.len());
+        if !outgoing {
+            if let Some(index) = self.modal_text {
+                f.accessible_modal_start = Some(start.1 + index);
+            }
+        }
         if let Some((q, t)) = self.overlay {
             f.overlay_start = Some((start.0 + q, start.1 + t));
         }
@@ -960,6 +975,81 @@ fn pause_action(index: usize) -> Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_modal_rebases_after_outgoing_text_without_claiming_its_foreground() {
+        let (mut ui, path) = super::super::tests::temporary_ui("menu-modal-cache");
+        ui.view = View::Settings;
+        ui.menu.change(View::Settings, false);
+        let mut source = Frame::default();
+        for id in ["stage_one", "stage_two", "stage_three"] {
+            source.text(id, id, [0., 0., 30., 20.], 16., [255; 4]);
+        }
+        let start = (source.quads.len(), source.text.len());
+        source.text("page_body", "Body", [0., 0., 30., 20.], 16., [255; 4]);
+        source.begin_modal();
+        source.text(
+            "dialog_heading",
+            "Dialog",
+            [0., 0., 30., 20.],
+            16.,
+            [255; 4],
+        );
+        source.text.last_mut().unwrap().accessible_heading = Some(0);
+        source.text(
+            "dialog_accept",
+            "Accept",
+            [0., 30., 30., 20.],
+            16.,
+            [255; 4],
+        );
+        let caption = source.text.last_mut().unwrap();
+        let _ = Button::captioned("confirm/true", caption.rect, Action::Ignore, caption);
+        ui.menu_finish_frame(&mut source, start);
+        let cached = ui.menu.sheet_layer.clone().unwrap();
+        assert_eq!(source.accessible_modal_start, Some(4));
+
+        let identity = SurfaceTransform {
+            center: [0., 0.],
+            dx: 0.,
+            scale: 1.,
+        };
+        let mut painted = Frame::default();
+        painted.text("new_stage", "Stage", [0., 0., 30., 20.], 16., [255; 4]);
+        // Exercise the overlapping surfaces in one frame, with a different prefix
+        // than the original capture. An old modal must not become foreground.
+        cached.paint(&mut painted, 0.5, identity, true);
+        assert_eq!(painted.accessible_modal_start, None);
+        assert!(
+            painted.text[1..]
+                .iter()
+                .all(|text| text.id.starts_with("menu_outgoing_"))
+        );
+        let current_start = painted.text.len();
+        cached.paint(&mut painted, 1., identity, false);
+        assert_eq!(painted.accessible_modal_start, Some(current_start + 1));
+        let heading = &painted.text[painted.accessible_modal_start.unwrap()];
+        assert_eq!(heading.id, "dialog_heading");
+        assert_eq!(heading.accessible_heading, Some(0));
+        assert_eq!(
+            painted.text[current_start + 2].accessible_owner.as_deref(),
+            Some("confirm/true")
+        );
+        // An outgoing repaint must also preserve an already selected current modal.
+        cached.paint(&mut painted, 0.25, identity, true);
+        assert_eq!(painted.accessible_modal_start, Some(current_start + 1));
+
+        // A freshly captured but fully hidden incoming surface owns no text yet.
+        ui.menu.sheet.amount = 0.;
+        ui.menu.sheet.target = 0.;
+        let mut hidden = Frame::default();
+        hidden.begin_modal();
+        hidden.text("hidden_modal", "Hidden", [0., 0., 30., 20.], 16., [255; 4]);
+        ui.menu_finish_frame(&mut hidden, (0, 0));
+        assert!(hidden.text.is_empty());
+        assert_eq!(hidden.accessible_modal_start, None);
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[test]
     fn pause_keyboard_and_closing_animation_preserve_story_state() {
         let (mut ui, path) = super::super::tests::temporary_ui("pause-menu");

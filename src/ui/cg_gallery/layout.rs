@@ -39,6 +39,7 @@ fn word(f: &mut Frame, id: &str, value: &str, r: Rect, size: f32, ink: [u8; 3]) 
 }
 fn hot(buttons: &mut Vec<Button>, rect: Rect, c: Control) {
     buttons.push(Button {
+        focusable: true,
         enabled: true,
         semantic: None,
         rect,

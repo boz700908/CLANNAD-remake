@@ -1,12 +1,13 @@
 //! Native counterpart of the approved bookmark-card preview.
+use super::native_input;
 use crate::{
     audio::setup::{self, Event, Job, LABELS, Progress, Verified},
     render::{Frame, Rect, TITLE_BACKGROUND_TEXTURE, TextStyle},
 };
 use std::{path::PathBuf, time::Instant};
-use unicode_segmentation::UnicodeSegmentation;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
+const PATH_LABEL: &str = "原版游戏位置";
 const INPUT: Rect = [298., 220., 575., 56.];
 const ACCENT: [u8; 4] = [56, 98, 73, 255];
 const INK: [u8; 4] = [45, 66, 55, 255];
@@ -23,13 +24,16 @@ enum Control {
     Check,
     Cancel,
     Candidate(usize),
+    Status,
+    Text(u64),
 }
 
-const FOCUS: [Control; 8] = [
+const FOCUS: [Control; 9] = [
     Control::Input,
     Control::Choose,
     Control::Auto,
     Control::Import,
+    Control::Status,
     Control::Help,
     Control::Details,
     Control::Quit,
@@ -38,10 +42,20 @@ const FOCUS: [Control; 8] = [
 const CARD_HEIGHT: f32 = 452.;
 
 pub struct State {
+    speech: clannad_remake::accessibility::Output,
+    spoken_focus: Option<Control>,
+    accessible_focus: Option<Control>,
+    spoken_status: String,
+    spoken_stage: String,
+    progress_spoken_at: Option<Instant>,
+    page_text: Vec<(u64, String, Rect)>,
+    control_names: Vec<(Control, String)>,
+    disabled_controls: Vec<Control>,
+    spoken_name: String,
+    page_notice: String,
+    notice_pending: bool,
+    feedback: Option<u8>,
     path: String,
-    caret: usize,
-    anchor: Option<usize>,
-    preedit: String,
     focus: usize,
     window_focused: bool,
     modifiers: ModifiersState,
@@ -60,6 +74,7 @@ pub struct State {
     searching: bool,
     worker: Option<Job>,
     picker: Option<Job>,
+    input: Option<native_input::Job>,
     config: PathBuf,
     force: bool,
     import_audio: bool,
@@ -67,8 +82,6 @@ pub struct State {
     candidates: Vec<PathBuf>,
     candidate_scroll: usize,
     pub warning: Option<String>,
-    #[cfg(target_os = "linux")]
-    clipboard: Option<arboard::Clipboard>,
 }
 impl State {
     pub fn recover(config: PathBuf, force: bool, error: String) -> Self {
@@ -103,10 +116,24 @@ impl State {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut state = Self {
-            caret: path.len(),
+            speech: if cfg!(test) {
+                clannad_remake::accessibility::Output::silent()
+            } else {
+                Default::default()
+            },
+            spoken_focus: None,
+            accessible_focus: None,
+            spoken_status: String::new(),
+            spoken_stage: String::new(),
+            progress_spoken_at: None,
+            page_text: Vec::new(),
+            control_names: Vec::new(),
+            disabled_controls: Vec::new(),
+            spoken_name: String::new(),
+            page_notice: String::new(),
+            notice_pending: true,
+            feedback: None,
             path,
-            anchor: None,
-            preedit: String::new(),
             focus: 0,
             window_focused: true,
             modifiers: ModifiersState::empty(),
@@ -125,6 +152,7 @@ impl State {
             searching: false,
             worker: None,
             picker: None,
+            input: None,
             config,
             force: force || show,
             import_audio: resume,
@@ -132,8 +160,6 @@ impl State {
             candidates: Vec::new(),
             candidate_scroll: 0,
             warning,
-            #[cfg(target_os = "linux")]
-            clipboard: None,
         };
         if show {
             setup::clean_interrupted_import();
@@ -158,7 +184,6 @@ impl State {
         self.details = false;
         self.candidates.clear();
         self.scroll = 0.;
-        self.preedit.clear();
     }
     fn changed(&mut self) {
         self.previous_import = None;
@@ -177,8 +202,6 @@ impl State {
         match setup::normalize_path(&self.path) {
             Ok(root) => {
                 self.path = root.to_string_lossy().into_owned();
-                self.caret = self.path.len();
-                self.anchor = None;
                 self.start(Some(root));
             }
             Err(error) => {
@@ -197,25 +220,50 @@ impl State {
         !self.busy && !self.progress.errors.is_empty()
     }
     pub fn set_input(&mut self, value: String) {
+        self.input = None;
         self.path = value;
-        self.caret = self.path.len();
-        self.anchor = None;
-        self.preedit.clear();
         self.changed();
     }
     pub fn poll(&mut self) -> Option<Verified> {
+        if let Some(job) = &mut self.input {
+            let Some(result) = job.poll() else {
+                return None;
+            };
+            self.input = None;
+            match result {
+                Ok(Some(value)) => self.set_input(value),
+                Ok(None) => {}
+                Err(error) => self.progress.message = error,
+            }
+            self.spoken_focus = None;
+            self.pressed = None;
+            self.modifiers = ModifiersState::empty();
+            self.tick = Instant::now();
+            return None;
+        }
         let dt = self.tick.elapsed().as_secs_f32().min(0.1);
         self.tick = Instant::now();
         let target = if self.help { 1. } else { 0. };
         self.help_amount += (target - self.help_amount).clamp(-dt / 0.24, dt / 0.24);
-        let events: Vec<_> = self
-            .worker
-            .as_ref()
-            .map(|j| j.receiver.try_iter().collect())
-            .unwrap_or_default();
-        for event in events {
+        while let Some(worker) = &self.worker {
+            let event = match worker.receiver.try_recv() {
+                Ok(event) => event,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.worker = None;
+                    self.busy = false;
+                    self.searching = false;
+                    self.progress = Progress {
+                        message: "资源检查已中断，请重试。".into(),
+                        ..Default::default()
+                    };
+                    break;
+                }
+            };
             match event {
-                Event::Progress(progress) => self.progress = progress,
+                Event::Progress(progress) => {
+                    self.progress = progress;
+                }
                 Event::Finished(result) => {
                     self.worker = None;
                     self.busy = false;
@@ -230,6 +278,8 @@ impl State {
                                     ));
                                 }
                             }
+                            self.progress.message = "原版资源核验通过，正在进入游戏。".into();
+                            self.accessible_tick();
                             return Some(verified);
                         }
                         Err(progress) => {
@@ -272,48 +322,69 @@ impl State {
                 Event::Picked(_) => {}
             }
         }
-        let picked: Vec<_> = self
-            .picker
-            .as_ref()
-            .map(|j| j.receiver.try_iter().collect())
-            .unwrap_or_default();
-        for event in picked {
-            if let Event::Picked(result) = event {
-                self.picker = None;
-                match result {
-                    Ok(Some(root)) => {
-                        self.set_input(root.to_string_lossy().into_owned());
-                        self.start(Some(root));
-                    }
-                    Ok(None) => {}
-                    Err(error) => self.progress.message = error,
+        if let Some(result) = self.picker.as_ref().and_then(Job::directory_result) {
+            self.picker = None;
+            match result {
+                Ok(Some(root)) => {
+                    self.set_input(root.to_string_lossy().into_owned());
+                    self.start(Some(root));
                 }
+                Ok(None) => {}
+                Err(error) => self.progress.message = error,
             }
         }
         None
     }
     pub fn focused(&mut self, focused: bool) {
+        if !focused {
+            self.speech.clear();
+            self.spoken_focus = None;
+        }
         self.window_focused = focused;
         if !focused {
-            self.preedit.clear();
             self.modifiers = ModifiersState::empty();
         }
+    }
+    pub fn take_speech(&mut self) -> (clannad_remake::accessibility::Output, Instant) {
+        (
+            std::mem::replace(
+                &mut self.speech,
+                clannad_remake::accessibility::Output::silent(),
+            ),
+            self.started,
+        )
     }
     pub fn modifiers(&mut self, modifiers: ModifiersState) {
         self.modifiers = modifiers;
     }
+    // The OS dialog owns text input; the game has no inline IME target.
     pub fn text_rect(&self) -> Option<Rect> {
-        (self.focus == 0 && self.window_focused).then_some([
-            INPUT[0],
-            INPUT[1] - self.scroll,
-            INPUT[2],
-            INPUT[3],
-        ])
+        None
     }
-    pub fn preedit(&mut self, text: String) {
-        self.preedit = text;
+    fn native_window_open(&self) -> bool {
+        self.input.is_some() || self.picker.is_some()
+    }
+    fn open_path_editor(&mut self) {
+        let dialog =
+            native_input::Dialog::text("输入原版游戏位置", PATH_LABEL, self.path.clone(), 4096);
+        #[cfg(test)]
+        let request: Result<native_input::Job, String> = Ok(native_input::enqueue(dialog));
+        #[cfg(not(test))]
+        let request = native_input::open(dialog);
+        match request {
+            Ok(job) => {
+                self.input = Some(job);
+                self.speech.clear();
+                self.pressed = None;
+                self.modifiers = ModifiersState::empty();
+            }
+            Err(error) => self.progress.message = error,
+        }
     }
     pub fn pointer(&mut self, point: (f32, f32)) {
+        if self.native_window_open() {
+            return;
+        }
         self.pointer = point;
     }
     fn hit(&self) -> Option<Control> {
@@ -330,24 +401,48 @@ impl State {
         self.hit().is_some()
     }
     pub fn mouse_down(&mut self) {
+        if self.native_window_open() {
+            return;
+        }
         self.pressed = self.hit();
     }
     pub fn mouse_up(&mut self) -> bool {
+        if self.native_window_open() {
+            return false;
+        }
         let hit = self.hit();
         if self.pressed.take() != hit {
             return false;
         }
         if let Some(control) = hit {
+            self.accessible_focus = Some(control);
+            self.spoken_focus = None;
             return self.activate(control);
         }
         false
     }
     fn activate(&mut self, control: Control) -> bool {
+        if self.native_window_open() {
+            return false;
+        }
+        if cfg!(feature = "accessibility") {
+            self.feedback = Some(if self.disabled_controls.contains(&control) {
+                1
+            } else if matches!(control, Control::Text(_) | Control::Status) {
+                2
+            } else {
+                0
+            });
+        }
+
+        if self.disabled_controls.contains(&control) {
+            return false;
+        }
+
         match control {
             Control::Input => {
                 self.focus = 0;
-                self.caret = self.path.len();
-                self.anchor = None;
+                self.open_path_editor();
             }
             Control::Choose => {
                 if self.picker.is_none() {
@@ -360,6 +455,8 @@ impl State {
                             ..Default::default()
                         };
                     }
+                    self.speech.clear();
+                    self.pressed = None;
                     self.picker = Some(setup::choose_directory(
                         setup::normalize_path(&self.path).ok(),
                         self.window.clone(),
@@ -384,6 +481,7 @@ impl State {
                     .unwrap();
                 self.import_audio = !self.import_audio;
             }
+            Control::Status | Control::Text(_) => {}
             Control::Help => self.help = !self.help,
             Control::Details => {
                 self.details = !self.details;
@@ -414,58 +512,12 @@ impl State {
         }
         false
     }
-    fn selection(&self) -> Option<std::ops::Range<usize>> {
-        self.anchor
-            .filter(|a| *a != self.caret)
-            .map(|a| a.min(self.caret)..a.max(self.caret))
-    }
-    fn erase_selection(&mut self) -> bool {
-        if let Some(range) = self.selection() {
-            self.caret = range.start;
-            self.path.replace_range(range, "");
-            self.anchor = None;
-            true
-        } else {
-            self.anchor = None;
-            false
-        }
-    }
-    pub fn insert(&mut self, text: &str) {
-        if self.focus != 0 {
-            return;
-        }
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        let selected = self.selection().map_or(0, |r| r.len());
-        if self.path.len() - selected + text.len() > 16_384 {
-            self.progress.message = "路径过长，请重新选择目录。".into();
-            return;
-        }
-        self.erase_selection();
-        self.path.insert_str(self.caret, &text);
-        self.caret += text.len();
-        self.preedit.clear();
-        self.changed();
-    }
-    #[cfg(target_os = "linux")]
-    fn clipboard(&mut self, write: Option<String>) -> Result<String, String> {
-        if self.clipboard.is_none() {
-            self.clipboard = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
-        }
-        let clipboard = self.clipboard.as_mut().unwrap();
-        if let Some(text) = write {
-            clipboard.set_text(text).map_err(|e| e.to_string())?;
-            Ok(String::new())
-        } else {
-            clipboard.get_text().map_err(|e| e.to_string())
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    fn clipboard(&mut self, _write: Option<String>) -> Result<String, String> {
-        Err("当前平台的剪贴板尚未接入。".into())
-    }
     pub fn key(&mut self, key: &Key) -> bool {
-        if cfg!(target_os = "horizon") {
-            return matches!(key, Key::Named(NamedKey::Enter | NamedKey::Escape));
+        if self.native_window_open() {
+            return false;
+        }
+        if let Some(result) = self.accessible_key(key) {
+            return result;
         }
         if matches!(key, Key::Named(NamedKey::Tab)) {
             self.focus = (self.focus
@@ -475,121 +527,293 @@ impl State {
                     1
                 })
                 % FOCUS.len();
-            self.preedit.clear();
-            return false;
-        }
-        if matches!(key, Key::Named(NamedKey::Escape)) {
-            if self.busy {
-                return self.activate(Control::Cancel);
-            }
-            self.preedit.clear();
-            return false;
-        }
-        if !self.preedit.is_empty() {
-            return false;
-        }
-        if matches!(key, Key::Named(NamedKey::Enter)) {
+        } else if matches!(key, Key::Named(NamedKey::Escape)) && self.busy {
+            return self.activate(Control::Cancel);
+        } else if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) {
             let control = match FOCUS[self.focus] {
-                Control::Input => Control::Check,
                 Control::Check if self.busy => Control::Cancel,
                 control => control,
             };
             return self.activate(control);
         }
-        if FOCUS[self.focus] == Control::Import
-            && (matches!(key, Key::Named(NamedKey::Space))
-                || matches!(key, Key::Character(c) if c == " "))
-        {
-            return self.activate(Control::Import);
-        }
-        if self.focus != 0 {
-            return false;
-        }
-        let shortcut = self.modifiers.control_key() || self.modifiers.super_key();
-        if let Key::Character(text) = key {
-            if shortcut {
-                match text.to_lowercase().as_str() {
-                    "a" => {
-                        self.anchor = Some(0);
-                        self.caret = self.path.len();
-                    }
-                    "v" => match self.clipboard(None) {
-                        Ok(text) => self.insert(&text),
-                        Err(_) => {
-                            self.progress.message =
-                                "暂时无法读取剪贴板，请手动输入或选择文件夹。".into()
-                        }
-                    },
-                    "c" | "x" => {
-                        if let Some(range) = self.selection() {
-                            let value = self.path[range].to_string();
-                            if self.clipboard(Some(value)).is_ok() && text.eq_ignore_ascii_case("x")
-                            {
-                                self.erase_selection();
-                                self.changed();
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            } else if !self.modifiers.alt_key() {
-                self.insert(text);
-            }
-            return false;
-        }
-        let old = self.caret;
-        let previous = || {
-            self.path[..old]
-                .grapheme_indices(true)
-                .next_back()
-                .map_or(0, |(i, _)| i)
-        };
-        let next = || {
-            self.path[old..]
-                .graphemes(true)
-                .next()
-                .map_or(old, |g| old + g.len())
-        };
-        match key {
-            Key::Named(
-                NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Home | NamedKey::End,
-            ) => {
-                let target = match key {
-                    Key::Named(NamedKey::Home) => 0,
-                    Key::Named(NamedKey::End) => self.path.len(),
-                    Key::Named(NamedKey::ArrowLeft) => previous(),
-                    _ => next(),
-                };
-                if self.modifiers.shift_key() {
-                    self.anchor.get_or_insert(old);
-                } else {
-                    self.anchor = None;
-                }
-                self.caret = target;
-            }
-            Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
-                let range = self.selection().unwrap_or_else(|| {
-                    if matches!(key, Key::Named(NamedKey::Backspace)) {
-                        previous()..old
-                    } else {
-                        old..next()
-                    }
-                });
-                self.caret = range.start;
-                self.path.replace_range(range, "");
-                self.anchor = None;
-                self.changed();
-            }
-            Key::Named(NamedKey::Insert) if self.modifiers.shift_key() => {
-                if let Ok(text) = self.clipboard(None) {
-                    self.insert(&text);
-                }
-            }
-            _ => {}
-        }
         false
     }
+    fn accessible_name(&self, control: Control) -> String {
+        if self.disabled_controls.contains(&control) {
+            if let Some((_, label)) = self.control_names.iter().find(|(item, _)| *item == control) {
+                return format!("{label}，不可用");
+            }
+        }
+
+        if let Control::Text(id) = control {
+            return self
+                .page_text
+                .iter()
+                .find(|(key, _, _)| *key == id)
+                .map(|(_, text, _)| text.clone())
+                .unwrap_or_default();
+        }
+        if let Some((_, label)) = self.control_names.iter().find(|(item, _)| *item == control) {
+            return if control == Control::Import {
+                format!(
+                    "{label}，{}",
+                    if self.import_audio {
+                        "开启"
+                    } else {
+                        "关闭"
+                    }
+                )
+            } else {
+                label.clone()
+            };
+        }
+        match control {
+            Control::Input => format!(
+                "{PATH_LABEL}，{}",
+                if self.path.is_empty() {
+                    "未填写"
+                } else {
+                    &self.path
+                }
+            ),
+            Control::Choose => "选择文件夹".into(),
+            Control::Auto => "自动查找 Steam 安装位置".into(),
+            Control::Import => format!(
+                "游戏资源加速，{}",
+                if self.import_audio {
+                    "开启"
+                } else {
+                    "关闭"
+                }
+            ),
+            Control::Help => if self.help {
+                "收起目录查找帮助"
+            } else {
+                "目录查找帮助"
+            }
+            .into(),
+            Control::Details => format!(
+                "{}，{}项问题",
+                if self.details {
+                    "收起检测详情"
+                } else {
+                    "查看检测详情"
+                },
+                self.progress.errors.len()
+            ),
+            Control::Quit => "退出游戏".into(),
+            Control::Check => "检查目录".into(),
+            Control::Cancel => "取消检查".into(),
+            Control::Candidate(index) => self
+                .candidates
+                .get(index)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            Control::Status => self.progress_description(),
+            Control::Text(_) => String::new(),
+        }
+    }
+    fn progress_row(&self, index: usize) -> String {
+        let done = self.progress.done[index];
+        let total = self.progress.total[index];
+        if total > 0 && done == total {
+            "通过".into()
+        } else if self.progress.active == Some(index) && self.busy {
+            format!("正在检查 {done}/{total}")
+        } else if !self.busy && total > done {
+            format!("尚缺 {} 项", total - done)
+        } else {
+            "等待检查".into()
+        }
+    }
+    fn progress_description(&self) -> String {
+        let mut parts = vec![self.progress.message.clone()];
+        if self.directory_check_total() > 0 {
+            for (i, label) in LABELS.iter().enumerate() {
+                parts.push(format!("{label}，{}", self.progress_row(i)));
+            }
+        }
+        if !self.progress.errors.is_empty() {
+            parts.push(format!(
+                "{}项问题。{}",
+                self.progress.errors.len(),
+                self.progress.errors.join("。")
+            ));
+        }
+        if let Some(warning) = &self.warning {
+            parts.push(warning.clone());
+        }
+        parts.join("。")
+    }
+    fn accessible_tick(&mut self) {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.native_window_open() {
+            return;
+        }
+        let now = self.started.elapsed().as_millis() as u64;
+        self.speech.tick(now);
+        if self.speech.take_failure() {
+            self.warning = Some("无障碍朗读不可用，请检查读屏或系统语音服务。".into());
+        }
+        let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
+        let name = self.accessible_name(current);
+        if self.spoken_focus != Some(current)
+            || (current != Control::Status && self.spoken_name != name)
+            || (self.notice_pending && !self.page_notice.is_empty())
+        {
+            self.spoken_name = name.clone();
+            if current == Control::Status {
+                self.spoken_status = name.clone();
+            }
+            let name = if !self.page_notice.is_empty() && std::mem::take(&mut self.notice_pending) {
+                format!("{}，{name}", self.page_notice)
+            } else {
+                name
+            };
+            self.speech.answer(name, now);
+            self.spoken_focus = Some(current);
+        }
+        let description = self.progress_description();
+        let stage = format!(
+            "{:?}/{:?}/{}/{}",
+            self.progress.active,
+            std::array::from_fn::<_, 4, _>(
+                |i| self.progress.total[i] > 0 && self.progress.done[i] == self.progress.total[i]
+            ),
+            self.busy,
+            self.progress.errors.join("。")
+        );
+        if !self.progress.message.is_empty()
+            && self.spoken_status != description
+            && (self.spoken_stage != stage
+                || self
+                    .progress_spoken_at
+                    .is_none_or(|at| at.elapsed().as_millis() >= 1500))
+        {
+            self.spoken_status = description.clone();
+            self.spoken_stage = stage;
+            self.progress_spoken_at = Some(Instant::now());
+            self.speech.automatic(description, now);
+        }
+    }
+    pub fn take_accessibility_feedback(&mut self) -> Option<u8> {
+        self.feedback.take()
+    }
+    fn accessible_controls(&self) -> Vec<Control> {
+        // The rendered buttons own geometry and availability. A candidate list
+        // is one scrolling block whose internal order comes from its model.
+        let mut blocks: Vec<(Rect, Vec<Control>)> = Vec::new();
+        let mut candidates = None;
+        for &(control, rect) in &self.buttons {
+            if matches!(control, Control::Candidate(_)) {
+                if candidates.is_none() {
+                    candidates = Some(rect);
+                }
+                continue;
+            }
+            if let Control::Text(id) = control {
+                let Some((_, value, _)) = self.page_text.iter().find(|(key, _, _)| *key == id)
+                else {
+                    continue;
+                };
+                if !value.chars().any(char::is_alphanumeric)
+                    || (!self.page_notice.is_empty() && self.page_notice.contains(value))
+                {
+                    continue;
+                }
+                let center = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+                if self.buttons.iter().any(|(other, area)| {
+                    if matches!(other, Control::Text(_) | Control::Candidate(_)) {
+                        return false;
+                    }
+                    contains(*area, center)
+                        && (*other == Control::Status
+                            || self
+                                .control_names
+                                .iter()
+                                .any(|(owner, label)| owner == other && label.contains(value)))
+                }) {
+                    continue;
+                }
+            }
+            if rect[2] > 0.
+                && rect[3] > 0.
+                && !blocks.iter().any(|(_, list)| list.contains(&control))
+            {
+                blocks.push((rect, vec![control]));
+            }
+        }
+        if let Some(rect) = candidates {
+            blocks.push((
+                rect,
+                (0..self.candidates.len()).map(Control::Candidate).collect(),
+            ));
+        }
+        blocks.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]).then(a.0[0].total_cmp(&b.0[0])));
+        let mut row = 0;
+        while row < blocks.len() {
+            let end = (row + 1..blocks.len())
+                .find(|&i| blocks[i].0[1] - blocks[row].0[1] > 18.)
+                .unwrap_or(blocks.len());
+            blocks[row..end].sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            row = end;
+        }
+        blocks
+            .into_iter()
+            .flat_map(|(_, controls)| controls)
+            .collect()
+    }
+    fn accessible_key(&mut self, key: &Key) -> Option<bool> {
+        if !cfg!(feature = "accessibility") {
+            return None;
+        }
+        let current = self.accessible_focus.unwrap_or(FOCUS[self.focus]);
+        let delta = match key {
+            Key::Named(NamedKey::Tab) => Some(if self.modifiers.shift_key() { -1 } else { 1 }),
+            Key::Named(NamedKey::ArrowUp) => Some(-1),
+            Key::Named(NamedKey::ArrowDown) => Some(1),
+            _ => None,
+        };
+        if let Some(delta) = delta {
+            let controls = self.accessible_controls();
+            if controls.is_empty() {
+                return Some(false);
+            }
+            let at = controls.iter().position(|c| *c == current).unwrap_or(0);
+            let next = controls[(at as i32 + delta).rem_euclid(controls.len() as i32) as usize];
+            self.feedback = Some(if next == current { 1 } else { 2 });
+            self.accessible_focus = Some(next);
+            if let Control::Candidate(index) = next {
+                if index < self.candidate_scroll {
+                    self.candidate_scroll = index;
+                } else if index >= self.candidate_scroll + 4 {
+                    self.candidate_scroll = index.saturating_sub(3);
+                }
+            }
+            if let Some(index) = FOCUS.iter().position(|c| *c == next) {
+                self.focus = index;
+            }
+            if let Some((_, rect)) = self.buttons.iter().find(|(c, _)| *c == next) {
+                if rect[1] < 80. {
+                    self.scroll = (self.scroll + rect[1] - 80.).max(0.);
+                } else if rect[1] + rect[3] > 680. {
+                    self.scroll = (self.scroll + rect[1] + rect[3] - 680.).min(self.max_scroll());
+                }
+            }
+            self.accessible_tick();
+            return Some(false);
+        }
+        if matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) {
+            let result = self.activate(current);
+            self.spoken_focus = None;
+            self.accessible_tick();
+            return Some(result);
+        }
+        None
+    }
     pub fn wheel(&mut self, delta: f32) {
+        if self.native_window_open() {
+            return;
+        }
         if !self.candidates.is_empty() {
             self.candidate_scroll = (self.candidate_scroll as i32 - delta.signum() as i32)
                 .clamp(0, self.candidates.len().saturating_sub(4) as i32)
@@ -636,6 +860,11 @@ impl State {
         (64. + CARD_HEIGHT + self.extra_height() - 690.).max(0.)
     }
     pub fn frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
+        let frame = self.visual_frame(hd, title);
+        self.accessible_tick();
+        frame
+    }
+    fn visual_frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
         self.scroll = self.scroll.min(self.max_scroll());
         let offset = self.scroll;
         let y = 64. - offset;
@@ -649,44 +878,6 @@ impl State {
             background
         });
         paper_card(&mut frame, y, height);
-        // On Switch this card is reached only when verified SD resources disappear during play.
-        if cfg!(target_os = "horizon") {
-            self.buttons.clear();
-            text(
-                &mut frame,
-                "audio-error-heading",
-                "原版资源读取失败",
-                [298., y + 42., 710., 48.],
-                29.,
-                INK,
-                true,
-            );
-            frame.text(
-                "audio-error-help",
-                "请退出游戏，检查 SD 卡上的 switch/clannad-remake/original/ 后重新启动。",
-                [298., y + 128., 710., 84.],
-                20.,
-                INK,
-            );
-            if let Some(detail) = self.progress.errors.first() {
-                frame.text(
-                    "audio-error-detail",
-                    detail,
-                    [298., y + 224., 710., 100.],
-                    16.,
-                    MUTED,
-                );
-            }
-            self.button(
-                &mut frame,
-                Control::Quit,
-                [812., y + 356., 192., 54.],
-                "退出游戏",
-                true,
-                true,
-            );
-            return frame;
-        }
         text(
             &mut frame,
             "audio-setup-heading",
@@ -704,9 +895,11 @@ impl State {
             MUTED,
         );
         self.buttons.clear();
+        self.control_names.clear();
+        self.disabled_controls.clear();
         frame.text(
             "audio-setup-label",
-            "原版游戏位置",
+            PATH_LABEL,
             [298., y + 127., 180., 27.],
             14.,
             INK,
@@ -814,23 +1007,7 @@ impl State {
                     14.,
                     MUTED,
                 );
-                let value = if self.progress.total[index] > 0
-                    && self.progress.done[index] == self.progress.total[index]
-                {
-                    "通过".into()
-                } else if self.progress.active == Some(index) && self.busy {
-                    format!(
-                        "正在检查 {}/{}",
-                        self.progress.done[index], self.progress.total[index]
-                    )
-                } else if !self.busy && self.progress.total[index] > self.progress.done[index] {
-                    format!(
-                        "尚缺 {} 项",
-                        self.progress.total[index] - self.progress.done[index]
-                    )
-                } else {
-                    "等待检查".into()
-                };
+                let value = self.progress_row(index);
                 text(
                     &mut frame,
                     &format!("audio-setup-result-{index}"),
@@ -842,6 +1019,12 @@ impl State {
                 );
                 frame.text.last_mut().unwrap().style.right_aligned = true;
             }
+        }
+        if cfg!(feature = "accessibility") && !self.progress.message.is_empty() {
+            self.buttons.push((
+                Control::Status,
+                [298., section_y, 714., self.feedback_height().max(45.)],
+            ));
         }
         section_y += self.feedback_height();
         if !self.progress.errors.is_empty() {
@@ -981,6 +1164,93 @@ impl State {
                 !self.path.trim().is_empty() && self.picker.is_none(),
             );
         }
+        self.page_text = frame
+            .text
+            .iter()
+            .filter(|text| {
+                text.id.starts_with("audio-setup-")
+                    && !text.id.starts_with("audio-setup-button-")
+                    && text.id != "audio-setup-input"
+                    && text.color[3] > 0
+                    && text
+                        .clip
+                        .is_none_or(|[_, y, _, h]| h > 0. && text.rect[1] < y + h)
+            })
+            .map(|text| {
+                let id = text.id.bytes().fold(14695981039346656037u64, |h, b| {
+                    (h ^ u64::from(b)).wrapping_mul(1099511628211)
+                });
+                (id, text.value.clone(), text.rect)
+            })
+            .collect();
+        if cfg!(feature = "accessibility") {
+            self.page_notice = frame
+                .text
+                .iter()
+                .filter(|text| {
+                    text.color[3] > 0
+                        && matches!(
+                            text.id.as_str(),
+                            "audio-setup-heading" | "audio-setup-intro"
+                        )
+                })
+                .map(|text| text.value.as_str())
+                .collect::<Vec<_>>()
+                .join("，");
+            for (id, control) in [
+                ("audio-setup-label", Control::Input),
+                ("audio-setup-import", Control::Import),
+            ] {
+                if let Some(text) = frame.text.iter().find(|text| text.id == id) {
+                    let label = if control == Control::Input {
+                        format!(
+                            "{}，{}",
+                            text.value,
+                            if self.path.is_empty() {
+                                "未填写"
+                            } else {
+                                &self.path
+                            }
+                        )
+                    } else {
+                        text.value.clone()
+                    };
+                    self.control_names.push((control, label));
+                    if let Some((_, rect)) =
+                        self.buttons.iter_mut().find(|(owner, _)| *owner == control)
+                    {
+                        let [x, y, w, h] = *rect;
+                        let left = x.min(text.rect[0]);
+                        let top = y.min(text.rect[1]);
+                        *rect = [
+                            left,
+                            top,
+                            (x + w).max(text.rect[0] + text.rect[2]) - left,
+                            (y + h).max(text.rect[1] + text.rect[3]) - top,
+                        ];
+                    }
+                }
+            }
+            for (id, _, rect) in &self.page_text {
+                self.buttons.push((Control::Text(*id), *rect));
+            }
+            let controls = self.accessible_controls();
+            self.buttons.retain(|(control, _)| {
+                !matches!(control, Control::Text(_)) || controls.contains(control)
+            });
+            if self
+                .accessible_focus
+                .is_some_and(|control| !controls.contains(&control))
+            {
+                self.accessible_focus = controls.first().copied();
+                self.spoken_focus = None;
+            }
+            if let Some(Control::Text(id)) = self.accessible_focus {
+                if let Some((_, _, rect)) = self.page_text.iter().find(|(key, _, _)| *key == id) {
+                    outline(&mut frame, *rect, ACCENT);
+                }
+            }
+        }
         frame
     }
     fn button(
@@ -992,9 +1262,13 @@ impl State {
         solid: bool,
         enabled: bool,
     ) {
-        if enabled {
+        if enabled || cfg!(feature = "accessibility") {
             self.buttons.push((control, rect));
         }
+        if !enabled {
+            self.disabled_controls.push(control);
+        }
+        self.control_names.push((control, label.into()));
         let hover = enabled && contains(rect, self.pointer);
         if solid {
             frame.rect(
@@ -1036,51 +1310,24 @@ impl State {
         } else {
             frame.text.last_mut().unwrap().style.centered = true;
         }
-        let keyboard = FOCUS[self.focus];
-        if enabled && keyboard == control && self.focus != 0 {
+        let keyboard = if cfg!(feature = "accessibility") {
+            self.accessible_focus.unwrap_or(FOCUS[self.focus])
+        } else {
+            FOCUS[self.focus]
+        };
+        if enabled && keyboard == control && control != Control::Input {
             outline(frame, rect, ACCENT);
         }
     }
     fn draw_input(&self, frame: &mut Frame, rect: Rect) {
-        let width = rect[2] - 28.;
-        let caret_width = estimate(&self.path[..self.caret]);
-        let mut start = 0;
-        for (index, _) in self.path[..self.caret].grapheme_indices(true) {
-            if caret_width - estimate(&self.path[..index]) <= width - 8. {
-                start = index;
-                break;
-            }
-        }
-        if caret_width <= width - 8. {
-            start = 0;
-        }
-        let value = if self.path.is_empty() {
-            "输入或粘贴原版游戏安装目录".into()
-        } else {
-            format!(
-                "{}{}{}",
-                &self.path[start..self.caret],
-                self.preedit,
-                &self.path[self.caret..]
-            )
-        };
-        if let Some(selection) = self.selection() {
-            let x = rect[0] + 14. + estimate(&self.path[start..selection.start.max(start)]);
-            let end = rect[0] + 14. + estimate(&self.path[start..selection.end.max(start)]);
-            frame.rect(
-                [
-                    x,
-                    rect[1] + 12.,
-                    (end.min(rect[0] + rect[2] - 5.) - x).max(0.),
-                    30.,
-                ],
-                [0.22, 0.38, 0.29, 0.16],
-            );
-        }
         frame.text(
             "audio-setup-input",
-            value,
-            [rect[0] + 14., rect[1] + 14., width, 30.],
+            if self.path.is_empty() {
+                "输入或粘贴原版游戏安装目录"
+            } else {
+                &self.path
+            },
+            [rect[0] + 14., rect[1] + 14., rect[2] - 28., 30.],
             16.,
             if self.path.is_empty() {
                 [128, 144, 134, 255]
@@ -1088,33 +1335,16 @@ impl State {
                 INK
             },
         );
-        frame
-            .text
-            .last_mut()
-            .unwrap()
-            .set_fixed_font("Noto Sans CJK SC");
-        frame.text.last_mut().unwrap().clip = Some(rect);
-        if self.focus == 0 && self.window_focused && self.started.elapsed().as_millis() % 1000 < 550
-        {
-            let x =
-                rect[0] + 14. + estimate(&self.path[start..self.caret]) + estimate(&self.preedit);
-            frame.rect(
-                [x.min(rect[0] + rect[2] - 5.), rect[1] + 15., 1., 25.],
-                [0.22, 0.38, 0.29, 1.],
-            );
-        }
+        let text = frame.text.last_mut().unwrap();
+        text.set_fixed_font("Noto Sans CJK SC");
+        text.clip = Some(rect);
     }
-}
-fn estimate(text: &str) -> f32 {
-    text.graphemes(true)
-        .map(|g| if g.is_ascii() { 8.2 } else { 16. })
-        .sum()
 }
 fn contains(rect: Rect, p: (f32, f32)) -> bool {
     p.0 >= rect[0] && p.1 >= rect[1] && p.0 < rect[0] + rect[2] && p.1 < rect[1] + rect[3]
 }
 pub(super) fn paper_card(frame: &mut Frame, y: f32, height: f32) {
-    frame.begin_overlay();
+    frame.begin_modal();
     frame.rect([0., 0., 1280., 720.], [0.07, 0.20, 0.16, 0.06]);
     // A few translucent expanded rectangles give the card its quiet paper shadow.
     for (spread, alpha) in [(18., 0.018), (12., 0.025), (7., 0.035), (3., 0.045)] {
@@ -1182,7 +1412,161 @@ pub(super) fn text(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn opening_failure_is_visible_before_automatic_entry() {
+        let root = std::env::temp_dir().join(format!("clannad-switch-op-ui-{}", std::process::id()));
+        let config = root.join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.set_input(root.to_string_lossy().into_owned());
+        state.busy = true;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.worker = Some(Job { receiver, cancel: Default::default() });
+        sender.send(Event::Finished(Err(Progress {
+            message: "资源核验未通过".into(),
+            errors: vec!["OP00：无法读取原版片头音轨".into()],
+            ..Default::default()
+        }))).unwrap();
+        assert!(state.poll().is_none());
+        assert!(state.failed() && !config.exists());
+        let frame = state.frame(false, None);
+        assert!(frame.text.iter().any(|text| text.value.contains("资源核验未通过")));
+        assert!(state.progress_description().contains("OP00：无法读取原版片头音轨"));
+        let _ = std::fs::remove_dir_all(root);
+    }
     use super::*;
+    #[test]
+    fn interrupted_directory_picker_releases_setup_and_exposes_the_failure() {
+        let mut state = State::new(
+            PathBuf::from("/nonexistent/audio-picker-interruption.json"),
+            None,
+            false,
+            true,
+        );
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.picker = Some(Job {
+            receiver,
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        });
+        drop(sender);
+        assert!(state.native_window_open());
+        assert!(state.poll().is_none());
+        assert!(!state.native_window_open());
+        assert!(state.progress.message.contains("中断"));
+        state.frame(false, None);
+        if cfg!(feature = "accessibility") {
+            assert!(
+                state
+                    .accessible_controls()
+                    .iter()
+                    .any(|control| state.accessible_name(*control).contains("中断"))
+            );
+        }
+    }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_orders_real_controls_and_reports_disabled_actions() {
+        let config = std::env::temp_dir()
+            .join(format!("clannad-a11y-setup-order-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.candidates = (0..7)
+            .map(|i| PathBuf::from(format!("/games/candidate-{i}")))
+            .collect();
+        let frame = state.frame(false, None);
+        state.window_focused = true;
+        state.accessible_tick();
+        let heading = &frame
+            .text
+            .iter()
+            .find(|text| text.id == "audio-setup-heading")
+            .unwrap()
+            .value;
+        assert!(state.speech.take_recorded().iter().any(|effect| matches!(effect,clannad_remake::accessibility::speech::Effect::Speak(text) if text.contains(heading))));
+        assert!(!state.notice_pending);
+        let controls = state.accessible_controls();
+        assert!(
+            controls
+                .iter()
+                .all(|&control| !state.accessible_name(control).trim().is_empty())
+        );
+        for (index, control) in controls.iter().enumerate() {
+            assert!(
+                !controls[..index].contains(control),
+                "duplicate {control:?}"
+            );
+        }
+        for index in 0..6 {
+            let at = controls
+                .iter()
+                .position(|c| *c == Control::Candidate(index))
+                .unwrap();
+            assert_eq!(controls[at + 1], Control::Candidate(index + 1));
+        }
+        let position = |control| controls.iter().position(|c| *c == control).unwrap();
+        assert!(position(Control::Input) < position(Control::Choose));
+        assert!(position(Control::Candidate(6)) < position(Control::Quit));
+        assert!(position(Control::Quit) < position(Control::Check));
+        for text in frame.text.iter().filter(|text| {
+            text.id.starts_with("audio-setup-")
+                && text.color[3] > 0
+                && text.value.chars().any(char::is_alphanumeric)
+        }) {
+            assert!(
+                state
+                    .page_text
+                    .iter()
+                    .any(|(_, value, _)| value == &text.value)
+                    || state
+                        .control_names
+                        .iter()
+                        .any(|(_, name)| name == &text.value)
+                    || text.id == "audio-setup-input",
+                "missing visible setup text {}",
+                text.id
+            );
+        }
+        state.busy = true;
+        state.progress.message = "正在核验原版游戏素材".into();
+        state.frame(false, None);
+        assert!(state.accessible_controls().contains(&Control::Check));
+        assert!(state.accessible_name(Control::Check).contains("不可用"));
+        assert!(!state.activate(Control::Check));
+        assert_eq!(state.take_accessibility_feedback(), Some(1));
+        assert!(state.busy && state.worker.is_none());
+        state.accessible_focus = Some(Control::Status);
+        state.accessible_tick();
+        assert!(state.spoken_status.contains("正在核验原版游戏素材"));
+        assert!(!config.exists());
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_reaches_candidates_beyond_the_visible_page_without_checking_them() {
+        let config = std::env::temp_dir()
+            .join(format!("clannad-a11y-candidates-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.candidates = (0..7)
+            .map(|i| PathBuf::from(format!("/games/candidate-{i}")))
+            .collect();
+        state.frame(false, None);
+        state.accessible_focus = Some(Control::Candidate(0));
+        for index in 1..7 {
+            state.key(&Key::Named(NamedKey::ArrowDown));
+            state.frame(false, None);
+            assert_eq!(state.accessible_focus, Some(Control::Candidate(index)));
+            assert!(
+                state
+                    .buttons
+                    .iter()
+                    .any(|(c, _)| *c == Control::Candidate(index))
+            );
+            assert!(!state.busy && state.worker.is_none());
+            assert!(!config.exists());
+        }
+        state.key(&Key::Named(NamedKey::ArrowUp));
+        assert_eq!(state.accessible_focus, Some(Control::Candidate(5)));
+    }
     #[test]
     fn checklist_only_shows_results_for_a_selected_directory() {
         let mut state = State::new(
@@ -1236,15 +1620,56 @@ mod tests {
             false,
             true,
         );
-        state.insert("/games/中文 目录");
-        state.key(&Key::Named(NamedKey::Backspace));
-        assert_eq!(state.path, "/games/中文 目");
-        state.modifiers(ModifiersState::CONTROL);
-        state.key(&Key::Character("a".into()));
-        state.modifiers(ModifiersState::empty());
-        state.insert("/games/CLANNAD");
-        assert_eq!(state.path, "/games/CLANNAD");
+        state.set_input("D:/原版 目录".into());
+        state.frame(false, None);
+        assert!(!state.key(&Key::Named(NamedKey::Enter)));
+        let job = state
+            .input
+            .as_ref()
+            .expect("the path field must open the standard dialog");
+        assert_eq!(job.test_dialog().prompt, PATH_LABEL);
+        assert_eq!(job.test_dialog().value, "D:/原版 目录");
+        state.key(&Key::Named(NamedKey::ArrowDown));
+        state.wheel(-1.);
+        state.mouse_down();
+        state.mouse_up();
+        state.speech.take_recorded();
+        state.frame(false, None);
+        assert!(
+            state.speech.take_recorded().is_empty(),
+            "setup spoke behind the native editor"
+        );
+        assert_eq!(state.focus, 0);
+        assert!(state.poll().is_none());
+        state
+            .input
+            .as_ref()
+            .unwrap()
+            .test_answer(Ok(Some("D:/新目录/中文 日本語".into())));
+        assert!(state.poll().is_none());
+        assert_eq!(state.path, "D:/新目录/中文 日本語");
         assert!(!state.busy);
+        state.frame(false, None);
+        if cfg!(feature = "accessibility") {
+            let spoken: Vec<_> = state
+                .speech
+                .take_recorded()
+                .into_iter()
+                .filter_map(|effect| {
+                    if let clannad_remake::accessibility::Effect::Speak(text) = effect {
+                        Some(text)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(spoken, vec![format!("{PATH_LABEL}，D:/新目录/中文 日本語")]);
+        }
+        state.activate(Control::Input);
+        state.input.as_ref().unwrap().test_answer(Ok(None));
+        state.poll();
+        assert_eq!(state.path, "D:/新目录/中文 日本語");
+        assert!(state.input.is_none());
     }
     #[test]
     fn card_uses_sharp_background_and_keeps_top_fixed_when_help_opens() {
@@ -1336,6 +1761,23 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
     #[test]
+    fn automatic_startup_waits_for_the_actual_full_check_and_reports_interruption() {
+        let config = std::env::temp_dir().join(format!("clannad-switch-gate-{}", std::process::id())).join("config.json");
+        let mut state = State::new(config, None, false, true);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        state.worker = Some(Job { receiver, cancel: Default::default() });
+        state.busy = true;
+        assert!(state.poll().is_none());
+        assert!(state.checking());
+        sender.send(Event::Progress(Progress { message: "正在核验原版资源".into(), ..Default::default() })).unwrap();
+        assert!(state.poll().is_none());
+        assert!(state.checking() && state.progress.message == "正在核验原版资源");
+        drop(sender);
+        assert!(state.poll().is_none());
+        assert!(!state.checking() && state.progress.message.contains("中断"));
+    }
+
+    #[test]
     fn changed_path_discards_an_old_success_and_never_saves_it() {
         let directory =
             std::env::temp_dir().join(format!("clannad-audio-setup-stale-{}", std::process::id()));
@@ -1350,7 +1792,18 @@ mod tests {
             .send(Event::Finished(Ok(setup::test_verified(directory.clone()))))
             .ok()
             .unwrap();
-        state.insert("/games/new");
+        state.activate(Control::Input);
+        assert!(
+            state.poll().is_none(),
+            "a queued success escaped the native input window"
+        );
+        assert!(!config.exists());
+        state
+            .input
+            .as_ref()
+            .unwrap()
+            .test_answer(Ok(Some("/games/new".into())));
+        assert!(state.poll().is_none());
         assert!(state.poll().is_none());
         assert!(!config.exists());
     }

@@ -729,6 +729,7 @@ impl Ui {
         line(f, [125., 111.], [113., 123.], tint);
         line(f, [113., 123.], [125., 135.], tint);
         self.buttons.push(Button {
+            focusable: true,
             enabled: true,
             semantic: None,
             rect: settings_hit_rect([100., 97., 40., 48.], 20., 8.),
@@ -1769,6 +1770,7 @@ impl Ui {
             );
             f.text.last_mut().unwrap().clip = Some(viewport);
             self.buttons.push(Button {
+                focusable: true,
                 enabled: true,
                 semantic: None,
                 rect,
@@ -2135,6 +2137,7 @@ impl Ui {
             );
             if bindings::supported(name) && (mapping.owner(name).is_some() || edit.is_some()) {
                 self.buttons.push(Button {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect,
@@ -2142,6 +2145,7 @@ impl Ui {
                 });
             } else if let Some(index) = used {
                 self.buttons.push(Button {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect,
@@ -2152,6 +2156,7 @@ impl Ui {
         draw_mouse_guide(f, selected_input);
         for (rect, input) in MOUSE_AREAS {
             self.buttons.push(Button {
+                focusable: true,
                 enabled: true,
                 semantic: None,
                 rect,
@@ -2166,6 +2171,7 @@ impl Ui {
                 f.rect([rect[0], y + 6., 2., 14.], color(INPUT_SELECTED, 0.9));
             }
             self.buttons.push(Button {
+                focusable: true,
                 enabled: true,
                 semantic: None,
                 rect,
@@ -2219,6 +2225,7 @@ impl Ui {
                         color(INPUT_SELECTED, 0.65),
                     );
                     self.buttons.push(Button {
+                        focusable: true,
                         enabled: true,
                         semantic: None,
                         rect: hit,
@@ -2256,6 +2263,7 @@ impl Ui {
                 );
                 if !full {
                     self.buttons.push(Button {
+                        focusable: true,
                         enabled: true,
                         semantic: None,
                         rect: add,
@@ -2348,6 +2356,7 @@ impl Ui {
                     true,
                 );
                 self.buttons.push(Button {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect,

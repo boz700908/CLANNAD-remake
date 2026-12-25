@@ -12,6 +12,7 @@ target = "@SWITCH_DIR@/aarch64-nintendo-switch-newlib.json"
 [patch.crates-io]
 libc = { path = "@SWITCH_BUILD@/crates/libc" }
 getrandom = { path = "@SWITCH_BUILD@/crates/getrandom" }
+getrandom_04 = { package = "getrandom", path = "@SWITCH_BUILD@/crates/getrandom-04" }
 memmap2 = { path = "@SWITCH_BUILD@/crates/memmap2" }
 winit = { path = "@SWITCH_BUILD@/crates/winit" }
 wgpu = { path = "@SWITCH_BUILD@/crates/wgpu" }

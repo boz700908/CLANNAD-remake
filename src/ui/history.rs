@@ -305,7 +305,20 @@ impl Ui {
         }
         targets
     }
-    pub(super) fn toggle_history_favorite(&mut self, _index: usize) {}
+    pub(super) fn toggle_history_favorite(&mut self, index: usize) {
+        if self.view != View::History || self.history.languages_open {
+            return;
+        }
+        let Some(row) = self.history.rows.get(index) else {
+            return;
+        };
+        let Some(snapshot) = self.history_snapshot(index) else {
+            return;
+        };
+        if snapshot.state.message.as_ref() == Some(&row.id) {
+            self.favorite_dialogue(snapshot.clone(), row.voice.clone());
+        }
+    }
     pub(super) fn open_history(&mut self) {
         let node = self.engine.node();
         let focus = if self.director.state.resource.starts_with("FGNG01") {
@@ -757,9 +770,9 @@ impl Ui {
         }
         if h.languages_open {
             self.buttons.clear();
-            f.begin_overlay();
+            f.begin_modal();
             self.buttons
-                .push(Button::new([0., 0., 1280., 720.], Action::HistoryLanguages));
+                .push(Button::pointer_area([0., 0., 1280., 720.], Action::HistoryLanguages));
             let area = LANGUAGE_MENU;
             settings_design::rounded_all_corners(f, area, [0.98, 0.985, 0.96, 1.], 12., 0.);
             settings_design::rounded_all_corners(f, area, [0.3, 0.42, 0.35, 0.26], 12., 1.);

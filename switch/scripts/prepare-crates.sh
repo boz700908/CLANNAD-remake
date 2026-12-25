@@ -9,7 +9,9 @@ set -euo pipefail
 ROOT=$(cd "$SWITCH_DIR/.." && pwd)
 DEST=$SWITCH_BUILD/crates
 STAMP=$DEST/.prepared
-WANT=$(cat "$SWITCH_DIR"/patches/*.patch "$0" | sha256sum | cut -c1-16)
+# Cargo replaces registry entries with local patch paths during a native build.
+# Versions, rather than those source/checksum fields, invalidate the source cache.
+WANT=$( { sed -n '/^name = /p;/^version = /p' "$ROOT/Cargo.lock"; cat "$SWITCH_DIR"/patches/*.patch "$0"; } | sha256sum | cut -c1-16)
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ]; then
     exit 0
 fi
@@ -18,33 +20,45 @@ mkdir -p "$DEST"
 # name version checksum, read from Cargo.lock so the patched copy is the locked one.
 locked() {
     python3 - "$ROOT/Cargo.lock" "$1" "$2" <<'PY'
-import re, sys
+import pathlib, re, subprocess, sys
 lock, name, prefix = sys.argv[1:]
-for block in open(lock).read().split("[[package]]"):
-    n = re.search(r'^name = "([^"]+)"', block, re.M)
-    v = re.search(r'^version = "([^"]+)"', block, re.M)
-    c = re.search(r'^checksum = "([^"]+)"', block, re.M)
-    if n and v and c and n.group(1) == name and v.group(1).startswith(prefix):
-        print(v.group(1), c.group(1))
-        break
-else:
+def entries(text):
+    for block in text.split("[[package]]"):
+        n = re.search(r'^name = "([^"]+)"', block, re.M)
+        v = re.search(r'^version = "([^"]+)"', block, re.M)
+        c = re.search(r'^checksum = "([^"]+)"', block, re.M)
+        if n and v and n.group(1) == name and v.group(1).startswith(prefix):
+            yield v.group(1), c.group(1) if c else None
+version, checksum = next(entries(pathlib.Path(lock).read_text()), (None, None))
+if version is None:
     sys.exit(f"{name} {prefix} is not in Cargo.lock")
+if checksum is None:
+    # A previous native build may have rewritten the locked registry package to
+    # a path patch. Recover only the checksum of that exact committed version.
+    committed = subprocess.check_output(
+        ["git", "-C", str(pathlib.Path(lock).parent), "show", "HEAD:Cargo.lock"], text=True
+    )
+    checksum = next((value for v, value in entries(committed) if v == version and value), None)
+if checksum is None:
+    sys.exit(f"{name} {version} has no registry checksum in the current or committed Cargo.lock")
+print(version, checksum)
 PY
 }
 fetch() { # crate version-prefix
-    local name=$1 prefix=$2 version sum archive
+    local name=$1 prefix=$2 slot=${3:-$1} version sum archive
     read -r version sum < <(locked "$name" "$prefix")
     archive=$DEST/$name-$version.crate
     curl -sSfL --retry 3 "https://static.crates.io/crates/$name/$name-$version.crate" -o "$archive"
     echo "$sum  $archive" | sha256sum -c --quiet -
     tar xzf "$archive" -C "$DEST"
     rm "$archive"
-    mv "$DEST/$name-$version" "$DEST/$name"
-    (cd "$DEST/$name" && GIT_CEILING_DIRECTORIES="$DEST" git apply -p1 "$SWITCH_DIR/patches/$name.patch")
+    mv "$DEST/$name-$version" "$DEST/$slot"
+    (cd "$DEST/$slot" && GIT_CEILING_DIRECTORIES="$DEST" git apply -p1 "$SWITCH_DIR/patches/$slot.patch")
     echo "patched $name $version"
 }
 fetch libc 0.2.
 fetch getrandom 0.3.
+fetch getrandom 0.4. getrandom-04
 fetch memmap2 0.9.
 fetch winit 0.30.
 fetch wgpu 30.
