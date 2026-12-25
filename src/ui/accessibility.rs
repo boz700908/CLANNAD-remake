@@ -449,16 +449,36 @@ mod tests {
         for _ in 0..20 {
             ui.menu.tick(50, true);
             let frame = ui.frame();
-            saw_outgoing |= frame.text.iter().any(|text| text.id.starts_with("menu_outgoing_"));
-            assert!(!ui.accessibility.targets.iter().any(|target| target.id.contains("menu_outgoing_")));
+            saw_outgoing |= frame
+                .text
+                .iter()
+                .any(|text| text.id.starts_with("menu_outgoing_"));
+            assert!(
+                !ui.accessibility
+                    .targets
+                    .iter()
+                    .any(|target| target.id.contains("menu_outgoing_"))
+            );
+            assert_eq!(
+                frame.accessible_modal_start,
+                frame.text.iter().position(|text| text.id == "reset_heading"),
+                "modal ownership must track the current text even during transitions"
+            );
             if !ui.menu.pointer_ready() {
                 assert!(ui.accessibility.targets.is_empty());
                 continue;
             }
-            let start = frame.accessible_modal_start.expect("modal boundary was lost in menu cache");
+            let start = frame
+                .accessible_modal_start
+                .expect("modal boundary was lost in menu cache");
             saw_modal = true;
             assert_eq!(frame.text[start].id, "reset_heading");
-            assert!(ui.accessibility.targets.iter().all(|target| target.id.starts_with("confirm/")));
+            assert!(
+                ui.accessibility
+                    .targets
+                    .iter()
+                    .all(|target| target.id.starts_with("confirm/"))
+            );
             assert_eq!(ui.accessibility.focus.as_deref(), Some("confirm/false"));
         }
         assert!(saw_modal && saw_outgoing);

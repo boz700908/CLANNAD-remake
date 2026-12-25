@@ -43,6 +43,7 @@ jobs:
         run: |
           bash tools/build.sh test --locked --lib --bin clannad-remake --features accessibility accessibility -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility cached_modal -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
       - name: Test desktop touch ownership in both editions
         if: contains(fromJSON('["main","windows_platform"]'), github.ref_name)
