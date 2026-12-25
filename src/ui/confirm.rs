@@ -20,6 +20,7 @@ use winit::keyboard::{Key, NamedKey};
 
 const QUIT_PORTRAITS: [&str; 5] = ["CGNG10", "CGNG12Z", "CGNG13Z", "CGNG14Z", "CGNG17Z"];
 const LINE_HEIGHT: f32 = 27.;
+const QUALITY_HEIGHT: f32 = 56.;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -186,11 +187,13 @@ pub(super) struct Layout {
 }
 
 impl Dialog {
-    fn layout(&self, supplement: Option<&Prompt>) -> Layout {
+    fn layout(&self, installed: Option<&Prompt>) -> Layout {
+        let supplement = installed.filter(|p| !p.sections.is_empty());
+        let selector_height = if installed.is_some() { QUALITY_HEIGHT } else { 0. };
         // Match the 1280 × 720 preview. A short question needs no reserved body row.
         let width = if self.question.chars().count() <= 8
             && self.detail.lines().count() <= 1
-            && supplement.is_none()
+            && installed.is_none()
         {
             414.
         } else if self.portrait.is_some() {
@@ -209,7 +212,7 @@ impl Dialog {
             let rows = p.sections.len().min(Prompt::PAGE_SIZE).div_ceil(2);
             67. + rows as f32 * LINE_HEIGHT + if p.page_count() > 1 { 38. } else { 0. }
         });
-        let height = 168. + body + list;
+        let height = 168. + body + list + selector_height;
         let center = if self.portrait.is_some() { 486. } else { 640. };
         let top = (720. - height) / 2.;
         let button_width = if self.accept.chars().count() >= 6 {
@@ -517,7 +520,7 @@ impl Ui {
             return;
         };
         let dialog = Dialog {
-            question: prompt.title.into(),
+            question: "素材清晰度".into(),
             detail: prompt.detail.clone(),
             accept: prompt.status.select(),
             yes: Action::Hd(HdControl::Pick),
@@ -558,12 +561,8 @@ impl Ui {
         if let Some(portrait) = dialog.portrait {
             draw_portrait(frame, portrait.art, portrait.bounds, paper.dark);
         }
-        let sections = self
-            .hd_import
-            .prompt
-            .as_ref()
-            .filter(|p| !p.sections.is_empty());
-        let layout = dialog.layout(sections);
+        let installed = self.hd_import.prompt.as_ref().filter(|p| p.status != HdStatus::Empty);
+        let layout = dialog.layout(installed);
         let [x, y, width, _] = layout.card;
         paper.draw(frame, &layout);
         let heading_id = if self.hd_import.prompt.is_some() {
@@ -589,11 +588,12 @@ impl Ui {
         );
         if !dialog.detail.is_empty() {
             let height = dialog.detail.lines().count() as f32 * LINE_HEIGHT;
+            let top = y + 74. + if installed.is_some() { QUALITY_HEIGHT } else { 0. };
             label_at(
                 frame,
                 "confirm_detail",
                 &dialog.detail,
-                [x + 24., y + 74., width - 48., height],
+                [x + 24., top, width - 48., height],
                 17.,
                 paper.muted,
                 false,
@@ -602,12 +602,7 @@ impl Ui {
 
         let cursor = self.menu.local_point(false, self.cursor);
         let hover = (!self.menu.keyboard).then_some(cursor);
-        let manage = self
-            .hd_import
-            .prompt
-            .as_ref()
-            .is_some_and(|p| p.status == HdStatus::Ready);
-        let default = if manage { layout.accept } else { layout.cancel };
+        let default = if installed.is_some() { layout.accept } else { layout.cancel };
         let focus = *self.panel.focus.get_or_insert(default);
         let selected = if hover.is_some_and(|pt| contains(layout.accept, pt)) {
             layout.accept
@@ -616,7 +611,42 @@ impl Ui {
         } else {
             focus
         };
-        if let Some(prompt) = sections {
+        if let Some(prompt) = installed {
+            let rail = [x + (width - 336.) / 2., y + 72., 336., 42.];
+            rounded(frame, rail, color(paper.accent, 0.10), 21., 0.);
+            let enabled = self.settings.hd_art;
+            for high in [false, true] {
+                let left = rail[0] + 3. + if high { 165. } else { 0. };
+                let rect = [left, rail[1] + 3., 165., 36.];
+                let active = high == enabled;
+                if active {
+                    rounded(frame, rect, color(paper.accent, 0.96), 18., 0.);
+                }
+                if rect == focus || hover.is_some_and(|pt| contains(rect, pt)) {
+                    rounded(frame, rect, color(paper.ink, 0.70), 18., 1.5);
+                }
+                let ink = match (active, paper.dark) {
+                    (true, true) => [22, 63, 74],
+                    (true, false) => [255; 3],
+                    _ => paper.muted,
+                };
+                label_at(
+                    frame,
+                    if high { "hd_high" } else { "hd_standard" },
+                    prompt.status.label(high),
+                    [left, rect[1] + 5., rect[2], 28.],
+                    17.,
+                    ink,
+                    active,
+                );
+                let caption = frame.text.last_mut().unwrap();
+                self.buttons.push(Button::captioned(
+                    format!("hd/quality/{high}"), rect,
+                    Action::Hd(HdControl::Quality(high)), caption,
+                ));
+            }
+        }
+        if let Some(prompt) = installed.filter(|p| !p.sections.is_empty()) {
             draw_sections(
                 frame,
                 &paper,
@@ -627,8 +657,8 @@ impl Ui {
                 &mut self.buttons,
             );
         }
-        // A complete pack only needs a secondary repair action. Default to Done.
-        let buttons = if manage {
+        // Quality changes apply immediately. Keep pack management secondary.
+        let buttons = if installed.is_some() {
             [
                 (layout.cancel, dialog.accept, dialog.yes, false),
                 (layout.accept, "完成", dialog.no, true),
@@ -677,7 +707,7 @@ fn draw_sections(
     let [x, y, width, _] = layout.card;
     let left = x + 26.;
     let col = (width - 52.) * 0.5;
-    let start = y + 111.;
+    let start = y + 111. + QUALITY_HEIGHT;
     let rows = prompt.sections.len().min(Prompt::PAGE_SIZE).div_ceil(2);
     let end = start + rows as f32 * LINE_HEIGHT + 7.;
     for line_y in [start - 8., end] {
@@ -834,8 +864,7 @@ mod tests {
         ui.perform(Action::Open(View::Settings));
         ui.menu.tick(1000, false);
         ui.hd_import.prompt = Some(Prompt {
-            status: HdStatus::Partial,
-            title: "补充高清素材",
+            status: HdStatus::Partial(crate::ui::hd_import::Tier::Double),
             detail: "缺少 28 张高清图，涉及以下章节或场景".into(),
             sections: (1..=7)
                 .map(|i| format!("After Story · 第 {i} 章"))

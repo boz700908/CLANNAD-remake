@@ -409,7 +409,3 @@ fn load_layers(patch: Option<Arc<patch::Layer>>) -> Arc<Pack> {
 pub(crate) fn installed() -> Arc<Pack> {
     INSTALLED.read().unwrap().clone()
 }
-
-pub(crate) fn available() -> bool {
-    installed().coverage().installed() != 0
-}

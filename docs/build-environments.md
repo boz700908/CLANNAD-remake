@@ -44,13 +44,15 @@ cargo build --locked --bin clannad-remake --features accessibility
 cargo test --locked --lib --bin clannad-remake --features accessibility -- --test-threads=1
 ```
 
-普通版省略 feature。以上开发构建无需发行私钥。正式 ZIP 还需要 MSYS2 MINGW64 的 make、curl、tar、xz、diffutils、mingw-w64-x86_64-gcc、mingw-w64-x86_64-osslsigncode、mingw-w64-x86_64-openssl。在 MSYS2 MINGW64 执行：
+普通版省略 feature。以上开发构建无需发行私钥。正式 ZIP 还需要 MSYS2 MINGW64 的 make、curl、tar、xz、diffutils、mingw-w64-x86_64-gcc、mingw-w64-x86_64-openssl。原生 Windows CI 另外安装 MSYS2 的 git、CMake、Ninja 和 pkgconf。在 MSYS2 MINGW64 执行：
 
 ```bash
 bash packaging/windows/build-audio-helper.sh
 ```
 
-回到 MSVC PowerShell，确保其 PATH 可找到上述 openssl 和 osslsigncode，或用 OSSLSIGNCODE 指定后者。以下签名路径必须替换为自己实际拥有的文件：
+回到 MSVC PowerShell，确保当前 PATH 可找到 MSYS2 的 openssl。Windows 原生 CI 使用固定版本的官方 osslsigncode Windows ZIP；不能假定 MSYS2 当前包与 CI 的签名行为相同。按 `windows_platform` 的 `.github/workflows/accessibility.yml` 中“Install the pinned publisher signing tool”步骤获取对应版本，并核对其中记录的 SHA-256，再将解压后的 `osslsigncode.exe` 完整路径赋给当前 PowerShell 的 `$env:OSSLSIGNCODE`。可用 `$env:OSSLSIGNCODE = 'D:\actual\osslsigncode.exe'` 指定自己的安装位置；这不是仓库内置工具或 clone 后自动拥有的缓存。固定版本、附件名称和校验值以该工作流为准，不要跳过校验或使用他人本机路径。Linux 交叉发行使用发行工作流安装的 Linux osslsigncode，不能将 Windows 可执行文件用于 Linux。
+
+以下签名路径必须替换为自己实际拥有的文件：
 
 ```powershell
 python tools/package.py --profile release --target x86_64-pc-windows-msvc --signing-config D:\private\signing.json
