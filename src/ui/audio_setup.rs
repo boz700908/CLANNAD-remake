@@ -1578,7 +1578,7 @@ mod tests {
             if !choose_folder {
                 state.input.as_ref().unwrap().test_answer(Ok(None));
             }
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + std::time::Duration::from_secs(5);
             while state.native_window_open() {
                 assert!(state.poll().is_none());
                 assert!(Instant::now() < deadline, "cancelled picker did not return");
