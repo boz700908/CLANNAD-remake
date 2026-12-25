@@ -44,6 +44,7 @@ jobs:
             rustc --edition=2024 --test - -o "$RUNNER_TEMP/switch-save-tests"
           "$RUNNER_TEMP/switch-save-tests"
           python3 -m unittest discover -s switch/scripts -p test_pack_assets.py
+          python3 -m unittest discover -s switch/scripts -p test_touch_events.py
       - name: Cache toolchain and build
         uses: actions/cache@v4
         with:

@@ -23,6 +23,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test native verification output decoding
         run: python -m unittest discover -s tools -p test_verify_audio_policy.py
+      - name: Test the actual Horizon touch sampler on the host
+        if: github.ref_name == 'switch_platform'
+        run: python3 -m unittest discover -s switch/scripts -p test_touch_events.py
       - name: Install host build dependencies
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev
       - name: Apply Cargo fixes for this branch
@@ -45,13 +48,32 @@ jobs:
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility cached_modal -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
-      - name: Test original-resource selection and verification pages
-        if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
+      - name: Test native touch ownership and cancellation in both editions
         run: |
+          bash tools/build.sh test --locked --bin clannad-remake desktop_touch -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility desktop_touch -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake native_touch -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_touch -- --test-threads=1
+      - name: Test actual Switch quality and confirmation modules in both editions
+        if: github.ref_name == 'switch_platform'
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake ui::hd_row:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::hd_row:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake ui::confirm:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::confirm:: -- --test-threads=1
+      - name: Test original-resource selection and verification pages
+        if: contains(fromJSON('["main","windows_platform","macos_platform","switch_platform"]'), github.ref_name)
+        run: |
+          if [ "$GITHUB_REF_NAME" = switch_platform ]; then
+            bash tools/build.sh test --locked --bin clannad-remake ui::audio_setup:: -- --test-threads=1
+          fi
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
       - name: Test native save import and export flows
-        if: github.ref_name == 'main'
+        if: contains(fromJSON('["main","switch_platform"]'), github.ref_name)
         run: |
+          if [ "$GITHUB_REF_NAME" = switch_platform ]; then
+            bash tools/build.sh test --locked --bin clannad-remake ui::legacy_import:: -- --test-threads=1
+          fi
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::legacy_import:: -- --test-threads=1
   windows:
     if: github.ref_name == 'windows_platform'

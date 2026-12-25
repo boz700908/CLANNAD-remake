@@ -61,6 +61,8 @@ pub struct State {
     modifiers: ModifiersState,
     pointer: (f32, f32),
     pressed: Option<Control>,
+    touch_gestures: clannad_remake::accessibility::gesture::Gestures,
+    touch_explored: Option<Control>,
     buttons: Vec<(Control, Rect)>,
     window: Option<std::sync::Arc<winit::window::Window>>,
     help: bool,
@@ -139,6 +141,8 @@ impl State {
             modifiers: ModifiersState::empty(),
             pointer: (-1., -1.),
             pressed: None,
+            touch_gestures: Default::default(),
+            touch_explored: None,
             buttons: Vec::new(),
             window: None,
             help: false,
@@ -337,6 +341,7 @@ impl State {
     }
     pub fn focused(&mut self, focused: bool) {
         if !focused {
+            self.cancel_pointer_input();
             self.speech.clear();
             self.spoken_focus = None;
         }
@@ -361,10 +366,11 @@ impl State {
     pub fn text_rect(&self) -> Option<Rect> {
         None
     }
-    fn native_window_open(&self) -> bool {
+    pub(crate) fn native_window_open(&self) -> bool {
         self.input.is_some() || self.picker.is_some()
     }
     fn open_path_editor(&mut self) {
+        self.cancel_pointer_input();
         let dialog =
             native_input::Dialog::text("输入原版游戏位置", PATH_LABEL, self.path.clone(), 4096);
         #[cfg(test)]
@@ -456,7 +462,7 @@ impl State {
                         };
                     }
                     self.speech.clear();
-                    self.pressed = None;
+                    self.cancel_pointer_input();
                     self.picker = Some(setup::choose_directory(
                         setup::normalize_path(&self.path).ok(),
                         self.window.clone(),
@@ -859,6 +865,113 @@ impl State {
     fn max_scroll(&self) -> f32 {
         (64. + CARD_HEIGHT + self.extra_height() - 690.).max(0.)
     }
+    pub(crate) fn cancel_pointer_input(&mut self) {
+        self.pressed = None;
+        self.touch_gestures.cancel();
+        self.touch_explored = None;
+    }
+
+    pub(crate) fn accessibility_touch(
+        &mut self,
+        id: u64,
+        phase: clannad_remake::accessibility::gesture::Phase,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        let now = self.started.elapsed().as_millis() as u64;
+        self.accessibility_touch_at(id, phase, x, y, now)
+    }
+
+    fn accessibility_touch_at(
+        &mut self,
+        id: u64,
+        phase: clannad_remake::accessibility::gesture::Phase,
+        x: f32,
+        y: f32,
+        now: u64,
+    ) -> bool {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.native_window_open() {
+            self.touch_gestures.cancel();
+            self.touch_explored = None;
+            return false;
+        }
+        if matches!(phase, clannad_remake::accessibility::gesture::Phase::Start) {
+            self.touch_explored = None;
+        }
+        let actions = self.touch_gestures.update(id, phase, x, y, now);
+        self.accessibility_touch_actions(actions)
+    }
+
+    pub(crate) fn accessibility_touch_tick(&mut self) -> bool {
+        let now = self.started.elapsed().as_millis() as u64;
+        self.accessibility_touch_tick_at(now)
+    }
+
+    fn accessibility_touch_tick_at(&mut self, now: u64) -> bool {
+        if !cfg!(feature = "accessibility") || !self.window_focused || self.native_window_open() {
+            self.touch_gestures.cancel();
+            self.touch_explored = None;
+            return false;
+        }
+        let actions = self.touch_gestures.tick(now);
+        self.accessibility_touch_actions(actions)
+    }
+
+    fn accessibility_touch_actions(
+        &mut self,
+        actions: Vec<clannad_remake::accessibility::gesture::Action>,
+    ) -> bool {
+        use clannad_remake::accessibility::gesture::Action as G;
+        for action in actions {
+            let key = match action {
+                G::Up => Some(NamedKey::ArrowUp),
+                G::Down => Some(NamedKey::ArrowDown),
+                G::Confirm => Some(NamedKey::Enter),
+                G::Cancel => {
+                    self.feedback = Some(1);
+                    Some(NamedKey::Escape)
+                }
+                G::Explore(x, y) => {
+                    // The drawn controls already own label merging and disabled state.
+                    let controls = self.accessible_controls();
+                    if let Some(control) = self
+                        .buttons
+                        .iter()
+                        .rev()
+                        .find(|(control, rect)| {
+                            controls.contains(control) && contains(*rect, (x, y))
+                        })
+                        .map(|(control, _)| *control)
+                    {
+                        if self.touch_explored != Some(control) {
+                            self.touch_explored = Some(control);
+                            if self.accessible_focus != Some(control) {
+                                self.feedback = Some(2);
+                            }
+                            self.spoken_focus = None;
+                            self.accessible_focus = Some(control);
+                            if let Some(index) = FOCUS.iter().position(|item| *item == control) {
+                                self.focus = index;
+                            }
+                            self.accessible_tick();
+                        }
+                    }
+                    None
+                }
+                _ => {
+                    self.feedback = Some(1);
+                    None
+                }
+            };
+            if let Some(key) = key {
+                if self.key(&Key::Named(key)) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn frame(&mut self, hd: bool, title: Option<Frame>) -> Frame {
         let frame = self.visual_frame(hd, title);
         self.accessible_tick();
@@ -1433,6 +1546,143 @@ mod tests {
         assert!(state.progress_description().contains("OP00：无法读取原版片头音轨"));
         let _ = std::fs::remove_dir_all(root);
     }
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_touch_native_round_trip_cancels_taps_without_an_intervening_tick() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        for choose_folder in [false, true] {
+            let folder = std::env::temp_dir().join(format!(
+                "clannad-setup-native-touch-{}-{choose_folder}", std::process::id()));
+            std::fs::create_dir(&folder).unwrap();
+            let mut state = State::new(folder.join("config.json"), None, false, true);
+            state.frame(false, None);
+            state.accessible_focus = Some(Control::Help);
+            let rect = state.buttons.iter().find(|(control, _)| *control == Control::Import).unwrap().1;
+            let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+            state.accessibility_touch_at(0, P::Start, x, y, 0);
+            state.accessibility_touch_at(0, P::End, x, y, 40);
+            // Complete the real transaction boundary without calling a gesture
+            // tick while ownership belongs to the operating-system dialog.
+            state.activate(if choose_folder { Control::Choose } else { Control::Input });
+            assert!(state.native_window_open());
+            if !choose_folder {
+                state.input.as_ref().unwrap().test_answer(Ok(None));
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while state.native_window_open() {
+                assert!(state.poll().is_none());
+                assert!(Instant::now() < deadline, "cancelled picker did not return");
+                std::thread::yield_now();
+            }
+            state.accessibility_touch_tick_at(500);
+            assert_eq!(state.accessible_focus, Some(Control::Help),
+                "a pending tap survived the native dialog round trip");
+            assert!(!state.help && state.path.is_empty());
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_touch_explores_then_double_taps_the_current_control() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        let config = std::env::temp_dir()
+            .join(format!("clannad-setup-touch-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.frame(false, None);
+        let (_, rect) = state
+            .buttons
+            .iter()
+            .find(|(control, _)| *control == Control::Help)
+            .unwrap();
+        let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+        assert!(!state.accessibility_touch_at(0, P::Start, x, y, 0));
+        assert!(!state.accessibility_touch_at(0, P::End, x, y, 40));
+        assert!(
+            !state.help,
+            "a first tap activated a control instead of exploration"
+        );
+        state.accessibility_touch_tick_at(500);
+        assert_eq!(state.accessible_focus, Some(Control::Help));
+        assert!(!state.help);
+        // Double tap elsewhere still activates the focused help control.
+        state.accessibility_touch_at(1, P::Start, 310., 235., 600);
+        state.accessibility_touch_at(1, P::End, 310., 235., 640);
+        state.accessibility_touch_at(2, P::Start, 310., 235., 700);
+        state.accessibility_touch_at(2, P::End, 310., 235., 740);
+        assert!(state.help);
+        assert!(
+            state.input.is_none(),
+            "double tap leaked into path-field mouse activation"
+        );
+        let _ = std::fs::remove_dir_all(config.parent().unwrap());
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn accessibility_setup_touch_swipes_reuse_real_order_and_focus_loss_cancels_pending_taps() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        let config = std::env::temp_dir()
+            .join(format!("clannad-setup-touch-order-{}", std::process::id()))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.frame(false, None);
+        let controls = state.accessible_controls();
+        state.accessible_focus = Some(controls[0]);
+        state.accessibility_touch_at(0, P::Start, 600., 300., 0);
+        state.accessibility_touch_at(0, P::Move, 600., 350., 80);
+        state.accessibility_touch_at(0, P::End, 600., 410., 150);
+        assert_eq!(state.accessible_focus, Some(controls[1]));
+        assert!(
+            state.picker.is_none(),
+            "navigation activated the folder picker"
+        );
+        let before = state.accessible_focus;
+        state.accessibility_touch_at(1, P::Start, 310., 235., 600);
+        state.accessibility_touch_at(1, P::End, 310., 235., 640);
+        state.focused(false);
+        state.focused(true);
+        state.accessibility_touch_tick_at(1500);
+        assert_eq!(state.accessible_focus, before, "a tap survived focus loss");
+        state.accessibility_touch_at(2, P::Start, 310., 235., 1600);
+        state.accessibility_touch_at(2, P::Cancel, 310., 235., 1640);
+        state.accessibility_touch_tick_at(2200);
+        assert_eq!(state.accessible_focus, before);
+        let _ = std::fs::remove_dir_all(config.parent().unwrap());
+    }
+
+    #[test]
+    fn native_touch_pointer_path_keeps_single_click_activation_and_cancel_does_not_click() {
+        let config = std::env::temp_dir()
+            .join(format!(
+                "clannad-setup-pointer-touch-{}",
+                std::process::id()
+            ))
+            .join("config.json");
+        let mut state = State::new(config.clone(), None, false, true);
+        state.frame(false, None);
+        let (_, rect) = state
+            .buttons
+            .iter()
+            .find(|(control, _)| *control == Control::Help)
+            .unwrap();
+        let point = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+        state.pointer(point);
+        state.mouse_down();
+        assert!(!state.help);
+        state.mouse_up();
+        assert!(
+            state.help,
+            "ordinary touch release did not activate the visible control"
+        );
+        state.mouse_down();
+        state.cancel_pointer_input();
+        state.mouse_up();
+        assert!(state.help, "cancelled ordinary touch activated a control");
+        let _ = std::fs::remove_dir_all(config.parent().unwrap());
+    }
+
     use super::*;
     #[test]
     fn interrupted_directory_picker_releases_setup_and_exposes_the_failure() {

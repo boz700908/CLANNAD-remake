@@ -377,6 +377,14 @@ impl Ui {
             None => {}
         }
     }
+    pub(super) fn cancel_music_drag(&mut self) {
+        if self.music_room.drag.take() == Some(Drag::Seek) {
+            // Seeking is deferred until release. A cancelled contact must
+            // restore the preview from the player without submitting a seek.
+            self.music_room.pos = self.audio.album_status().map_or(0, |(pos, _, _)|
+                pos.min(TRACKS[self.music_room.current].duration_ms));
+        }
+    }
     pub(super) fn end_music_drag(&mut self) -> bool {
         let drag = self.music_room.drag.take();
         if drag == Some(Drag::Seek)
@@ -814,5 +822,54 @@ fn transport(f: &mut Frame, x: f32, y: f32, kind: Transport, rgb: [u8; 3]) {
         if kind != Transport::Play {
             line(f, [x + sign * 9., y - 8.], [x + sign * 9., y + 8.], tint);
         }
+    }
+}
+
+#[cfg(test)]
+mod touch_cancel_tests {
+    use super::*;
+
+    #[test]
+    fn native_touch_cancel_drops_music_seek_but_release_keeps_the_requested_position() {
+        let (mut ui, path) = super::super::tests::temporary_ui("music-touch-cancel");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::MusicRoom));
+        let story = ui.director.snapshot();
+        assert!(ui.audio.album_status().is_none(), "fixture must not play any audio");
+        ui.cursor = (SEEK[0] + SEEK[2] * 0.75, SEEK[1] + SEEK[3] * 0.5);
+        assert!(ui.start_music_drag());
+        assert!(ui.music_room.pos > 0);
+        ui.cancel_pointer_input();
+        assert!(ui.music_room.drag.is_none());
+        assert_eq!(ui.music_room.pos, 0,
+            "cancel committed the pending seek instead of restoring the unstarted player");
+        assert!(!ui.end_music_drag(), "a cancelled drag remained eligible for release");
+        assert!(ui.start_music_drag());
+        let requested = ui.music_room.pos;
+        assert!(requested > 0 && ui.end_music_drag());
+        assert_eq!(ui.music_room.pos, requested, "normal release lost its seek");
+        assert_eq!(ui.director.snapshot(), story);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn native_touch_cancel_keeps_music_controls_that_already_apply_during_drag() {
+        let (mut ui, path) = super::super::tests::temporary_ui("music-live-drag-cancel");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::MusicRoom));
+        ui.cursor = (VOLUME[0] + VOLUME[2] * 0.75, VOLUME[1] + VOLUME[3] * 0.5);
+        assert!(ui.start_music_drag());
+        let volume = ui.music_room.volume;
+        ui.cancel_pointer_input();
+        assert!(ui.music_room.drag.is_none());
+        assert_eq!(ui.music_room.volume, volume);
+        ui.cursor = (SCROLL[0] + SCROLL[2] * 0.5, SCROLL[1] + SCROLL[3] * 0.75);
+        assert!(ui.start_music_drag());
+        let offset = ui.music_room.offset;
+        ui.cancel_pointer_input();
+        assert!(ui.music_room.drag.is_none());
+        assert_eq!(ui.music_room.offset, offset);
+        assert!(ui.audio.album_status().is_none());
+        std::fs::remove_dir_all(path).unwrap();
     }
 }

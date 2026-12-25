@@ -42,6 +42,10 @@ impl SwitchState {
         }
     }
 
+    pub(crate) fn touch_blocked(&self) -> bool {
+        self.overlay.is_some() || self.paused
+    }
+
     /// Touch arrives in 1280x720 screen space; scale it to the framebuffer.
     pub fn touch_scale(&self) -> f64 {
         self.render_size.map_or(1., |(w, _)| w as f64 / 1280.)
@@ -74,6 +78,19 @@ impl SwitchState {
 }
 
 impl App {
+    fn pulse_accessibility_feedback(&mut self, pad: &mut Pad, cfg: &Config) {
+        if let Some(milliseconds) = self.ui.take_accessibility_vibration() {
+            if milliseconds == 0 || self.switch.paused || !cfg.rumble {
+                pad.stop_pulse();
+            } else {
+                pad.pulse(
+                    0.35,
+                    Duration::from_millis(u64::from(milliseconds.min(150))),
+                );
+            }
+        }
+    }
+
     pub(crate) fn poll_pad(&mut self, events: &ActiveEventLoop) {
         self.system_events(events);
         let mut pad = self.switch.pad.take().unwrap_or_default();
@@ -97,6 +114,7 @@ impl App {
         };
 
         if self.audio_setup.is_some() {
+            self.pulse_accessibility_feedback(&mut pad, &mapper.cfg);
             if pad_events.iter().any(|event| {
                 matches!(
                     event,
@@ -142,6 +160,7 @@ impl App {
                         // Leave fast-forward and open the overlay; it reads raw presses.
                         self.ui.gamepad(Event::Up(PadAction::FastForward));
                         mapper.reset(raw.buttons);
+                        self.cancel_desktop_touch(events);
                         self.switch.overlay = Some(Overlay::new());
                         pad.stop_pulse();
                         self.ui.accessibility_native_screen(true);
@@ -155,16 +174,7 @@ impl App {
             }
         }
 
-        if let Some(milliseconds) = self.ui.take_accessibility_vibration() {
-            if milliseconds == 0 || self.switch.paused || !mapper.cfg.rumble {
-                pad.stop_pulse();
-            } else {
-                pad.pulse(
-                    0.35,
-                    Duration::from_millis(u64::from(milliseconds.min(150))),
-                );
-            }
-        }
+        self.pulse_accessibility_feedback(&mut pad, &mapper.cfg);
         // A light pulse when a choice appears.
         let choices = self.ui.has_choices();
         if choices && !self.switch.choices_seen && mapper.cfg.rumble && !self.switch.paused {
@@ -184,6 +194,7 @@ impl App {
     fn system_events(&mut self, events: &ActiveEventLoop) {
         let sys = switch::take_events();
         if sys.focus_lost {
+            self.cancel_desktop_touch(events);
             // HOME menu or sleep: stop the audio feed, drop held buttons, keep the saves.
             self.switch.paused = true;
             self.ui.accessibility_suspend(true);
@@ -219,6 +230,7 @@ impl App {
             }
         }
         if sys.exit_requested {
+            self.cancel_desktop_touch(events);
             if let Some(pad) = &mut self.switch.pad {
                 pad.stop_pulse();
             }

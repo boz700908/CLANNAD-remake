@@ -1022,7 +1022,10 @@ impl Ui {
                     e.select_all = matches!(c, Control::SearchIcon) && !e.query.is_empty();
                 }
             }
-            Control::EraseQuery => s.clear_query(&self.engine, !cfg!(target_os = "horizon")),
+            Control::EraseQuery => {
+                s.clear_query(&self.engine, false);
+                self.timeline_control(Control::Search);
+            }
             Control::Unfinished | Control::Favorites => {
                 #[cfg(target_os = "horizon")]
                 s.dismiss_details();

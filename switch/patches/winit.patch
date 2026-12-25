@@ -145,7 +145,7 @@ diff -ruN a/src/platform_impl/mod.rs b/src/platform_impl/mod.rs
 diff -ruN a/src/platform_impl/nx/event_loop.rs b/src/platform_impl/nx/event_loop.rs
 --- a/src/platform_impl/nx/event_loop.rs
 +++ b/src/platform_impl/nx/event_loop.rs
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,334 @@
 +use std::cell::Cell;
 +use std::collections::VecDeque;
 +use std::marker::PhantomData;
@@ -154,7 +154,7 @@ diff -ruN a/src/platform_impl/nx/event_loop.rs b/src/platform_impl/nx/event_loop
 +use std::time::{Duration, Instant};
 +
 +use crate::error::EventLoopError;
-+use crate::event::{self, ElementState, MouseButton, StartCause, TouchPhase};
++use crate::event::{self, StartCause, TouchPhase};
 +use crate::event_loop::{self, ControlFlow, DeviceEvents};
 +use crate::window::{
 +    CustomCursor as RootCustomCursor, CustomCursorSource, Theme, WindowId as RootWindowId,
@@ -179,11 +179,11 @@ diff -ruN a/src/platform_impl/nx/event_loop.rs b/src/platform_impl/nx/event_loop
 +    user_events_receiver: mpsc::Receiver<T>,
 +}
 +
-+/// The touch screen as the mouse: the first finger moves the cursor and holds the left button.
++/// Native contacts only. The game owns ordinary-pointer and accessibility gesture routing.
 +#[derive(Default)]
 +struct Touch {
 +    sampling: u64,
-+    finger: Option<u32>,
++    contacts: Vec<ffi::HidTouchState>,
 +}
 +
 +impl<T: 'static> EventLoop<T> {
@@ -340,40 +340,30 @@ diff -ruN a/src/platform_impl/nx/event_loop.rs b/src/platform_impl/nx/event_loop
 +    }
 +    touch.sampling = state.sampling_number;
 +    let count = state.count.clamp(0, 16) as usize;
-+    let touches = &state.touches[..count];
-+    let current = touch.finger.and_then(|id| touches.iter().find(|t| t.finger_id == id));
-+    match (touch.finger, current, touches.first()) {
-+        (Some(_), Some(t), _) => {
-+            out.push_back(cursor(device_id, t));
-+            out.push_back(event::WindowEvent::Touch(finger(device_id, t, TouchPhase::Moved)));
-+        },
-+        (Some(id), None, _) => {
-+            touch.finger = None;
-+            out.push_back(event::WindowEvent::MouseInput {
-+                device_id,
-+                state: ElementState::Released,
-+                button: MouseButton::Left,
-+            });
-+            let ended = ffi::HidTouchState { finger_id: id, ..Default::default() };
-+            out.push_back(event::WindowEvent::Touch(finger(device_id, &ended, TouchPhase::Ended)));
-+        },
-+        (None, _, Some(t)) => {
-+            touch.finger = Some(t.finger_id);
-+            out.push_back(event::WindowEvent::CursorEntered { device_id });
-+            out.push_back(cursor(device_id, t));
-+            out.push_back(event::WindowEvent::MouseInput {
-+                device_id,
-+                state: ElementState::Pressed,
-+                button: MouseButton::Left,
-+            });
-+            out.push_back(event::WindowEvent::Touch(finger(device_id, t, TouchPhase::Started)));
-+        },
-+        (None, _, None) => {},
-+    }
++    update_touch_contacts(&mut touch.contacts, &state.touches[..count], device_id, out);
 +}
 +
-+fn cursor(device_id: event::DeviceId, t: &ffi::HidTouchState) -> event::WindowEvent {
-+    event::WindowEvent::CursorMoved { device_id, position: (t.x as f64, t.y as f64).into() }
++fn update_touch_contacts(
++    previous: &mut Vec<ffi::HidTouchState>,
++    current: &[ffi::HidTouchState],
++    device_id: event::DeviceId,
++    out: &mut VecDeque<event::WindowEvent>,
++) {
++    // End removed contacts at their last real location. Do not manufacture a
++    // (0, 0) release, transfer ownership to another finger, or emit mouse clicks.
++    for old in previous.iter().filter(|old| !current.iter().any(|now| now.finger_id == old.finger_id)) {
++        out.push_back(event::WindowEvent::Touch(finger(device_id, old, TouchPhase::Ended)));
++    }
++    // Establish all new fingers before moving existing ones so a two-finger
++    // sample cannot first trigger a one-finger swipe in the shared recognizer.
++    for now in current.iter().filter(|now| !previous.iter().any(|old| old.finger_id == now.finger_id)) {
++        out.push_back(event::WindowEvent::Touch(finger(device_id, now, TouchPhase::Started)));
++    }
++    for now in current.iter().filter(|now| previous.iter().any(|old| old.finger_id == now.finger_id)) {
++        out.push_back(event::WindowEvent::Touch(finger(device_id, now, TouchPhase::Moved)));
++    }
++    previous.clear();
++    previous.extend_from_slice(current);
 +}
 +
 +fn finger(device_id: event::DeviceId, t: &ffi::HidTouchState, phase: TouchPhase) -> event::Touch {
