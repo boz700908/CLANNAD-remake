@@ -7,7 +7,7 @@ use glyphon::Weight;
 
 type Rgb = [u8; 3];
 
-pub(super) struct Paper {
+pub(in crate::ui) struct Paper {
     pub dark: bool,
     pub ink: Rgb,
     pub muted: Rgb,
@@ -199,7 +199,7 @@ fn ornament(f: &mut Frame, dest: Rect, [x, y, w, h]: Rect, tint: Rgb) {
     quad.bottom_tint = quad.tint;
 }
 
-pub(super) fn label_at(
+pub(in crate::ui) fn label_at(
     f: &mut Frame,
     id: impl Into<String>,
     value: impl Into<String>,

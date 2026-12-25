@@ -1318,11 +1318,131 @@ mod tests {
 
     #[test]
     fn after90_epilogue_new_sprite_history_and_independent_caption_voice_saves() {
-        let path=std::env::temp_dir().join(format!("clannad-after90-ui-{}",std::process::id()));let mut ui=Ui::new(path.clone()).unwrap();ui.perform(Action::Open(View::Continue));ui.perform(Action::ReviewGroup(37));
-        for id in ["after-story.19140520","after-story.19140540","after-story.19140620","after-story.19141160"]{ui.perform(Action::Jump(id.into()));let saved=ui.director.snapshot();ui.save(1);ui.load(1);assert_eq!(ui.director.snapshot(),saved);assert_eq!(ui.director.state.flags.get("@光"),Some(&13));assert!(!ui.director.state.date_visible());}
-        ui.perform(Action::Open(View::History));assert!(ui.frame().text.iter().any(|t|t.id=="history_date"&&t.value.contains("尾声")));assert!(ui.story_progress.flags.is_empty());
-        ui.perform(Action::Jump("after-story.19141800".into()));for _ in 0..60{if ui.director.state.portraits.first().is_some_and(|r|r=="FGMS37"){break;}tick(&mut ui);}assert_eq!(ui.director.state.effects.caption_voice.as_ref().unwrap().0,"800000760");let cues=ui.director.tick(400);ui.apply_cues(cues);let saved=ui.director.snapshot();ui.save(2);ui.load(2);assert_eq!(ui.director.snapshot(),saved);let voices=ui.audio.diagnostics();let voice=voices.iter().find(|v|v.channel=="voice").unwrap();assert_eq!(voice.id,"800000760");assert!(voice.position_ms>=400&&voice.position_ms<1000);let frame=ui.frame();assert!(frame.text.iter().any(|t|t.id.contains("FGMS37")&&t.value.contains("你叫什么名字")));assert_eq!(ui.director.state.effects.message_voice.as_deref(),Some("680303860"));assert_eq!(ui.director.state.effects.caption_voice.as_ref().unwrap().0,"800000760");
-        for _ in 0..80{if ui.director.gate==clannad_remake::direction::Gate::Finished{break;}tick(&mut ui);}assert_eq!(ui.director.gate,clannad_remake::direction::Gate::Finished);assert_eq!(ui.director.state.resource,"SIRO");ui.save(3);ui.load(3);assert_eq!(ui.view,View::Title);ui.sync_story_progress();assert!(ui.story_progress.flags.is_empty());std::fs::remove_dir_all(path).unwrap();
+        check_epilogue(None);
+    }
+
+    #[test]
+    #[ignore = "requires CLANNAD_TEST_ORIGINAL and a separate process for the installed text catalogue"]
+    fn after90_epilogue_reads_both_languages_from_installation() {
+        let root = std::path::PathBuf::from(std::env::var_os("CLANNAD_TEST_ORIGINAL").unwrap());
+        check_epilogue(Some(&root));
+    }
+
+    fn check_epilogue(install: Option<&std::path::Path>) {
+        let path = std::env::temp_dir().join(format!(
+            "clannad-after90-ui-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let mut ui = Ui::new(path.clone()).unwrap();
+        if let Some(root) = install {
+            let catalogue = clannad_remake::local_content::load(root, || false).unwrap();
+            ui.bind_original(catalogue).unwrap();
+        }
+        ui.perform(Action::Open(View::Continue));
+        ui.perform(Action::ReviewGroup(37));
+        for id in [
+            "after-story.19140520",
+            "after-story.19140540",
+            "after-story.19140620",
+            "after-story.19141160",
+        ] {
+            ui.perform(Action::Jump(id.into()));
+            let saved = ui.director.snapshot();
+            ui.save(1);
+            ui.load(1);
+            assert_eq!(ui.director.snapshot(), saved);
+            assert_eq!(ui.director.state.flags.get("@光"), Some(&13));
+            assert!(!ui.director.state.date_visible());
+        }
+        ui.perform(Action::Open(View::History));
+        assert!(
+            ui.frame()
+                .text
+                .iter()
+                .any(|t| t.id == "history_date" && t.value.contains("尾声"))
+        );
+        assert!(ui.story_progress.flags.is_empty());
+        ui.perform(Action::Jump("after-story.19141800".into()));
+        for _ in 0..60 {
+            if ui
+                .director
+                .state
+                .portraits
+                .first()
+                .is_some_and(|r| r == "FGMS37")
+            {
+                break;
+            }
+            tick(&mut ui);
+        }
+        assert_eq!(
+            ui.director.state.effects.caption_voice.as_ref().unwrap().0,
+            "800000760"
+        );
+        let cues = ui.director.tick(400);
+        ui.apply_cues(cues);
+        let saved = ui.director.snapshot();
+        ui.save(2);
+        ui.load(2);
+        assert_eq!(ui.director.snapshot(), saved);
+        let voices = ui.audio.diagnostics();
+        let voice = voices.iter().find(|v| v.channel == "voice").unwrap();
+        assert_eq!(voice.id, "800000760");
+        assert!(voice.position_ms >= 400 && voice.position_ms < 1000);
+        // The standalone test uses a binding. With the player's catalogue installed,
+        // check the exact rendered lines against the original row after reloading.
+        let (zh, ja) = match clannad_remake::local_content::installed() {
+            Some(db) => {
+                let line = db.line(20002500).unwrap();
+                assert!(!line.zh.is_empty() && !line.ja.is_empty());
+                (line.zh.as_str(), line.ja.as_str())
+            }
+            None => {
+                assert!(install.is_none());
+                ("@db:20002500", "@db:20002500")
+            }
+        };
+        for mode in TextMode::ALL {
+            ui.settings.text_mode = mode;
+            let frame = ui.frame();
+            let actual: Vec<_> = frame
+                .text
+                .iter()
+                .filter(|t| t.id.starts_with("card.FGMS37."))
+                .map(|t| (t.font, t.value.as_str()))
+                .collect();
+            let expected = if mode.bilingual() {
+                vec![(FontTarget::Game, zh), (FontTarget::Japanese, ja)]
+            } else if mode.primary() == FontTarget::Japanese {
+                vec![(FontTarget::Japanese, ja)]
+            } else {
+                vec![(FontTarget::Game, zh)]
+            };
+            assert_eq!(actual, expected, "{mode:?}");
+        }
+        assert_eq!(
+            ui.director.state.effects.message_voice.as_deref(),
+            Some("680303860")
+        );
+        assert_eq!(
+            ui.director.state.effects.caption_voice.as_ref().unwrap().0,
+            "800000760"
+        );
+        for _ in 0..80 {
+            if ui.director.gate == clannad_remake::direction::Gate::Finished {
+                break;
+            }
+            tick(&mut ui);
+        }
+        assert_eq!(ui.director.gate, clannad_remake::direction::Gate::Finished);
+        assert_eq!(ui.director.state.resource, "SIRO");
+        ui.save(3);
+        ui.load(3);
+        assert_eq!(ui.view, View::Title);
+        ui.sync_story_progress();
+        assert!(ui.story_progress.flags.is_empty());
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]

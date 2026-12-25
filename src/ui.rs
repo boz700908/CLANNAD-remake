@@ -13,12 +13,14 @@ use clannad_remake::{
     story::{Engine, OPENING_SHOTS, Scene},
 };
 use std::{path::PathBuf, time::Instant};
-mod achievements;
 mod archive;
-mod bindings;
-mod gamepad;
+mod art_editor;
 mod restore;
 mod save_files;
+mod achievements;
+mod bindings;
+mod updates;
+mod gamepad;
 use bindings::BindingAction;
 pub use bindings::HeldInput;
 mod accessibility;
@@ -39,6 +41,7 @@ mod menu;
 mod music_room;
 mod original_art;
 mod preferences;
+mod reading;
 mod settings;
 mod settings_design;
 mod settings_input;
@@ -88,6 +91,8 @@ pub enum View {
 }
 #[derive(Clone, Debug)]
 pub enum Action {
+    Customize(art_editor::Control),
+    Update(updates::Control),
     Controller(gamepad::Control),
     LegacyImport(legacy_import::Control),
     Start(bool),
@@ -220,6 +225,7 @@ pub struct Ui {
     pub speed: f32,
     pub automatic: bool,
     pub hidden: bool,
+    reading: reading::State,
     line_started: Instant,
     reveal_all: bool,
     line_completed_ms: Option<u64>,
@@ -243,6 +249,7 @@ pub struct Ui {
     achievements: achievements::State,
     legacy_import: legacy_import::State,
     menu: menu::MenuState,
+    art_editor: Option<art_editor::Editor>,
     choices: choices::ChoiceState,
     confirmation: confirm::State,
     navigation: Vec<View>,
@@ -265,6 +272,7 @@ pub struct Ui {
     pub settings: Settings,
     settings_path: PathBuf,
     artwork: original_art::Selection,
+    updates: updates::State,
     settings_tab: usize,
     settings_design: settings_design::State,
     settings_preview_started: Instant,
@@ -425,6 +433,7 @@ impl Ui {
             speed: settings.text_speed,
             automatic: false,
             hidden: false,
+            reading: Default::default(),
             line_started: Instant::now(),
             reveal_all: false,
             line_completed_ms: None,
@@ -447,6 +456,7 @@ impl Ui {
             title: title::TitleState::default(),
             credits: credits::State::default(),
             menu: menu::MenuState::default(),
+            art_editor: None,
             choices: choices::ChoiceState::default(),
             confirmation: confirm::State::default(),
             navigation: Vec::new(),
@@ -469,6 +479,7 @@ impl Ui {
             settings,
             settings_path,
             artwork: Default::default(),
+            updates: Default::default(),
             settings_tab: 0,
             settings_design: settings_design::State::default(),
             settings_preview_started: Instant::now(),
@@ -569,14 +580,14 @@ impl Ui {
         self.deferred_music = false;
         let music = &self.director.state.music;
         let now = self.director.now_ms;
-        if let Some(resource) = music.resource.as_deref() {
+        if let Some(resource) = music.resource.as_deref().filter(|_| !music.stopped(now)) {
             let theme = music_theme(resource);
             // A scripted fade (including one restored mid-transition) owns
             // the entire envelope. Only smooth otherwise abrupt switches.
             if now.saturating_sub(music.fade_started_ms) < music.fade_duration_ms
                 || now.saturating_sub(music.volume.started_ms) < music.volume.duration_ms
             {
-                self.audio.stop_music();
+                self.audio.stop_score();
             }
             self.audio.start_score(
                 theme,
@@ -596,6 +607,7 @@ impl Ui {
         // gate, not the line we just left, before suppressing any audio.
         let passing = self.skipping_past_gate();
         let ended = matches!(cues.last(), Some(Cue::End));
+        let mut credits_ms = self.director.true_credits_elapsed();
         let mut day_changed = false;
         let mut message_changed = false;
         for cue in cues {
@@ -641,17 +653,15 @@ impl Ui {
                     message_changed = true;
                 }
                 Cue::Music(resource) => {
-                    self.audio.cancel_pending_score();
+                    if passing {
+                        self.audio.cancel_pending_score();
+                    }
                     let theme = music_theme(&resource);
                     if theme == clannad_remake::movies::TV_ENDING {
                         self.audio.play_voice(None);
                         self.audio.stop_effects();
                     }
-                    self.audio
-                        .restore_music(theme, 0, self.director.state.music.looping);
-                    if self.audio.available() {
-                        self.heard_music(theme);
-                    }
+                    self.deferred_music = true;
                 }
                 Cue::Voice(id) if passing => self.deferred_voice = Some(id),
                 Cue::Voice(id) => {
@@ -660,16 +670,20 @@ impl Ui {
                 }
                 Cue::StopMusic => {
                     self.deferred_music = false;
-                    self.audio.stop_music();
+                    self.audio.stop_score();
                 }
                 Cue::Sound { .. } if passing => {}
                 Cue::Sound { resource, channel } => self.audio.play_effect(&resource, channel),
                 Cue::Achievement(id) if !self.review_mode => self.achievements.queue(id, true),
                 Cue::Achievement(_) => {}
+                Cue::TrueCreditsEnded { watched_ms } => credits_ms = Some(watched_ms),
                 Cue::End => {} // Finish after recording the final message and permanent flags.
             }
         }
         if !self.review_mode {
+            if let Some(elapsed) = credits_ms {
+                self.cg_gallery.observe_true_credits(elapsed);
+            }
             self.timeline.journal.choice(&self.director);
             if self.timeline.journal.cursor.is_some() {
                 self.timeline.journal.resume = self.timeline.journal.cursor.map(|c| c.0);
@@ -686,7 +700,10 @@ impl Ui {
                 self.audio.play_voice(Some(&id));
             }
         }
-        if self.deferred_music {
+        if self.director.state.music.stopped(self.director.now_ms) {
+            self.deferred_music = false;
+            self.audio.stop_score();
+        } else if self.deferred_music {
             if !passing {
                 self.sync_music();
             }
@@ -706,6 +723,9 @@ impl Ui {
             self.show_story_end();
         } else if !passing {
             self.sync_ambience();
+            if self.audio.available() {
+                self.audio.prefetch_score(self.director.upcoming_music().map(music_theme));
+            }
         }
     }
     fn sync_ambience(&mut self) {
@@ -718,11 +738,7 @@ impl Ui {
         }
     }
     fn slot(&self, slot: usize) -> PathBuf {
-        if slot == 0 {
-            self.save_dir.join("quick.json")
-        } else {
-            self.save_dir.join(format!("slot-{slot}.json"))
-        }
+        save_files::slot_path(&self.save_dir, slot)
     }
     fn write_slot(&self, slot: usize) -> anyhow::Result<()> {
         self.write_progress(&self.slot(slot))
@@ -766,6 +782,9 @@ impl Ui {
     }
     fn resume_story_view(&mut self) {
         self.accessibility_restore_position();
+        if !self.review_mode && let Some(elapsed) = self.director.true_credits_elapsed() {
+            self.cg_gallery.observe_true_credits(elapsed);
+        }
         if self.director.is_story_ending() {
             self.show_story_end();
         } else {
@@ -779,7 +798,7 @@ impl Ui {
         }
     }
     pub fn perform(&mut self, action: Action) -> Signal {
-        if self.native_input.active() && !matches!(action, Action::Quit) { return Signal::None; }
+        if self.native_window_active() && !matches!(action, Action::Quit) { return Signal::None; }
         self.accessibility_before_action(&action);
         if self.native_input_action(&action) { return Signal::None; }
         self.accessibility_before_action(&action);
@@ -794,7 +813,6 @@ impl Ui {
                 _ => return Signal::None,
             }
         }
-
         if !matches!(action, Action::FontSizeInput) {
             self.finish_font_size_edit();
         }
@@ -817,6 +835,10 @@ impl Ui {
     }
     fn after_action(&mut self, before: View) {
         if before != self.view {
+            self.updates.leave_view();
+            if before == View::History && self.view == View::Play {
+                self.reading = Default::default();
+            }
             if before == View::Timeline {
                 self.timeline.close_entries();
             }
@@ -828,6 +850,23 @@ impl Ui {
         }
     }
     fn perform_inner(&mut self, action: Action) -> Signal {
+        if self.art_editor.is_some() {
+            match action {
+                Action::Customize(control) => self.art_control(control),
+                Action::Back | Action::ReturnFromSettings => self.art_control(art_editor::Control::Back),
+                Action::Fullscreen => return Signal::Fullscreen,
+                _ => {}
+            }
+            return Signal::None;
+        }
+        if self.updates.open() {
+            match action {
+                Action::Update(control) => self.update_control(control),
+                Action::Back | Action::ReturnFromSettings => self.update_control(updates::Control::Close),
+                _ => {}
+            }
+            return Signal::None;
+        }
         if matches!(self.view, View::Load | View::Save) && self.archive.confirming() {
             match action {
                 Action::Back => self.archive_decide(false),
@@ -848,6 +887,8 @@ impl Ui {
             return Signal::None;
         }
         match action {
+            Action::Customize(control) => self.art_control(control),
+            Action::Update(control) => self.update_control(control),
             Action::Timeline(control) => self.timeline_control(control),
             Action::StartAfterStory => return self.start_after_story(),
             Action::Start(preview) => {
@@ -1049,11 +1090,12 @@ impl Ui {
                 }
             }
             Action::Back => {
-                if self.view == View::LegacyImport && self.legacy_import.running() {
+                if self.view == View::LegacyImport && self.legacy_import_back() {
                     return Signal::None;
                 }
                 if self.view == View::LegacyImport {
                     self.reset_legacy_import();
+                    self.legacy_import.reset_motion();
                 }
                 if self.view == View::Timeline && self.timeline.back() {
                     return Signal::None;
@@ -1109,6 +1151,11 @@ impl Ui {
             Action::Load(slot) => self.load_progress(self.slot(slot)),
             Action::Auto => {
                 self.automatic = !self.automatic;
+                if self.automatic {
+                    self.accessibility_resume_auto();
+                }
+                if self.automatic && self.settings.clean_reading { self.stop_skipping(); }
+                if !self.automatic || !self.settings.clean_reading {
                 self.toast = Some((
                     if self.automatic {
                         "自动阅读已开启"
@@ -1118,6 +1165,7 @@ impl Ui {
                     .into(),
                     Instant::now(),
                 ));
+                }
                 self.accessibility_report_play_state();
             }
             Action::Replay if self.director.state.effects.caption_voice.is_some() => {
@@ -1360,6 +1408,11 @@ impl Ui {
     pub(super) fn toggle_dialogue(&mut self) {
         if self.view == View::Play {
             self.hidden = !self.hidden;
+            if self.hidden && self.settings.clean_reading {
+                self.automatic = false;
+                self.stop_skipping();
+                self.buttons.clear();
+            }
         }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1392,7 +1445,9 @@ impl Ui {
     }
 
     pub fn escape(&mut self) {
-        if self.view == View::Play {
+        if self.updates.open() {
+            self.perform(Action::Back);
+        } else if self.view == View::Play {
             self.perform(Action::Open(View::Pause));
         } else if self.view != View::Title {
             self.perform(Action::Back);
@@ -1401,6 +1456,10 @@ impl Ui {
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn cancel_touch(&mut self) {
+        if let Some(editor) = &mut self.art_editor {
+            editor.end_drag();
+        }
+        self.updates.end_drag();
         self.clear_held_inputs();
         self.finish_slider();
         self.end_music_drag();
@@ -1411,6 +1470,9 @@ impl Ui {
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn touch_scrollable(&self) -> bool {
+        if self.updates.open() {
+            return self.updates.scrollable();
+        }
         if matches!(self.view, View::Save | View::Load) {
             return self.archive.can_swipe();
         }
@@ -1429,7 +1491,19 @@ impl Ui {
 
     pub fn update(&mut self) {
         self.poll_native_input();
+        self.poll_artwork();
+        self.legacy_import_tick();
+        self.accessibility_update_suspension();
+        if self.native_window_active() {
+            self.reset_frame_clock();
+            return;
+        }
         self.accessibility_tick();
+        if self.poll_load() {
+            return;
+        }
+        self.poll_updates();
+        self.poll_art_editor();
         self.poll_timeline_import();
         self.poll_timeline_entry();
         #[cfg(target_os = "android")]
@@ -1442,8 +1516,6 @@ impl Ui {
                 self.notify(notice.text);
             }
         }
-        self.legacy_import_tick();
-        self.poll_artwork();
         let now = Instant::now();
         let micros = now
             .duration_since(self.last_tick)
@@ -1511,6 +1583,9 @@ impl Ui {
             && self.view == View::Play
             && self.hidden;
         if self.view == View::Play && !closing {
+            self.accessibility_keep_reading_controls();
+            self.reading.tick(delta, self.settings.clean_reading, self.hidden,
+                !self.settings.no_window_animation);
             let cues = self.director.tick(delta);
             self.apply_cues(cues);
             if reading_paused && self.view == View::Play {
@@ -1674,12 +1749,10 @@ impl Ui {
         let mut layers = Vec::new();
         for active in &state.psc {
             if let Some(definition) = self.director.psc_definition(active.index) {
-                // Group the remake credits under the existing personal signature.
-                if definition
-                    .credit
-                    .as_ref()
-                    .is_some_and(|credit| matches!(credit.heading.as_str(), "effect" | "program"))
-                {
+                // Skip the entire card, including its line and glow, without changing cue timing.
+                if definition.credit.as_ref().is_some_and(|credit| {
+                    matches!(credit.heading.as_str(), "graphics" | "effect" | "program")
+                }) {
                     continue;
                 }
                 for layer in &definition.layers {
@@ -1754,11 +1827,10 @@ impl Ui {
                 let key = format!("psc{}.{}", active.index, layer.object_offset);
                 if let Some(credit) = &definition.credit {
                     let heading = resource.starts_with("SPSCJOB");
-                    let text = match (heading, credit.heading.as_str()) {
-                        (true, "graphics") => "art remake & staging",
-                        (false, "graphics") => "Murongxin\n\ncode & UI\nMurongxin",
-                        (true, heading) => heading,
-                        (false, _) => credit.names.as_str(),
+                    let text = if heading {
+                        credit.heading.as_str()
+                    } else {
+                        credit.names.as_str()
                     };
                     if !light_background {
                         f.game_text(
@@ -1935,6 +2007,7 @@ impl Ui {
             self.menu_view_changed();
         }
         let mut f = Frame::with_fonts(self.font_preferences.clone());
+        f.collection_page = self.collection_page();
         if self.view == View::Title && self.title.pending.is_none() {
             self.confirmation.hint_quit(&mut f, self.last_tick);
         }
@@ -2027,13 +2100,38 @@ impl Ui {
                 [0.04, 0.08, 0.13, 0.18 * self.menu.amount],
             );
         }
+        if self.art_editor.is_some() && self.view == View::Settings {
+            self.menu_surface(&mut f, [70., 55., 1140., 610.]);
+            self.settings_header(&mut f);
+            self.draw_settings(&mut f);
+            f.frost = Some((f.quads.len(), f.text.len(), 1.));
+            f.rect([0., 0., 1280., 720.], [0.08, 0.14, 0.2, 0.28]);
+        }
+        if let Some(editor) = &mut self.art_editor {
+            if let Some((_, _, amount)) = &mut f.frost {
+                *amount *= 0.76;
+            }
+            editor.draw(
+                &mut f,
+                &mut self.buttons,
+                self.cursor,
+                !self.settings.no_window_animation,
+            );
+            if let Some((message, started)) = &self.toast {
+                toast::draw(&mut f, message, started.elapsed(), self.canvas_bounds);
+            }
+            return f;
+        }
         let menu_start = (f.quads.len(), f.text.len());
         if self.view == View::Title {
+            self.reading = Default::default();
             self.draw_title(&mut f);
         } else {
+            let visibility = self.reading.visibility(self.hidden, self.settings.clean_reading,
+                !self.settings.no_window_animation);
             if self.view == View::Play
                 && !self.menu.closing()
-                && !self.hidden
+                && visibility > 0.
                 && self.director.state.window.opacity(self.director.now_ms) > 0.
             {
                 let quad_start = f.quads.len();
@@ -2045,9 +2143,9 @@ impl Ui {
                 // The backdrop reaches the screen edges; text and controls stay safe.
                 // All dialogue quads receive bottom_offset below, so subtract it here.
                 let backdrop_bottom = surface_top + surface_height - bottom_offset;
-                let blocks = self.dialogue_blocks();
-                let body_top = blocks[0].rect[1];
-                let band_top = body_top - 16.;
+                let mut blocks = self.dialogue_blocks();
+                let (band_top, marker) = self.reading.layout(&mut blocks, self.settings.clean_reading,
+                    !self.settings.no_window_animation && !f.fast_forward);
                 let mut reading_top = band_top;
                 f.vertical_gradient(
                     [surface_left, band_top - 36., surface_width, 36.],
@@ -2109,78 +2207,38 @@ impl Ui {
                 } else {
                     Some((self.message_seconds() * self.speed) as usize)
                 };
+                let line_start = f.text.len();
                 text::draw_blocks(&mut f, "dialogue", &blocks, visible, [242, 246, 254, 255]);
+                // While the band expands, keep the newly wrapped lines above the toolbar.
+                for (i, line) in f.text[line_start..].iter_mut().enumerate() {
+                    let bottom = blocks.get(i + 1).map_or(684., |next| next.rect[1]);
+                    if line.rect[1] + line.rect[3] > bottom {
+                        line.clip = Some([0., bottom_offset, 1280., bottom]);
+                    }
+                }
                 f.text(
                     "continue_marker",
                     "◇",
-                    [1183., 632., 30., 30.],
+                    [1183., marker, 30., 30.],
                     16.,
                     [191, 212, 244, 255],
                 );
-                let labels = [
-                    ("history", "历史", Action::Open(View::History)),
-                    ("timeline", "时间线", Action::Open(View::Timeline)),
-                    ("replay", "重听", Action::Replay),
-                    (
-                        "auto",
-                        if self.automatic {
-                            "停止自动"
-                        } else {
-                            "自动"
-                        },
-                        Action::Auto,
-                    ),
-                    (
-                        "skip",
-                        if self.is_fast_forwarding() {
-                            "停止快进"
-                        } else {
-                            "快进"
-                        },
-                        Action::Skip,
-                    ),
-                    ("save", "存档", Action::Open(View::Save)),
-                    ("load", "读取", Action::Open(View::Load)),
-                    ("preferences", "设置", Action::Open(View::Settings)),
-                    ("menu", "菜单", Action::Open(View::Pause)),
-                ];
-                f.rect([80., 688., 1120., 1.], [0.68, 0.79, 0.96, 0.15]);
                 self.accessibility.body_rect = Some([
                     80.,
                     reading_top + bottom_offset,
                     1120.,
                     (688. - reading_top).max(0.),
                 ]);
-                let button_width = 83.;
-                let gap = 1.;
-                let step = button_width + gap;
-                let left = 1200. - (step * labels.len() as f32 - gap);
-                for (i, (id, label, action)) in labels.into_iter().enumerate() {
-                    self.reading_button(
-                        &mut f,
-                        id,
-                        label,
-                        [left + i as f32 * step, 689., button_width, 31.],
-                        action,
-                    );
-                }
-                if self.settings.show_date && self.director.state.date_visible() {
-                    f.game_text(
-                        "chapter",
-                        &self.director.state.date,
-                        [100., 691., 330., 28.],
-                        15.,
-                        [158, 184, 220, 255],
-                    );
-                }
-                let opacity = self.director.state.window.opacity(self.director.now_ms);
+                self.draw_reading_controls(&mut f, band_top);
+                let opacity = self.director.state.window.opacity(self.director.now_ms) * visibility;
+                let offset = (1. - visibility) * 14.;
                 for quad in &mut f.quads[quad_start..] {
-                    quad.rect[1] += bottom_offset;
+                    quad.rect[1] += bottom_offset + offset;
                     quad.tint[3] *= opacity;
                     quad.bottom_tint[3] *= opacity;
                 }
                 for text in &mut f.text[text_start..] {
-                    text.rect[1] += bottom_offset;
+                    text.rect[1] += bottom_offset + offset;
                     text.color[3] = (text.color[3] as f32 * opacity) as u8;
                 }
                 for button in &mut self.buttons[button_start..] {
@@ -2305,7 +2363,7 @@ impl Ui {
                 }
             }
         }
-        if !self.menu.closing() {
+        if !self.menu.closing() && !(self.hidden && self.settings.clean_reading) {
             self.draw_choices(&mut f);
         }
         if self.view == View::Play
@@ -2349,6 +2407,7 @@ impl Ui {
             }
         }
         self.draw_settings_overlay(&mut f);
+        self.draw_update_overlay(&mut f);
         self.menu_finish_frame(&mut f, menu_start);
         if let Some((message, started)) = &self.toast {
             // System feedback stays above all UI text and outside scene shake.
@@ -2559,17 +2618,8 @@ fn opening_scene(resource: &str) -> Option<Scene> {
         "KURO" => Scene::Black,
         "AKA" => Scene::Black,
         "SIRO" => Scene::White,
-        "BG300" => Scene::Snow,
-        "BG031" => Scene::Road,
-        "BG033" => Scene::Gate,
-        "BG080" => Scene::Sky,
-        "BG011" => Scene::Uphill,
-        "FGNG01A" => Scene::NagisaA,
-        "FGNG01B" => Scene::NagisaB,
-        "FGNG01C" => Scene::NagisaC,
-        "FGNG01D" => Scene::NagisaD,
-        "FGNG01E" => Scene::NagisaE,
-        _ => return None,
+        _ => crate::render::OPENING_ART.iter()
+            .find(|(id, _)| resource.eq_ignore_ascii_case(id))?.1,
     })
 }
 
@@ -2580,7 +2630,63 @@ mod tests {
     pub(super) fn temporary_ui(label: &str) -> (Ui, PathBuf) {
         let path =
             std::env::temp_dir().join(format!("clannad-direction-{label}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("create the test player's profile directory");
         (Ui::new(path.clone()).unwrap(), path)
+    }
+    #[test]
+    fn story_music_skip_and_restore_respect_scripted_silence() {
+        fn bgm(ui: &Ui) -> Option<String> {
+            ui.audio.diagnostics().iter().find(|t| t.channel == "bgm").map(|t| t.id.to_owned())
+        }
+        let (mut ui, path) = temporary_ui("score-silence");
+        ui.view = View::Play;
+        ui.director = Director::parse(
+            r#"{"steps":[
+            {"kind":"music","resource":"BGM01"},
+            {"kind":"message","node_id":"chapter1.00700"},
+            {"kind":"music_fade","duration_ms":2500},
+            {"kind":"wait","duration_ms":2500},
+            {"kind":"message","node_id":"chapter1.00810"},
+            {"kind":"music","resource":"BGM02A"},
+            {"kind":"message","node_id":"chapter1.00860"},
+            {"kind":"music","resource":"BGM14"},
+            {"kind":"message","node_id":"chapter1.00920"}
+        ]}"#,
+        ).unwrap();
+        let cues = ui.director.tick(0);
+        ui.apply_cues(cues);
+        assert_eq!(bgm(&ui).as_deref(), Some("BGM01"));
+        let cues = ui.director.advance();
+        ui.apply_cues(cues);
+        let cues = ui.director.tick(1250);
+        ui.apply_cues(cues);
+        let mid = ui.director.snapshot();
+        let cues = ui.director.tick(1250);
+        ui.apply_cues(cues);
+        let silent = ui.director.snapshot();
+        assert_eq!(bgm(&ui), None);
+
+        ui.settings.skip_unread = true;
+        ui.set_skip_held(true);
+        for _ in 0..2 {
+            let cues = ui.director.advance();
+            ui.apply_cues(cues);
+            assert_eq!(bgm(&ui), None);
+        }
+        ui.set_skip_held(false);
+        ui.apply_cues(vec![]);
+        assert_eq!(bgm(&ui).as_deref(), Some("BGM14"));
+
+        ui.director.restore(mid, "chapter1.00700").unwrap();
+        ui.resume_story_view();
+        assert_eq!(bgm(&ui).as_deref(), Some("BGM01"));
+        assert_eq!(ui.director.state.music.gain(ui.director.now_ms), 0.5);
+        ui.director.restore(silent, "chapter1.00810").unwrap();
+        ui.resume_story_view();
+        assert_eq!(bgm(&ui), None);
+        if path.exists() {
+            std::fs::remove_dir_all(path).unwrap();
+        }
     }
     #[test]
     fn scripted_voice_continuation_overrides_advance_and_restores_the_user_setting() {
@@ -2666,6 +2772,27 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn opening_credits_omit_the_remake_card_and_its_decoration() {
+        use clannad_remake::direction::ActivePsc;
+
+        let (mut ui, path) = temporary_ui("opening-credits");
+        for index in [2, 3, 4, 5] {
+            ui.director.state.psc = vec![ActivePsc { index, started_ms: 0 }];
+            let mut frame = Frame::default();
+            // Both the heading and the names are normally visible at this point.
+            ui.draw_direction_layers(&mut frame, &ui.director.state, 4500, 1.);
+            if index == 2 {
+                assert!(frame.text.iter().any(|text| text.value == "music"));
+                assert!(frame.text.iter().any(|text| text.value.contains("Sinji Orito")));
+            } else {
+                assert!(frame.text.is_empty() && frame.quads.is_empty(), "card {index}");
+            }
+        }
+        if path.exists() {
+            std::fs::remove_dir_all(path).unwrap();
+        }
     }
     #[test]
     fn key_credit_uses_logo_with_source_timing_and_undistorted_proportions() {

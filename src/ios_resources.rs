@@ -21,7 +21,8 @@ static LEGACY_PICK: Mutex<Option<PickerResult>> = Mutex::new(None);
 
 unsafe extern "C" {
     fn clannad_ios_resource_check() -> bool;
-    fn clannad_ios_pick_save_folder();
+    fn clannad_ios_pick_save_folder(destination: bool);
+    fn clannad_ios_release_save_folders();
     fn clannad_ios_resource_status(state: i32, message: *const c_char);
     fn clannad_ios_pack_error(message: *const c_char, damaged: bool);
 }
@@ -43,9 +44,13 @@ pub fn take_legacy_source() -> Option<PathBuf> {
         .take()
 }
 
-pub fn choose_legacy_directory() {
+pub fn choose_legacy_directory(destination: bool) {
     LEGACY_PICK.lock().unwrap_or_else(|e| e.into_inner()).take();
-    unsafe { clannad_ios_pick_save_folder() };
+    unsafe { clannad_ios_pick_save_folder(destination) };
+}
+
+pub fn release_legacy_directories() {
+    unsafe { clannad_ios_release_save_folders() };
 }
 
 pub fn take_legacy_pick() -> Option<PickerResult> {

@@ -164,45 +164,45 @@
     {
       "resource": "CGNG10Z",
       "output": "assets/art/chapter-two/CGNG10Z.png",
-      "sha256": "1a01145d2676b2a0967b2a59294b409a6b55d62146f858137c5b45eadcff5e4e",
+      "sha256": "98e6507f6fe4b9e1a5aba7b49d8ff5a02ecdf47417ebfdb4fc0b6b6ce2f10264",
       "new": false
     },
     {
       "resource": "CGNG16Z",
       "output": "assets/art/chapter-two/CGNG16Z.png",
-      "sha256": "f7edb9740975cfc8d90c734e3b9dc1d4e0a4b605053d3cec071719531eca25c7",
+      "sha256": "951bf6e5be14aa550aaa3f77e1abb4c8e0265364e4547fcff8cafb874dfefd2e",
       "new": false
     },
     {
       "resource": "CGNG16Z_WINDOW_RIGHT",
       "output": "assets/art/scene-lighting/CGNG16Z_WINDOW_RIGHT.png",
-      "sha256": "f7edb9740975cfc8d90c734e3b9dc1d4e0a4b605053d3cec071719531eca25c7",
+      "sha256": "951bf6e5be14aa550aaa3f77e1abb4c8e0265364e4547fcff8cafb874dfefd2e",
       "new": false,
       "kind": "sprite"
     },
     {
       "resource": "CGNG17Z",
       "output": "assets/art/chapter-two/CGNG17Z.png",
-      "sha256": "733aba79e25a67a1290b9fbe59641d4b30a453d8726ebbf60f1226fada19242b",
+      "sha256": "8512d2209b2c868b414652f54eb5112c306c89990370e0b2a6421151dc604311",
       "new": false
     },
     {
       "resource": "CGNG17Z_WINDOW_RIGHT",
       "output": "assets/art/scene-lighting/CGNG17Z_WINDOW_RIGHT.png",
-      "sha256": "733aba79e25a67a1290b9fbe59641d4b30a453d8726ebbf60f1226fada19242b",
+      "sha256": "8512d2209b2c868b414652f54eb5112c306c89990370e0b2a6421151dc604311",
       "new": false,
       "kind": "sprite"
     },
     {
       "resource": "CGNG23",
       "output": "assets/art/april16-18/CGNG23.png",
-      "sha256": "6953ed09e195d52d9917c89c778a4b192f5f69d63e74b43b0c71d9eda7e53944",
+      "sha256": "e5eee5fde83099fa5040813b9e5580c1f48140f64bb65dea50b38ec2b0762301",
       "new": false
     },
     {
       "resource": "CGNG23Z",
       "output": "assets/art/april16-18/CGNG23Z.png",
-      "sha256": "5cc2606271d0924cc02f1f451269d778cd72ffd99d4876c7243604897ed10f79",
+      "sha256": "64650296f9bb787c4e3eb3335e4fa92b5350f2b243d8ad3296a7b8322b330c7a",
       "new": false
     },
     {

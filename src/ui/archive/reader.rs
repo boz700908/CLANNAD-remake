@@ -64,7 +64,7 @@ impl Request {
                         if cancelled() {
                             return;
                         }
-                        let path = dir.join(format!("slot-{id}.json"));
+                        let path = save_files::slot_path(&dir, id);
                         if let Ok(meta) = path.metadata()
                             && meta.is_file()
                         {
@@ -81,8 +81,8 @@ impl Request {
                         } else {
                             Ok(Vec::new())
                         },
-                        quick: dir.join("quick.json").is_file(),
-                        resume: dir.join("resume.json").is_file(),
+                        quick: save_files::slot_path(&dir, 0).is_file(),
+                        resume: save_files::resume_path_in(&dir).is_file(),
                     })
                     .is_err()
                 {
@@ -93,7 +93,7 @@ impl Request {
                     if cancelled() {
                         return;
                     }
-                    if let Some(data) = Preview::read(&dir.join(format!("slot-{id}.json")))
+                    if let Some(data) = Preview::read(&save_files::slot_path(&dir, id))
                         && out.send(Event::Latest(id, Box::new(data))).is_err()
                     {
                         return;

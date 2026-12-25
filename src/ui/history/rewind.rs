@@ -231,24 +231,33 @@ impl Ui {
         let row = &self.history.rows[reel.at];
         let mode = self.history.mode;
         let p = primary_index(mode);
-        let story = text::story_dialogue_blocks(
+        let mut story = text::story_dialogue_blocks(
             &row.lines[0],
             &row.lines[1],
             self.settings.text_mode,
-            row.size,
-            &f.fonts,
+            row.size, &f.fonts, self.settings.clean_reading,
         );
+        // Land on the same safe-area baseline as the live reading panel.
+        let offset = self.display_bounds[1] + self.display_bounds[3] - 720.;
+        for block in &mut story {
+            block.rect[1] += offset;
+        }
+        let [left, top, width, height] = self.surface_bounds;
         let band = story[0].rect[1] - 16.;
         let band_alpha = landing * self.settings.window_opacity;
+        let start = f.quads.len();
         f.vertical_gradient(
-            [0., band - 36., 1280., 36.],
+            [left, band - 36., width, 36.],
             [0.025, 0.065, 0.14, 0.],
             [0.025, 0.065, 0.14, band_alpha],
         );
         f.rect(
-            [0., band, 1280., 720. - band],
+            [left, band, width, (top + height - band).max(0.)],
             [0.025, 0.065, 0.14, band_alpha],
         );
+        for quad in &mut f.quads[start..] {
+            quad.placement = crate::render::layout::Placement::Surface;
+        }
 
         let card_height = reel.body_height + 108.;
         let y = CARD_BOTTOM - card_height;

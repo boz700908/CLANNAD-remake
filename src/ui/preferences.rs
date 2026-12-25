@@ -1,4 +1,4 @@
-use super::{Action, Signal, Ui, View, settings::SettingChange};
+use super::{Action, Signal, Ui, View, art_editor, settings::SettingChange};
 use crate::settings;
 use clannad_remake::direction::Gate;
 use std::time::Instant;
@@ -10,6 +10,10 @@ impl Ui {
         let keep_revealed = matches!(change, TextSpeed(_) | InstantText) && self.complete();
         let mut window_changed = false;
         match change {
+            ArtComparison(delta) => {
+                self.adjust_art_comparison(delta);
+                return Signal::None;
+            }
             FontSize(target, delta) => {
                 let value = self.font_preferences.size(target) + delta;
                 self.font_preferences.set_size(target, value);
@@ -33,6 +37,7 @@ impl Ui {
             }
             WindowOpacity(delta) => self.settings.window_opacity += delta,
             ShowDate => self.settings.show_date = !self.settings.show_date,
+            CleanReading => self.settings.clean_reading = !self.settings.clean_reading,
             MarkChoices => self.settings.mark_choices = !self.settings.mark_choices,
             SkipUnread => self.settings.skip_unread = !self.settings.skip_unread,
             WheelAdvance => self.settings.wheel_advance = !self.settings.wheel_advance,
@@ -268,6 +273,22 @@ impl Ui {
     }
 
     pub fn wheel(&mut self, y: f32) -> Signal {
+        if self.accessibility_input_blocked() { return Signal::None; }
+        if y != 0. {
+            self.accessibility_note_input();
+        }
+        if self.art_editor.is_some() {
+            if y != 0. {
+                self.art_control(art_editor::Control::Step(if y > 0. { -1 } else { 1 }));
+            }
+            return Signal::None;
+        }
+        if self.updates.open() {
+            if y != 0. {
+                self.updates.scroll(-y.signum() * 52.);
+            }
+            return Signal::None;
+        }
         if y == 0. {
             return Signal::None;
         }
@@ -406,6 +427,26 @@ mod tests {
         assert_eq!(ui.engine.node().id, "hill.question");
         ui.last_tick = Instant::now() - std::time::Duration::from_millis(110);
         ui.update();
+        if cfg!(feature = "accessibility") {
+            assert_eq!(
+                ui.engine.node().id,
+                "hill.question",
+                "automatic reading must wait for TTS"
+            );
+            ui.frame();
+            // Enabling auto first reports its new state. Only after that
+            // response ends may the pending body be submitted to TTS.
+            ui.accessibility_test_complete_speech();
+            ui.update();
+            assert_eq!(
+                ui.engine.node().id,
+                "hill.question",
+                "finishing the auto-state response must not skip body speech"
+            );
+            assert!(!ui.accessibility_auto_ready());
+            ui.accessibility_test_complete_speech();
+            ui.update();
+        }
         assert_ne!(ui.engine.node().id, "hill.question");
         ui.perform(Action::Jump("hill.question".into()));
         let now = ui.director.now_ms;

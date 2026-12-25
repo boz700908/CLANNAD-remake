@@ -17,15 +17,25 @@
       "actual_people": [
         "古河渚"
       ],
-      "prompt": "制作要求摘要：保留古河渚的表情、动作及服装差分。夏季校服，按 CGNG10C 校准脸型、发色和呆毛。",
+      "prompt": "按 CGNG10 校准暖栗色发束、发旋、呆毛和高光，保留原姿势、表情、服饰和构图。",
       "layout_reference": "CGNG10D",
-      "generator": "Sunburst Max",
-      "generated_source": "output/imagegen/cgng10c-sunburst-max-face-shape-v2.png",
+      "generator": "imagegen",
+      "generated_source": "assets/art/after36/CGNG10C.png",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgng10c/cgng10c.png",
-          "role": "原版表情、姿势和服饰对照",
-          "sha256": "4c9a16d46c9123e6ff112bcd6821b1a575902dc66e5580a3dd15b77f0e0f3537"
+          "sha256": "4c9a16d46c9123e6ff112bcd6821b1a575902dc66e5580a3dd15b77f0e0f3537",
+          "role": "原版表情、动作及服饰对照"
+        },
+        {
+          "path": "assets/art/style-trials/nagisa-school-chestnut-masters-v1/CGNG10C.png",
+          "sha256": "00d2ab495b6681381b34f54a69a1d8034420ac751632219d296277b0967ec416",
+          "role": "调整前立绘与表情参考"
+        },
+        {
+          "path": "assets/art/chapter-two/CGNG10.png",
+          "sha256": "67450a761f49b9a9117f2caca6a288a90839ae25cce2741b442ed4abd7990837",
+          "role": "发色、发束、发旋与呆毛参考"
         }
       ],
       "size": [
@@ -33,12 +43,12 @@
         1086
       ],
       "opaque_bounds": [
-        402,
-        11,
+        398,
+        13,
         1038,
         1086
       ],
-      "sha256": "e729a92390fccbd0e0c4c32f3e6ea3899bc186111197d494792248c0d287475f",
+      "sha256": "e1b7196091f8eaff436b5f0791fc27c84e9bb36549664346a17eaf90a3971834",
       "visual_review": "沿用审阅页选定的透明立绘，保持原有画面定位。",
       "source_opaque_bounds": [
         380,
@@ -48,13 +58,16 @@
       ],
       "screen_top": 84.75,
       "screen_bottom": 720,
-      "previous_sha256": "ecc46d604343f9917fe588cda41f1ae48cf1ea5a3cd8fe7299cc92e35c5b313e",
+      "previous_sha256": "00d2ab495b6681381b34f54a69a1d8034420ac751632219d296277b0967ec416",
       "mode": "RGBA",
-      "revision": "nagisa-latest-adjustments",
+      "revision": "nagisa-school-soft-crown-masters-v1",
       "status": "adopted",
       "references": [
-        "reference/original/images/cgng10c/cgng10c.png"
-      ]
+        "reference/original/images/cgng10c/cgng10c.png",
+        "assets/art/style-trials/nagisa-school-chestnut-masters-v1/CGNG10C.png",
+        "assets/art/chapter-two/CGNG10.png"
+      ],
+      "previous_revision": "nagisa-school-chestnut-masters-v1"
     },
     {
       "resource": "CGYS14A",
@@ -198,19 +211,24 @@
         "古河渚"
       ],
       "layout_reference": "CGNG10C",
-      "prompt": "沿用 CGNG10C 的发色、高光、服饰、姿势和取景。对照原版表情绘制眉眼、嘴型和脸部细节，仅合入表情区域。",
-      "generator": "built-in image_gen + local expression mask",
-      "generated_source": "output/imagegen/nagisa-summer-front-expressions-v1/CGNG13C.png",
+      "prompt": "与 CGNG10C 的发束、呆毛、服饰和姿势对齐，保留 CGNG13C 的眉眼、嘴型和表情细节。",
+      "generator": "local expression compositing",
+      "generated_source": "assets/art/after36/CGNG13C.png",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgng13c/cgng13c.png",
-          "role": "原版表情、动作与服装对照",
-          "sha256": "32a90eeb7f16849d7572186615f09bd11788163f96076ef27f654bf3b0ab444a"
+          "sha256": "32a90eeb7f16849d7572186615f09bd11788163f96076ef27f654bf3b0ab444a",
+          "role": "原版表情、动作及服饰对照"
+        },
+        {
+          "path": "assets/art/style-trials/nagisa-school-chestnut-expressions-v1/CGNG13C.png",
+          "sha256": "8d58ae64c88287efc6760de53b5e047779d6dc5c82f5bd780853a06451fcde00",
+          "role": "调整前立绘与表情参考"
         },
         {
           "path": "assets/art/after36/CGNG10C.png",
-          "role": "同姿势母图",
-          "sha256": "e729a92390fccbd0e0c4c32f3e6ea3899bc186111197d494792248c0d287475f"
+          "sha256": "e1b7196091f8eaff436b5f0791fc27c84e9bb36549664346a17eaf90a3971834",
+          "role": "同姿势标准图"
         }
       ],
       "size": [
@@ -218,12 +236,12 @@
         1086
       ],
       "opaque_bounds": [
-        402,
-        11,
+        398,
+        13,
         1038,
         1086
       ],
-      "sha256": "080a5b669783056f686feda5963ebc3aea3019bdc0d7ff6ee21545cb636899b7",
+      "sha256": "6fafb4d0b93d8cf350f9e166b1e38a41332b839929f2b5faf0db2fccc0fef5c9",
       "visual_review": "沿用同姿势母图的画幅与定位。",
       "source_opaque_bounds": [
         380,
@@ -233,15 +251,16 @@
       ],
       "screen_top": 84.75,
       "screen_bottom": 720.0,
-      "previous_sha256": "71c62996b838fe3c66da795633a4aabb171114607b2d4db2b35940962dbb22ae",
+      "previous_sha256": "8d58ae64c88287efc6760de53b5e047779d6dc5c82f5bd780853a06451fcde00",
       "mode": "RGBA",
-      "revision": "nagisa-summer-front-expressions-v1",
+      "revision": "nagisa-school-soft-crown-expressions-v1",
       "status": "adopted",
       "references": [
         "reference/original/images/cgng13c/cgng13c.png",
+        "assets/art/style-trials/nagisa-school-chestnut-expressions-v1/CGNG13C.png",
         "assets/art/after36/CGNG10C.png"
       ],
-      "previous_revision": "nagisa-cgng-summer-13c-25c-minimax-recolor-v3"
+      "previous_revision": "nagisa-school-chestnut-expressions-v1"
     },
     {
       "resource": "CGNG14C",
@@ -254,19 +273,24 @@
         "古河渚"
       ],
       "layout_reference": "CGNG10C",
-      "prompt": "沿用 CGNG10C 的发色、高光、服饰、姿势和取景。对照原版表情绘制眉眼、嘴型和脸部细节，仅合入表情区域。",
-      "generator": "built-in image_gen + local expression mask",
-      "generated_source": "output/imagegen/nagisa-summer-front-expressions-v1/CGNG14C.png",
+      "prompt": "与 CGNG10C 的发束、呆毛、服饰和姿势对齐，保留 CGNG14C 的眉眼、嘴型和表情细节。",
+      "generator": "local expression compositing",
+      "generated_source": "assets/art/after36/CGNG14C.png",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgng14c/cgng14c.png",
-          "role": "原版表情、动作与服装对照",
-          "sha256": "fd5c37c4552fbdfe683896167cd39f42d4040f4545292abe3e6f480b9141334a"
+          "sha256": "fd5c37c4552fbdfe683896167cd39f42d4040f4545292abe3e6f480b9141334a",
+          "role": "原版表情、动作及服饰对照"
+        },
+        {
+          "path": "assets/art/style-trials/nagisa-school-chestnut-expressions-v1/CGNG14C.png",
+          "sha256": "1f8732837b51394f907799a7b246f9dc349011be45627a10862daa8bb7f496ce",
+          "role": "调整前立绘与表情参考"
         },
         {
           "path": "assets/art/after36/CGNG10C.png",
-          "role": "同姿势母图",
-          "sha256": "e729a92390fccbd0e0c4c32f3e6ea3899bc186111197d494792248c0d287475f"
+          "sha256": "e1b7196091f8eaff436b5f0791fc27c84e9bb36549664346a17eaf90a3971834",
+          "role": "同姿势标准图"
         }
       ],
       "size": [
@@ -274,12 +298,12 @@
         1086
       ],
       "opaque_bounds": [
-        402,
-        11,
+        398,
+        13,
         1038,
         1086
       ],
-      "sha256": "bca021bdda76485b08a0906c3795c2d4a52df5b56921d4b38a4b71a7f52bc3cc",
+      "sha256": "afc522e0b2e659b7086dc7f22c1b7d7c3c692b5dfe571870bdc8368a7cf98483",
       "visual_review": "沿用同姿势母图的画幅与定位。",
       "source_opaque_bounds": [
         380,
@@ -289,15 +313,16 @@
       ],
       "screen_top": 84.75,
       "screen_bottom": 720.0,
-      "previous_sha256": "ead9fc090c655b4e16e8d153f76b987482f15a8c86e5df0d1c603cc844a17725",
+      "previous_sha256": "1f8732837b51394f907799a7b246f9dc349011be45627a10862daa8bb7f496ce",
       "mode": "RGBA",
-      "revision": "nagisa-summer-front-expressions-v1",
+      "revision": "nagisa-school-soft-crown-expressions-v1",
       "status": "adopted",
       "references": [
         "reference/original/images/cgng14c/cgng14c.png",
+        "assets/art/style-trials/nagisa-school-chestnut-expressions-v1/CGNG14C.png",
         "assets/art/after36/CGNG10C.png"
       ],
-      "previous_revision": "nagisa-cgng-summer-13c-25c-minimax-recolor-v3"
+      "previous_revision": "nagisa-school-chestnut-expressions-v1"
     },
     {
       "resource": "CGNG17C",
@@ -310,19 +335,24 @@
         "古河渚"
       ],
       "layout_reference": "CGNG10C",
-      "prompt": "沿用 CGNG10C 的发色、高光、服饰、姿势和取景。对照原版表情绘制眉眼、嘴型和脸部细节，仅合入表情区域。",
-      "generator": "built-in image_gen + local expression mask",
-      "generated_source": "output/imagegen/nagisa-summer-front-expressions-v1/CGNG17C.png",
+      "prompt": "与 CGNG10C 的发束、呆毛、服饰和姿势对齐，保留 CGNG17C 的眉眼、嘴型和表情细节。",
+      "generator": "local expression compositing",
+      "generated_source": "assets/art/after36/CGNG17C.png",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgng17c/cgng17c.png",
-          "role": "原版表情、动作与服装对照",
-          "sha256": "7f22e16922c3869e908059d972e4208afa3e827b081a96ee27cc8486670baf79"
+          "sha256": "7f22e16922c3869e908059d972e4208afa3e827b081a96ee27cc8486670baf79",
+          "role": "原版表情、动作及服饰对照"
+        },
+        {
+          "path": "assets/art/style-trials/nagisa-school-chestnut-expressions-v1/CGNG17C.png",
+          "sha256": "e45e6c2fbb1a7b3596b21df948b4dd5953a9b057d6427539a6271d9b7a0f3481",
+          "role": "调整前立绘与表情参考"
         },
         {
           "path": "assets/art/after36/CGNG10C.png",
-          "role": "同姿势母图",
-          "sha256": "e729a92390fccbd0e0c4c32f3e6ea3899bc186111197d494792248c0d287475f"
+          "sha256": "e1b7196091f8eaff436b5f0791fc27c84e9bb36549664346a17eaf90a3971834",
+          "role": "同姿势标准图"
         }
       ],
       "size": [
@@ -330,12 +360,12 @@
         1086
       ],
       "opaque_bounds": [
-        402,
-        11,
+        398,
+        13,
         1038,
         1086
       ],
-      "sha256": "6f8201759284eee39d4af0ac7d8193a57dd7983e1d6eb40eb14c40e6ccff5f13",
+      "sha256": "4474d6423d25ea46d38a8d728cf60869e7841578b78a8f3c755c901da608a3ad",
       "visual_review": "沿用同姿势母图的画幅与定位。",
       "source_opaque_bounds": [
         380,
@@ -345,15 +375,16 @@
       ],
       "screen_top": 84.75,
       "screen_bottom": 720.0,
-      "previous_sha256": "924af5729c60a12c62cb5cdeca8b253b645b2b5627daea04e81f105b06d2dbae",
+      "previous_sha256": "e45e6c2fbb1a7b3596b21df948b4dd5953a9b057d6427539a6271d9b7a0f3481",
       "mode": "RGBA",
-      "revision": "nagisa-summer-front-expressions-v1",
+      "revision": "nagisa-school-soft-crown-expressions-v1",
       "status": "adopted",
       "references": [
         "reference/original/images/cgng17c/cgng17c.png",
+        "assets/art/style-trials/nagisa-school-chestnut-expressions-v1/CGNG17C.png",
         "assets/art/after36/CGNG10C.png"
       ],
-      "previous_revision": "nagisa-cgng-summer-13c-25c-minimax-recolor-v3"
+      "previous_revision": "nagisa-school-chestnut-expressions-v1"
     },
     {
       "resource": "CGNG23C",
@@ -366,19 +397,24 @@
         "古河渚"
       ],
       "layout_reference": "CGNG10C",
-      "prompt": "沿用 CGNG10C 的发色、高光、服饰、姿势和取景。对照原版表情绘制眉眼、嘴型和脸部细节，仅合入表情区域。",
-      "generator": "built-in image_gen + local expression mask",
-      "generated_source": "output/imagegen/nagisa-summer-front-expressions-v1/CGNG23C.png",
+      "prompt": "沿用 CGNG10C 的脸型、眉形、发型和校服，参照原版收浅闭眼时的眼弧，保留细睫毛和自然的笑意。轻轻抿嘴微笑。",
+      "generator": "imagegen + local expression compositing",
+      "generated_source": "assets/art/after36/CGNG23C.png",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgng23c/cgng23c.png",
-          "role": "原版表情、动作与服装对照",
-          "sha256": "84bff7de0a3167dd7d7c0ea281af2beeaf09132c25fb83b6e04080d45dfb1286"
+          "sha256": "84bff7de0a3167dd7d7c0ea281af2beeaf09132c25fb83b6e04080d45dfb1286",
+          "role": "原版表情、动作及服饰对照"
+        },
+        {
+          "path": "assets/art/style-trials/nagisa-school-soft-crown-expressions-v1/CGNG23C.png",
+          "sha256": "8c23a587d2bb9269a17fa5fa550278f2589b1941e3674d4fa0824634b486fd9c",
+          "role": "调整前的夏季校服表情"
         },
         {
           "path": "assets/art/after36/CGNG10C.png",
-          "role": "同姿势母图",
-          "sha256": "e729a92390fccbd0e0c4c32f3e6ea3899bc186111197d494792248c0d287475f"
+          "sha256": "e1b7196091f8eaff436b5f0791fc27c84e9bb36549664346a17eaf90a3971834",
+          "role": "同姿势标准图"
         }
       ],
       "size": [
@@ -386,12 +422,12 @@
         1086
       ],
       "opaque_bounds": [
-        402,
-        11,
+        398,
+        13,
         1038,
         1086
       ],
-      "sha256": "9ca0246e1b7920a011960ec5cfa6776f48ee7e802c491580a109ed6739633082",
+      "sha256": "a65ebe33a4d05dedad92d7efe04740b69a4c734cada9acfed8d11b2a22abd985",
       "visual_review": "沿用同姿势母图的画幅与定位。",
       "source_opaque_bounds": [
         380,
@@ -401,15 +437,16 @@
       ],
       "screen_top": 84.75,
       "screen_bottom": 720.0,
-      "previous_sha256": "a4cf7e9865696de02410fc6871155b2a9691c2215d380ae52a2a805b54e487ba",
+      "previous_sha256": "8c23a587d2bb9269a17fa5fa550278f2589b1941e3674d4fa0824634b486fd9c",
       "mode": "RGBA",
-      "revision": "nagisa-summer-front-expressions-v1",
+      "revision": "nagisa-school-summer-gentle-smiles-v1",
       "status": "adopted",
       "references": [
         "reference/original/images/cgng23c/cgng23c.png",
+        "assets/art/style-trials/nagisa-school-soft-crown-expressions-v1/CGNG23C.png",
         "assets/art/after36/CGNG10C.png"
       ],
-      "previous_revision": "nagisa-cgng-summer-13c-25c-minimax-recolor-v3"
+      "previous_revision": "nagisa-school-soft-crown-expressions-v1"
     },
     {
       "resource": "CGNG25C",
@@ -422,19 +459,29 @@
         "古河渚"
       ],
       "layout_reference": "CGNG10C",
-      "prompt": "沿用 CGNG10C 的发色、高光、服饰、姿势和取景。对照原版表情绘制眉眼、嘴型和脸部细节，仅合入表情区域。",
-      "generator": "built-in image_gen + local expression mask",
-      "generated_source": "output/imagegen/nagisa-summer-front-expressions-v1/CGNG25C.png",
+      "prompt": "沿用 CGNG10C 的脸型、眉形、发型和校服，参照原版收浅闭眼时的眼弧，保留细睫毛和自然的笑意。与 CGNG23C 共用笑眼，嘴唇微张，嘴型圆润。",
+      "generator": "imagegen + local expression compositing",
+      "generated_source": "assets/art/after36/CGNG25C.png",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgng25c/cgng25c.png",
-          "role": "原版表情、动作与服装对照",
-          "sha256": "dabd20295c6ad66dd635c459a664ad28cf267083b677a0b437afe97912bfea20"
+          "sha256": "dabd20295c6ad66dd635c459a664ad28cf267083b677a0b437afe97912bfea20",
+          "role": "原版表情、动作及服饰对照"
+        },
+        {
+          "path": "assets/art/style-trials/nagisa-school-soft-crown-expressions-v1/CGNG25C.png",
+          "sha256": "8c649b9bd6a3306e553c71a7a35269f389c840a356b5e106f70c94cd294eb245",
+          "role": "调整前的夏季校服表情"
         },
         {
           "path": "assets/art/after36/CGNG10C.png",
-          "role": "同姿势母图",
-          "sha256": "e729a92390fccbd0e0c4c32f3e6ea3899bc186111197d494792248c0d287475f"
+          "sha256": "e1b7196091f8eaff436b5f0791fc27c84e9bb36549664346a17eaf90a3971834",
+          "role": "同姿势标准图"
+        },
+        {
+          "path": "assets/art/after36/CGNG23C.png",
+          "sha256": "a65ebe33a4d05dedad92d7efe04740b69a4c734cada9acfed8d11b2a22abd985",
+          "role": "闭眼微笑差分"
         }
       ],
       "size": [
@@ -442,12 +489,12 @@
         1086
       ],
       "opaque_bounds": [
-        402,
-        11,
+        398,
+        13,
         1038,
         1086
       ],
-      "sha256": "1c4c12623deabe33a8a42825b9fb6f1c0907e33f958874c4fee1826a1739f08c",
+      "sha256": "5ed5afc1345c4c922de6c8d1137c48d6fbba7fea9606ae432b27749660bd6473",
       "visual_review": "沿用同姿势母图的画幅与定位。",
       "source_opaque_bounds": [
         380,
@@ -457,15 +504,17 @@
       ],
       "screen_top": 84.75,
       "screen_bottom": 720.0,
-      "previous_sha256": "f1635ea6bbef8d2909824addb26d78065a757bc28634ce084efb62e83d043994",
+      "previous_sha256": "8c649b9bd6a3306e553c71a7a35269f389c840a356b5e106f70c94cd294eb245",
       "mode": "RGBA",
-      "revision": "nagisa-summer-front-expressions-v1",
+      "revision": "nagisa-school-summer-gentle-smiles-v1",
       "status": "adopted",
       "references": [
         "reference/original/images/cgng25c/cgng25c.png",
-        "assets/art/after36/CGNG10C.png"
+        "assets/art/style-trials/nagisa-school-soft-crown-expressions-v1/CGNG25C.png",
+        "assets/art/after36/CGNG10C.png",
+        "assets/art/after36/CGNG23C.png"
       ],
-      "previous_revision": "nagisa-cgng-summer-13c-25c-minimax-recolor-v3"
+      "previous_revision": "nagisa-school-soft-crown-expressions-v1"
     },
     {
       "resource": "BG144N1",

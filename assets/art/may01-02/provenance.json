@@ -960,34 +960,34 @@
       "output": "assets/art/may01-02/FGKT03A2.png",
       "reference": "reference/original/images/FGKT03A2/FGKT03A2.png",
       "references": [
-        "reference/original/images/FGKT03A2/FGKT03A2.png",
-        "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03A2.png"
+        "output/imagegen/fgkt03a2-kotomi-current-sprite-v1.png",
+        "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png"
       ],
       "reference_inputs": [
         {
-          "path": "reference/original/images/FGKT03A2/FGKT03A2.png",
-          "role": "原版表情与场景对照",
-          "sha256": "e9f0c3345021f13469c6405bef07b41820a1d87b67c01925e81fc0a738647053"
+          "path": "output/imagegen/fgkt03a2-kotomi-current-sprite-v1.png",
+          "role": "调整前的画面、神态与场景配色",
+          "sha256": "658bbc8e1a24d9ea0e2e356884b3cac287138c993b7907850ce7616a4440fe24"
         },
         {
-          "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03A2.png",
-          "role": "接入前画面与构图对照",
-          "sha256": "191276c708c47fc86fc06d0fa49e651bc6ef1ef7ad0c228b6fd04fb415d74825"
+          "path": "output/imagegen/fgkt03a-kotomi-minimax-matched-v1.png",
+          "role": "室内演奏的持琴动作、人物造型和衣领",
+          "sha256": "2b66919cd9061d9411f097111475de2ac5d4dcdd2a5cf5a7e4c68bc2f8c75fd0"
         }
       ],
       "alpha": false,
-      "variant": "户外蓝天树荫下的琴美演奏小提琴。",
-      "prompt": "制作要求摘要：户外蓝天树荫下的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-      "generator": "built-in image_gen",
-      "generated_source": "output/imagegen/fgkt03a2-kotomi-current-sprite-v1.png",
+      "variant": "户外蓝天与树荫，琴美演奏小提琴，睁眼持弓。",
+      "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留睁眼持弓的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留户外蓝天与树荫的光线、配色与斜向构图。",
+      "generator": "built-in image_gen + MiniMax Image color calibration",
+      "generated_source": "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png",
       "size": [
-        1671,
+        1672,
         941
       ],
       "mode": "RGB",
-      "sha256": "658bbc8e1a24d9ea0e2e356884b3cac287138c993b7907850ce7616a4440fe24",
-      "previous_sha256": "191276c708c47fc86fc06d0fa49e651bc6ef1ef7ad0c228b6fd04fb415d74825",
-      "revision": "fgkt03-outdoor-kotomi-current-sprite-v1",
+      "sha256": "473191956c5f7876d554405fe0d08a5f2f1bdf8a97c9772f61c4fdcd4f0dcbb0",
+      "previous_sha256": "658bbc8e1a24d9ea0e2e356884b3cac287138c993b7907850ce7616a4440fe24",
+      "revision": "fgkt03-kotomi-violin-matched-v1",
       "status": "adopted",
       "user_acceptance": "approved"
     },
@@ -996,34 +996,34 @@
       "output": "assets/art/may01-02/FGKT03B2.png",
       "reference": "reference/original/images/FGKT03B2/FGKT03B2.png",
       "references": [
-        "reference/original/images/FGKT03B2/FGKT03B2.png",
-        "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03B2.png"
+        "output/imagegen/fgkt03b2-kotomi-current-sprite-v1.png",
+        "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png"
       ],
       "reference_inputs": [
         {
-          "path": "reference/original/images/FGKT03B2/FGKT03B2.png",
-          "role": "原版表情与场景对照",
-          "sha256": "d54df9a9b55cdef695a6921e9bdf72a7ca4b9ee3f2cedc577eaf631f284a8c7a"
+          "path": "output/imagegen/fgkt03b2-kotomi-current-sprite-v1.png",
+          "role": "调整前的画面、神态与场景配色",
+          "sha256": "37f85e4251ed0c136921cf117e9b766afbd3de3da6d9520eec2c51619418fda4"
         },
         {
-          "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03B2.png",
-          "role": "接入前画面与构图对照",
-          "sha256": "25600eab2e147c99bbf5cf505925bc5099f379478124f4c2d14fef3a0229f4e9"
+          "path": "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png",
+          "role": "同场景的睁眼演奏基准",
+          "sha256": "473191956c5f7876d554405fe0d08a5f2f1bdf8a97c9772f61c4fdcd4f0dcbb0"
         }
       ],
       "alpha": false,
-      "variant": "户外蓝天树荫下的琴美演奏小提琴。",
-      "prompt": "制作要求摘要：户外蓝天树荫下的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-      "generator": "built-in image_gen",
-      "generated_source": "output/imagegen/fgkt03b2-kotomi-current-sprite-v1.png",
+      "variant": "户外蓝天与树荫，琴美演奏小提琴，闭眼低弓、嘴唇微张。",
+      "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留闭眼低弓、嘴唇微张的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留户外蓝天与树荫的光线、配色与斜向构图。",
+      "generator": "built-in image_gen + MiniMax Image color calibration",
+      "generated_source": "output/imagegen/fgkt03b2-kotomi-violin-matched-v1.png",
       "size": [
-        1671,
+        1672,
         941
       ],
       "mode": "RGB",
-      "sha256": "37f85e4251ed0c136921cf117e9b766afbd3de3da6d9520eec2c51619418fda4",
-      "previous_sha256": "25600eab2e147c99bbf5cf505925bc5099f379478124f4c2d14fef3a0229f4e9",
-      "revision": "fgkt03-outdoor-kotomi-current-sprite-v1",
+      "sha256": "8d7deb024150dc094ea73a0da1921642d3f63cb1238a40df17141a1c30a64be9",
+      "previous_sha256": "37f85e4251ed0c136921cf117e9b766afbd3de3da6d9520eec2c51619418fda4",
+      "revision": "fgkt03-kotomi-violin-matched-v1",
       "status": "adopted",
       "user_acceptance": "approved"
     },
@@ -1032,34 +1032,34 @@
       "output": "assets/art/may01-02/FGKT03C2.png",
       "reference": "reference/original/images/FGKT03C2/FGKT03C2.png",
       "references": [
-        "reference/original/images/FGKT03C2/FGKT03C2.png",
-        "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03C2.png"
+        "output/imagegen/fgkt03c2-kotomi-current-sprite-v1.png",
+        "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png"
       ],
       "reference_inputs": [
         {
-          "path": "reference/original/images/FGKT03C2/FGKT03C2.png",
-          "role": "原版表情与场景对照",
-          "sha256": "da7da6cc2556b87b080869b110b454e2118c85dd84fc40ebb6e6abd3bfe7c01b"
+          "path": "output/imagegen/fgkt03c2-kotomi-current-sprite-v1.png",
+          "role": "调整前的画面、神态与场景配色",
+          "sha256": "2a0b83b2ed444fc99f5767932e6e7277de888b5187dc2acc8bfdab19c76602ff"
         },
         {
-          "path": "artifacts/review-history/kotomi-fuko-cg-before-adoption/FGKT03C2.png",
-          "role": "接入前画面与构图对照",
-          "sha256": "d8cf79bda80fbe71d7591f6063ff4d17c294d443dcbf2ffce27f50f4f09032b0"
+          "path": "output/imagegen/fgkt03a2-kotomi-violin-matched-v1.png",
+          "role": "同场景的睁眼演奏基准",
+          "sha256": "473191956c5f7876d554405fe0d08a5f2f1bdf8a97c9772f61c4fdcd4f0dcbb0"
         }
       ],
       "alpha": false,
-      "variant": "户外蓝天树荫下的琴美演奏小提琴。",
-      "prompt": "制作要求摘要：户外蓝天树荫下的琴美演奏小提琴。人物：按琴美最新立绘校准脸型、紫色眼睛与双马尾，保留本张的姿态与表情。保持自然连续的发根、分层发束与柔和片状高光。背景：保留本张的环境、道具、光向和镜头角度。",
-      "generator": "built-in image_gen",
-      "generated_source": "output/imagegen/fgkt03c2-kotomi-current-sprite-v1.png",
+      "variant": "户外蓝天与树荫，琴美演奏小提琴，半睁眼、眉头微蹙、圆口。",
+      "prompt": "制作要求摘要：人物：保持琴美的紫色双马尾、粉色发饰与校服，保留半睁眼、眉头微蹙、圆口的神态和动作，校准左手按弦、右手握弓、弓与琴桥的相对位置及白色双红边衣领。背景：保留户外蓝天与树荫的光线、配色与斜向构图。",
+      "generator": "built-in image_gen + MiniMax Image color calibration",
+      "generated_source": "output/imagegen/fgkt03c2-kotomi-violin-matched-v1.png",
       "size": [
-        1670,
+        1672,
         941
       ],
       "mode": "RGB",
-      "sha256": "2a0b83b2ed444fc99f5767932e6e7277de888b5187dc2acc8bfdab19c76602ff",
-      "previous_sha256": "d8cf79bda80fbe71d7591f6063ff4d17c294d443dcbf2ffce27f50f4f09032b0",
-      "revision": "fgkt03-outdoor-kotomi-current-sprite-v1",
+      "sha256": "1978a72bb326fdf7cf072dece2841bc381c529aac16c9f479fb553c2e3cfa4a1",
+      "previous_sha256": "2a0b83b2ed444fc99f5767932e6e7277de888b5187dc2acc8bfdab19c76602ff",
+      "revision": "fgkt03-kotomi-violin-matched-v1",
       "status": "adopted",
       "user_acceptance": "approved"
     },

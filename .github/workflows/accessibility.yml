@@ -42,6 +42,8 @@ jobs:
       - name: Run speech, gesture and all accessibility UI contracts
         run: |
           bash tools/build.sh test --locked --lib --bin clannad-remake --features accessibility accessibility -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
         run: |
@@ -65,6 +67,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install media build tools
         run: if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
+      - name: Test the actual Windows standard text dialog
+        run: python tools/check_native_input_windows.py
       - name: Test native resource setup accessibility
         run: |
           cargo test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
@@ -115,3 +119,43 @@ jobs:
       - name: Remove temporary release signing files
         if: always() && steps.signing.outputs.config != ''
         run: python tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"
+
+  linux-release:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native release dependencies
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev
+      - name: Build the accessibility release
+        run: bash tools/build.sh build --locked --release --features accessibility --bin clannad-remake
+      - name: Prepare publisher signing
+        id: signing
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python3 tools/prepare_signing.py
+      - name: Package and sign the Linux release
+        run: python3 tools/package.py --profile release --accessibility --signing-config "${{ steps.signing.outputs.config }}"
+      - name: Verify the release content policy
+        run: python3 tools/verify_audio_policy.py --binary target/release/clannad-remake --expect-missing-source
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clannad-remake-linux-accessibility-release
+          path: |
+            dist/*-accessibility.tar.gz
+            dist/*.sig
+            dist/*.sha256
+            dist/publisher-certificate.pem
+          compression-level: 0
+          if-no-files-found: error
+      - name: Remove temporary signing files
+        if: always() && steps.signing.outputs.config != ''
+        run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"

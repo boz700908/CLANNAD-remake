@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: ['**']
+    branches-ignore: [ios_platform]
     paths-ignore:
       - '**.[mM][dD]'
   workflow_call:

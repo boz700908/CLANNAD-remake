@@ -146,11 +146,7 @@ def release_body(tag, sources):
              "用 7-Zip 打开 `.7z.001`，再解压其中的原始游戏包或安装 APK。",
              f"每卷最多 {VOLUME_MIB}MiB；可选高清素材需另行下载。", "",
              "`SHA256SUMS.txt` 校验分卷，`ORIGINAL-SHA256SUMS.txt` 校验还原后的原始包。", "",
-             "先准备好《CLANNAD》原版游戏。Linux 请先安装 FFmpeg。", "",
-             "- **Linux / Windows**　在标题画面点击「选择文件夹」，指定原版游戏的位置。也可粘贴路径后点「检查目录」。",
-             "- **Android**　把电脑上的整个原版游戏目录复制到手机，再点「选择文件夹」选中它，并允许访问。", "",
-             "核验通过后自动进入游戏。默认直接读取原版目录。想在游玩时后台复制所需资源，可在选择目录前勾选「游戏资源加速」。", "",
-             f"Windows 和 Android 使用 {PUBLISHER} 的自签名证书。",
+             "Windows 和 Android 沿用 Murongxin 自签名证书。",
              "macOS 如有提供，为实验性 Apple Silicon 版，未使用 Apple Developer 签名或公证。", "",
              "### 构建源码", "", "| 平台 | 分支 | 提交 |", "| --- | --- | --- |"]
     if tag.startswith("build-test-"):
@@ -248,9 +244,7 @@ def check_draft():
     if not require_draft(tag, sources):
         raise ValueError("Cannot access the release draft")
     platform = os.environ["RELEASE_PLATFORM"]
-    # iOS has a dedicated native job in release.yml; it still uses this
-    # permission probe before building its unsigned sideload package.
-    if platform != "ios-arm64" and platform not in PLATFORMS:
+    if platform not in PLATFORMS:
         raise ValueError("Invalid release platform")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -283,6 +277,8 @@ def split_archive(archive, output, tag, platform, volume_mib=VOLUME_MIB):
     if not sevenzip:
         raise ValueError("7-Zip is required")
     stem = f"clannad-remake-{tag}-{platform}"
+    if platform == "ios-arm64":
+        stem += "-resources"
     run(sevenzip, "a", "-t7z", "-mx=0", f"-v{volume_mib}m", output / (stem + ".7z"),
         archive.name, cwd=archive.parent)
     parts = sorted(output.glob(stem + ".7z.*"))
@@ -295,12 +291,43 @@ def split_archive(archive, output, tag, platform, volume_mib=VOLUME_MIB):
         f"{digest(archive)}  {archive.name}\n", encoding="utf-8")
 
 
+def build_ipad(source, output):
+    package = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+    tag = "v" + package["version"]
+    tag_version(tag)
+    if package["authors"][0] != SOURCE_AUTHOR:
+        raise ValueError("Unexpected iPad source author")
+    run("python3", "packaging/ios/build.py", "--prune-sources", "--build-number",
+        os.environ["GITHUB_RUN_NUMBER"], cwd=source)
+    dist = source / "dist"
+    pack = dist / "standard.pak"
+    app = dist / f"clannad-remake-{tag}-ios-arm64-unsigned.ipa"
+    if not app.is_file() or not app.stat().st_size:
+        raise ValueError("Missing unsigned iPad app")
+    if parse_checksums((dist / "standard.pak.sha256").read_text(encoding="utf-8")) != {pack.name: digest(pack)}:
+        raise ValueError("iPad resource pack differs from the app's build")
+    config = prepare_signing()
+    run("python3", "tools/sign_platform_artifacts.py", "--signing-config", config, app, pack, cwd=source)
+    split_archive(pack, output, tag, "ios-arm64", volume_mib=1800)
+    shutil.copyfile(app, output / app.name)
+    for artifact in (app, pack):
+        for suffix in (".sig", ".sha256"):
+            sidecar = artifact.with_name(artifact.name + suffix)
+            shutil.copyfile(sidecar, output / sidecar.name)
+    shutil.copyfile(dist / "publisher-certificate.pem", output / "publisher-certificate.pem")
+    with (output / "SHA256SUMS-ios-arm64.txt").open("a", encoding="utf-8") as sums:
+        sums.write(f"{digest(app)}  {app.name}\n")
+    if "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            print("tag=" + tag, file=stream)
+
+
 def build(source, output):
     tag, platform = os.environ["RELEASE_TAG"], os.environ["RELEASE_PLATFORM"]
     row = next(row for row in read_sources() if row["platform"] == platform)
     commit = run("git", "rev-parse", "HEAD", cwd=source, stdout=subprocess.PIPE,
                  text=True).stdout.strip()
-    package = tomllib.loads((source / "Cargo.toml").read_text())["package"]
+    package = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"]
     if commit != row["sha"] or package["version"] != tag_version(tag):
         raise ValueError("Checked-out source does not match the release plan")
     # Refuse older platform sources that still distribute embedded originals.
@@ -326,16 +353,14 @@ def build(source, output):
         else:
             run("cargo", "build", "--release", "--locked", cwd=source)
             binary = source / "target/release/clannad-remake"
+            run("codesign", "--force", "--sign", "-", binary)
+            run("codesign", "--verify", "--strict", binary)
         run("python3", "tools/package.py", "--profile", "release", "--signing-config",
             config, cwd=source)
     archive = source / "dist" / expected_original(tag, platform)
     if not archive.is_file():
         raise ValueError("Missing expected release package: " + archive.name)
     split_archive(archive, output, tag, platform)
-    for public in [Path(str(archive) + ".sig"), Path(str(archive) + ".sha256"), archive.parent / "publisher-certificate.pem"]:
-        if not public.is_file():
-            raise ValueError("Missing verified publisher signature: " + public.name)
-        shutil.copy2(public, output / public.name)
 
 
 def upload(output):
@@ -350,9 +375,7 @@ def upload(output):
         raise ValueError("No release package files to upload")
     for path in files:
         if not (re.fullmatch(re.escape(prefix) + r"\d{3}", path.name) or path.name in
-                (f"SHA256SUMS-{platform}.txt", f"ORIGINAL-SHA256SUMS-{platform}.txt",
-                 expected_original(tag, platform) + ".sig", expected_original(tag, platform) + ".sha256",
-                 "publisher-certificate.pem")):
+                (f"SHA256SUMS-{platform}.txt", f"ORIGINAL-SHA256SUMS-{platform}.txt")):
             raise ValueError("Unexpected release output: " + path.name)
         if path.stat().st_size >= 2 * 1024**3:
             raise ValueError("Release asset exceeds GitHub's per-file limit")
@@ -392,13 +415,13 @@ def finish():
         combined = {}
         for prefix in ["SHA256SUMS", "ORIGINAL-SHA256SUMS"]:
             file = root / f"{prefix}.txt"
-            combined[prefix] = parse_checksums(file.read_text()) if file.exists() else {}
+            combined[prefix] = parse_checksums(file.read_text(encoding="utf-8")) if file.exists() else {}
         for row in sources:
             platform = row["platform"]
             for prefix, target in [("SHA256SUMS", parts), ("ORIGINAL-SHA256SUMS", originals)]:
                 file = root / f"{prefix}-{platform}.txt"
                 # Finalization may be retried after some temporary hash lists were removed.
-                entries = parse_checksums(file.read_text()) if file.exists() else {
+                entries = parse_checksums(file.read_text(encoding="utf-8")) if file.exists() else {
                     name: value for name, value in combined[prefix].items() if
                     (name.startswith(f"clannad-remake-{tag}-{platform}.7z.") if prefix == "SHA256SUMS"
                      else name == expected_original(tag, platform))}
@@ -440,13 +463,15 @@ def finish():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["plan", "draft", "check-draft", "build", "upload", "stage", "finish", "clean-signing"])
+    parser.add_argument("command", choices=["plan", "draft", "check-draft", "build", "build-ipad", "upload", "finish", "clean-signing"])
     parser.add_argument("--source", type=Path, default=Path("."))
     parser.add_argument("--output", type=Path, default=Path("packages"))
     args = parser.parse_args()
-    if args.command == "build":
+    if args.command == "build-ipad":
+        build_ipad(args.source.resolve(), args.output.resolve())
+    elif args.command == "build":
         build(args.source.resolve(), args.output.resolve())
-    elif args.command in ("upload", "stage"):
+    elif args.command == "upload":
         upload(args.output.resolve())
     elif args.command == "clean-signing":
         shutil.rmtree(signing_folder(), ignore_errors=True)

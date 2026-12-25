@@ -47,6 +47,18 @@ pub struct Job {
     pub receiver: mpsc::Receiver<Event>,
     pub cancel: Arc<AtomicBool>,
 }
+impl Job {
+    /// Folder pickers have one terminal result, including a crashed worker.
+    /// Empty means still open; disconnected must release the page's ownership.
+    pub fn directory_result(&self) -> Option<Result<Option<PathBuf>, String>> {
+        match self.receiver.try_recv() {
+            Ok(Event::Picked(result)) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("目录选择窗口已中断，请重新选择。".into())),
+            Ok(_) => Some(Err("目录选择窗口返回了无效结果，请重新选择。".into())),
+        }
+    }
+}
 impl Drop for Job {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -626,7 +638,15 @@ pub fn choose_directory(
     let cancel = Arc::new(AtomicBool::new(false));
     let cancellation = Arc::clone(&cancel);
     std::thread::spawn(move || {
-        #[cfg(target_os = "linux")]
+        // Game-model tests simulate cancellation at the OS boundary. Real
+        // native dialogs have separate host integration checks and must never
+        // be left waiting for a person by a headless regression run.
+        #[cfg(test)]
+        let result: Result<Option<PathBuf>, String> = {
+            let _ = (initial, parent);
+            Ok(None)
+        };
+        #[cfg(all(not(test), any(windows, target_os = "linux")))]
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut dialog = rfd::FileDialog::new().set_title("请选择原版游戏安装目录");
             if let Some(window) = &parent {
@@ -638,7 +658,7 @@ pub fn choose_directory(
             dialog.pick_folder()
         }))
         .map_err(|_| "无法打开系统文件夹选择器，请手动输入或粘贴路径。".into());
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(not(test), not(any(windows, target_os = "linux"))))]
         let result: Result<Option<PathBuf>, String> = {
             let _ = (initial, parent);
             Err("当前平台的系统文件夹选择尚未接入，请手动输入路径。".into())
@@ -860,6 +880,18 @@ pub(crate) fn steam_installs(cancel: &AtomicBool) -> Result<Vec<PathBuf>, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn directory_results_distinguish_pending_cancelled_and_interrupted_workers() {
+        let (sender,receiver)=mpsc::channel();
+        let job=Job{receiver,cancel:Arc::new(AtomicBool::new(false))};
+        assert!(job.directory_result().is_none());
+        sender.send(Event::Picked(Ok(None))).ok().unwrap();
+        assert_eq!(job.directory_result(),Some(Ok(None)));
+        sender.send(Event::Picked(Ok(Some(PathBuf::from("中文 目录"))))).ok().unwrap();
+        assert_eq!(job.directory_result(),Some(Ok(Some(PathBuf::from("中文 目录")))));
+        drop(sender);
+        assert!(matches!(job.directory_result(),Some(Err(message)) if message.contains("中断")));
+    }
     #[test]
     fn paths_preserve_unicode_spaces_and_are_not_shell_commands() {
         assert_eq!(

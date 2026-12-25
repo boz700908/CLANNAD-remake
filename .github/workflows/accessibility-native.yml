@@ -1,0 +1,58 @@
+name: Native iOS accessibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios_platform]
+    paths-ignore:
+      - '**.[mM][dD]'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: github.ref == 'refs/heads/ios_platform'
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_NET_OFFLINE: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/assets/direction/opening-*-v5.json
+            !/assets/story/opening-*-v5.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Verify the native build host and media encoder
+        run: |
+          test "$(uname -m)" = arm64
+          xcrun --sdk iphoneos --show-sdk-path
+          node --version
+          python3 -c 'import sys; assert sys.version_info >= (3, 11)'
+          bash .github/ci/macos-ffmpeg.sh
+      - name: Check native build orchestration without signing or game material
+        run: python3 -m unittest discover -s packaging/ios -p test_native_build.py -v
+      - name: Compile accessibility Rust and link the actual UIKit host
+        run: |
+          # The existing native builder compiles native_input.m, setup.m, speech,
+          # movies and gamepad/haptic bridges with the same frameworks as an IPA.
+          # --no-pack omits standard.pak; the resulting host-only IPA is neither
+          # signed nor uploaded. No publisher or Apple signing secret is needed.
+          python3 packaging/ios/build.py --accessibility --no-pack
+          test -s target/ios-packaging/CLANNAD.app/CLANNAD
+          file target/ios-packaging/CLANNAD.app/CLANNAD
+          test ! -e dist/standard.pak

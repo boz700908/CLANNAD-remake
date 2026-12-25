@@ -75,7 +75,7 @@ static CHECKPOINTS: LazyLock<Vec<Checkpoint>> = LazyLock::new(|| {
 });
 
 const PAGE_SIZE: usize = 6;
-const AFTER_STORY: usize = 37;
+pub(super) const AFTER_STORY: usize = 37;
 const CHAPTER_ROWS: usize = 7;
 const SHEET: Rect = [50., 38., 1180., 644.];
 const LEAF: [u8; 3] = [46, 108, 83];
@@ -363,7 +363,7 @@ impl Ui {
     }
 
     pub fn text_search_active(&self) -> bool {
-        if self.native_input.active() { return false; }
+        if self.native_window_active() { return false; }
         self.timeline_search_active()
             || self.review_search_active()
             || self.font_search_active()
@@ -400,7 +400,7 @@ impl Ui {
     }
 
     pub fn search_preedit(&mut self, text: String) {
-        if self.native_input.active() {return;}
+        if self.native_window_active() {return;}
         if self.timeline_search_active() {
             self.timeline_preedit(text);
             return;
@@ -413,7 +413,7 @@ impl Ui {
     }
 
     pub fn type_search_query(&mut self, text: &str) {
-        if self.native_input.active() {return;}
+        if self.native_window_active() {return;}
         if self.timeline_search_active() {
             self.timeline_insert(text);
             return;

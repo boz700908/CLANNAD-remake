@@ -4,6 +4,7 @@ mod bindings;
 mod fonts;
 mod render;
 mod settings;
+mod updates;
 mod ui;
 mod title_lettering;
 mod window_size;
@@ -478,6 +479,7 @@ impl ApplicationHandler for App {
                 let signal = self.ui.mouse_released(button, artwork);
                 self.signal(signal, events);
             }
+            WindowEvent::DroppedFile(path) => self.ui.art_drop(path),
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -623,7 +625,7 @@ impl ApplicationHandler for App {
                     renderer
                         .window
                         .set_cursor_visible(self.audio_setup.is_some() || self.ui.cursor_visible());
-                    match renderer.draw(&frame) {
+                    match renderer.draw(frame) {
                         Ok(true) => {}
                         Ok(false) => return,
                         Err(error) => {

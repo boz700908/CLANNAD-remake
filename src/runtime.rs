@@ -558,6 +558,7 @@ impl ApplicationHandler for App {
                 let signal = self.ui.mouse_released(button, artwork);
                 self.signal(signal, events);
             }
+            WindowEvent::DroppedFile(path) => self.ui.art_drop(path),
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -673,7 +674,7 @@ impl ApplicationHandler for App {
                         self.font_ime = ime_rect;
                     }
                     renderer.window.set_cursor_visible(self.ui.cursor_visible());
-                    match renderer.draw(&frame) {
+                    match renderer.draw(frame) {
                         Ok(true) => {
                             #[cfg(target_os = "ios")]
                             crate::ios_resources::after_present();

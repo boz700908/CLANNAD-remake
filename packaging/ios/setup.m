@@ -18,6 +18,25 @@ static NSString *const StampKey = @"verifiedPack";
 static NSString *const DamagedStampKey = @"damagedPack";
 static NSString *const ReadmeName = @"如何安装.txt";
 
+// The caller is a Rust worker. UIKit must run on the main queue.
+bool clannad_ios_open_release(const char *value) {
+    if (!value || [NSThread isMainThread]) return false;
+    NSString *text = [NSString stringWithUTF8String:value];
+    if (![text isEqualToString:@"https://github.com/MuRongxin/CLANNAD-remake/releases"]
+        && ![text hasPrefix:@"https://github.com/MuRongxin/CLANNAD-remake/releases/tag/"]) return false;
+    NSURL *url = [NSURL URLWithString:text];
+    if (!url) return false;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL opened = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success) {
+            opened = success;
+            dispatch_semaphore_signal(done);
+        }];
+    });
+    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && opened;
+}
+
 #pragma mark - Documents
 
 static void WriteReadme(NSString *documents) {
@@ -957,40 +976,147 @@ void clannad_ios_resource_status(int state, const char *text) {
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 extern void clannad_ios_save_folder_picked(const char *path, const char *error);
 
-@interface ClannadSaveFolderPicker : NSObject <UIDocumentPickerDelegate>
+@interface ClannadSaveFolderPicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, strong) NSURL *folder;
 @property(nonatomic) BOOL scoped;
+@property(nonatomic) BOOL finished;
 @end
 
 @implementation ClannadSaveFolderPicker
+- (void)finishWithPath:(const char *)path error:(const char *)error {
+    if (self.finished) return;
+    self.finished = YES;
+    clannad_ios_save_folder_picked(path, error);
+}
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *folder = urls.firstObject;
     if (folder == nil || folder.fileSystemRepresentation == NULL) {
-        clannad_ios_save_folder_picked(NULL, "所选文件夹没有可读的本地路径");
+        [self finishWithPath:NULL error:"所选文件夹没有可读的本地路径"];
         return;
     }
     if (self.scoped) [self.folder stopAccessingSecurityScopedResource];
     self.folder = folder;
     self.scoped = [folder startAccessingSecurityScopedResource];
-    clannad_ios_save_folder_picked(folder.fileSystemRepresentation, NULL);
+    [self finishWithPath:folder.fileSystemRepresentation error:NULL];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker {
-    clannad_ios_save_folder_picked(NULL, NULL);
+    [self finishWithPath:NULL error:NULL];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller {
+    [self finishWithPath:NULL error:NULL];
 }
 @end
 
-void clannad_ios_pick_save_folder(void) {
+// The exporter reads templates and source artwork again when writing.
+// Selecting the output folder must leave the source URL accessible.
+static ClannadSaveFolderPicker *savePickers[2];
+
+void clannad_ios_release_save_folders(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (int i = 0; i < 2; ++i) {
+            ClannadSaveFolderPicker *handler = savePickers[i];
+            if (handler.scoped) [handler.folder stopAccessingSecurityScopedResource];
+            savePickers[i] = nil;
+        }
+    });
+}
+
+void clannad_ios_pick_save_folder(bool destination) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *host = Host();
-        if (host == nil) {
+        if (!host || !host.view.window || host.isBeingDismissed) {
             clannad_ios_save_folder_picked(NULL, "无法打开「文件」选择器");
             return;
         }
-        static ClannadSaveFolderPicker *handler;
-        if (handler == nil) handler = [ClannadSaveFolderPicker new];
+        int index = destination ? 1 : 0;
+        if (!savePickers[index]) savePickers[index] = [ClannadSaveFolderPicker new];
+        ClannadSaveFolderPicker *handler = savePickers[index];
+        handler.finished = NO;
         UIDocumentPickerViewController *picker =
             [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder]];
         picker.delegate = handler;
         [host presentViewController:picker animated:YES completion:nil];
+        picker.presentationController.delegate = handler;
     });
+}
+
+// Owned by the waiting installer, not by the controller's weak delegate.
+@interface ClannadPatchPicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
+@property(nonatomic, strong) dispatch_semaphore_t done;
+@property(nonatomic, copy) NSArray<NSURL *> *files;
+@property(nonatomic) BOOL failed;
+@end
+
+@implementation ClannadPatchPicker
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    self.files = urls;
+    dispatch_semaphore_signal(self.done);
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker {
+    dispatch_semaphore_signal(self.done);
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller {
+    dispatch_semaphore_signal(self.done);
+}
+@end
+
+// Rust calls this on the installer worker. Only the picker itself needs UIKit.
+// 0 = settings, 1/2 = editor single/multiple import, 3 = export, 4 = patch batch.
+int clannad_ios_pick_patch(const char *path, int mode) {
+    if (!path || NSThread.isMainThread) return -1;
+    @autoreleasepool {
+        NSURL *location = [NSURL fileURLWithFileSystemRepresentation:path
+            isDirectory:(mode != 3) relativeToURL:nil];
+        ClannadPatchPicker *handler = [ClannadPatchPicker new];
+        handler.done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *host = Host();
+            if (!host || !host.view.window || host.isBeingDismissed) {
+                handler.failed = YES;
+                dispatch_semaphore_signal(handler.done);
+                return;
+            }
+            UIDocumentPickerViewController *picker;
+            if (mode == 3) {
+                picker = [[UIDocumentPickerViewController alloc]
+                    initForExportingURLs:@[location] asCopy:YES];
+            } else {
+                NSArray<UTType *> *types = (mode == 0 || mode == 4) ? @[UTTypeZIP, UTTypePNG, UTTypeWebP]
+                                                      : @[UTTypePNG, UTTypeWebP];
+                picker = [[UIDocumentPickerViewController alloc]
+                    initForOpeningContentTypes:types asCopy:YES];
+                picker.allowsMultipleSelection = mode != 1;
+            }
+            picker.delegate = handler;
+            [host presentViewController:picker animated:YES completion:nil];
+            picker.presentationController.delegate = handler;
+        });
+        dispatch_semaphore_wait(handler.done, DISPATCH_TIME_FOREVER);
+        if (handler.failed) return -1;
+        NSArray<NSURL *> *files = handler.files;
+        if (files.count == 0) return 0;
+        if (mode == 3) return 1;
+        if (files.count > 1024) return -2;
+        NSFileManager *manager = NSFileManager.defaultManager;
+        NSURL *folder = location;
+        unsigned long long total = 0;
+        BOOL archives = [files.firstObject.pathExtension.lowercaseString isEqualToString:@"zip"];
+        for (NSURL *source in files) {
+            NSString *name = source.lastPathComponent;
+            NSString *ext = name.pathExtension.lowercaseString;
+            BOOL zip = [ext isEqualToString:@"zip"];
+            if (!source.isFileURL || zip != archives) return -2;
+            if (zip ? mode != 4 && (mode != 0 || files.count != 1) :
+                !([ext isEqualToString:@"png"] || [ext isEqualToString:@"webp"])) return -2;
+            NSDictionary *attrs = [manager attributesOfItemAtPath:source.path error:nil];
+            if (![attrs[NSFileType] isEqualToString:NSFileTypeRegular]) return -1;
+            unsigned long long bytes = [attrs[NSFileSize] unsignedLongLongValue];
+            if (bytes > (zip ? 512ULL : 64ULL) * 1024 * 1024) return -3;
+            total += bytes;
+            if (total > (zip ? 16ULL << 30 : 512ULL << 20)) return -3;
+            NSURL *destination = [folder URLByAppendingPathComponent:name isDirectory:NO];
+            if (![manager copyItemAtURL:source toURL:destination error:nil]) return -1;
+        }
+        return (int)files.count;
+    }
 }

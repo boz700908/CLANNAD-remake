@@ -1,4 +1,5 @@
 //! Optional artwork overrides. The bundled artwork still defines layout and UVs.
+pub(crate) mod patch;
 use anyhow::{Result, ensure};
 use image::{ImageDecoder, RgbaImage, codecs::webp::WebPDecoder};
 use serde::Deserialize;
@@ -28,6 +29,8 @@ static INSTALLED: LazyLock<RwLock<Option<Arc<Pack>>>> =
 
 #[derive(Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    release_version: Option<String>,
     format_version: u32,
     pack_id: String,
     scale: u32,
@@ -57,7 +60,9 @@ pub(super) struct Candidates {
 }
 
 pub(super) struct Pack {
+    release_version: Option<String>,
     lower: Option<Box<Pack>>,
+    lower_in_use: bool,
     #[cfg(not(target_os = "android"))]
     root: PathBuf,
     scale: u32,
@@ -67,6 +72,19 @@ pub(super) struct Pack {
     generation: i64,
     #[cfg(target_os = "android")]
     incomplete: AtomicBool,
+}
+
+// None means absent. An empty version belongs to an older, undated pack.
+pub(crate) fn installed_version(scale: u32) -> Option<String> {
+    let pack = installed()?;
+    let pack = if pack.scale == scale {
+        &*pack
+    } else if pack.lower_in_use {
+        pack.lower.as_deref().filter(|lower| lower.scale == scale)?
+    } else {
+        return None;
+    };
+    Some(pack.release_version.clone().unwrap_or_default())
 }
 
 pub(crate) fn available() -> bool {
@@ -116,6 +134,14 @@ impl Pack {
         };
         let lower = read(2);
         if let Some(mut pack) = read(4) {
+            // Keep covered 2× files for decode fallback, but don't prompt for
+            // their updates unless at least one is used in normal rendering.
+            pack.lower_in_use = lower.as_ref().is_some_and(|low| {
+                low.sources.iter().any(|(source, &index)| {
+                    low.scale(index) == 2
+                        && pack.sources.get(source).is_none_or(|&i| pack.scale(i) < 2)
+                })
+            });
             pack.lower = lower.map(Box::new);
             Some(pack)
         } else {
@@ -175,7 +201,9 @@ impl Pack {
         ensure!(!sources.is_empty(), "HD artwork files are missing");
         Ok(Self {
             lower: None,
+            lower_in_use: false,
             scale: manifest.scale,
+            release_version: manifest.release_version,
             #[cfg(not(target_os = "android"))]
             root,
             entries,
@@ -190,11 +218,14 @@ impl Pack {
     pub(super) fn entry(&self, source: &str) -> Option<Candidates> {
         #[cfg(windows)]
         let source = &*source.replace('\\', "/");
-        let primary = self.sources.get(source).copied();
-        let fallback = self
-            .lower
-            .as_ref()
-            .and_then(|p| p.sources.get(source).copied());
+        let layer = patch::active();
+        let compatible = |p: &Self| {
+            p.sources.get(source).copied().filter(|&i| {
+                layer.as_ref().is_none_or(|l| l.compatible(source, &p.entries[i].input_sha256))
+            })
+        };
+        let primary = compatible(self);
+        let fallback = self.lower.as_deref().and_then(compatible);
         (primary.is_some() || fallback.is_some()).then_some(Candidates { primary, fallback })
     }
 
@@ -266,7 +297,13 @@ impl Pack {
             None
         };
         ensure!(
-            source_matches(standard, &entry.input_sha256, original_hash),
+            patch::active()
+                .as_ref()
+                .and_then(|layer| source.and_then(|path| layer.hash(path)))
+                .map_or_else(
+                    || source_matches(standard, &entry.input_sha256, original_hash),
+                    |hash| hash == entry.input_sha256,
+                ),
             "HD source is out of date"
         );
         #[cfg(not(target_os = "android"))]
@@ -589,12 +626,19 @@ mod layered_tests {
         write(2, 2);
         assert_eq!(read("portrait", b"original"), Some((2, 2)));
         write(4, 4);
+        assert!(Pack::layers(root.clone()).unwrap().lower_in_use);
         assert_eq!(read("portrait", b"original"), Some((4, 4)));
         assert_eq!(read("other", b"original"), Some((2, 2)));
+        let path = root.join("2x/manifest.json");
+        let mut lower: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        lower["source_map"].as_object_mut().unwrap().remove("other");
+        fs::write(path, lower.to_string()).unwrap();
+        assert!(!Pack::layers(root.clone()).unwrap().lower_in_use);
         assert_eq!(read("portrait", b"changed"), None);
         fs::write(root.join("4x/portrait.webp"), b"broken").unwrap();
         assert_eq!(read("portrait", b"original"), Some((2, 2)));
         write(4, 1);
+        assert!(Pack::layers(root.clone()).unwrap().lower_in_use);
         assert_eq!(read("portrait", b"original"), Some((2, 2)));
         fs::remove_dir_all(root).unwrap();
     }

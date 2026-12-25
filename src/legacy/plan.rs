@@ -70,6 +70,7 @@ pub struct PlanSlot {
     pub day: Option<i32>,
     /// Verified source-local values, including zeros that override replay defaults.
     pub local_flags: BTreeMap<String, i32>,
+    pub return_stack: Vec<usize>,
     /// Slot the remake will receive, once conflicts are resolved.
     pub target_slot: usize,
     /// Set when the slot cannot be imported.
@@ -253,6 +254,7 @@ fn plan_slot(index: u32, decoded: &Slot) -> PlanSlot {
         node_id: None,
         line_adjusted: false,
         day: decoded.day(),
+        return_stack: decoded.return_stack.clone(),
         local_flags: BTreeMap::new(),
         target_slot: 0,
         blocked: None,

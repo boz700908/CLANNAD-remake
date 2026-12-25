@@ -34,6 +34,8 @@ impl Drop for Scan {
 }
 
 impl Selection {
+    // Root selection is owned by the native iOS resource handoff, not this scanner.
+    pub(super) fn native_window_open(&self) -> bool { false }
     pub(super) fn busy(&self) -> bool {
         self.scan.is_some()
     }
