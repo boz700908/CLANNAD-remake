@@ -335,6 +335,34 @@ impl State {
 #[cfg(all(test, feature = "accessibility"))]
 mod tests {
     #[test]
+    fn accessibility_scope_requests_do_not_reuse_old_controls_or_override_safe_dialog_focus() {
+        let (mut ui, path) = temporary_ui("a11y-scope-request-ownership");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(0));
+        ui.frame();
+        let shared = ui.accessibility.targets().iter()
+            .find(|target| matches!(target.action, Action::Back | Action::ReturnFromSettings))
+            .expect("settings has no return control").id.clone();
+        ui.accessibility_request_focus(shared.clone());
+        ui.perform(Action::SettingsTab(1));
+        ui.frame();
+        assert!(ui.accessibility.targets().iter().any(|target| target.id == shared));
+        assert_ne!(ui.accessibility.navigation_focus(), Some(shared.as_str()),
+            "a pending request from the old tab claimed a reused control ID");
+        assert!(ui.accessibility.pending_focus.is_none());
+        ui.perform(Action::RequestReset(settings_input::ResetScope::All));
+        ui.accessibility_request_focus("confirm/true".into());
+        ui.frame();
+        assert_eq!(ui.accessibility.navigation_focus(), Some("confirm/false"));
+        assert!(ui.accessibility.pending_focus.is_none());
+        ui.key_pressed(&Key::Named(NamedKey::Enter));
+        assert!(ui.panel.reset.is_none(), "safe confirmation action did not cancel");
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+
+    #[test]
     fn accessibility_suspended_notifications_only_resume_the_latest_visible_result() {
         let (mut ui, path) = temporary_ui("a11y-suspended-result");
         ui.settings.no_window_animation = true;
@@ -4023,7 +4051,18 @@ impl Ui {
         let old_name = a.current().map(|target| target.name.clone());
         let changed = scope != a.scope;
         if changed {
-            a.pending_focus = None;
+            // Keep an explicit request for a newly drawn control, such as the
+            // first guide paragraph. Reused IDs still belong to the old scope;
+            // confirmations always enter on their safe default action.
+            let new_scope_request = a.pending_focus.as_ref().is_some_and(|id| {
+                !scope.ends_with("/confirm")
+                    && targets.iter().any(|target| &target.id == id)
+                    && !a.targets.iter().any(|target| &target.id == id)
+            });
+            if !new_scope_request {
+                a.pending_focus = None;
+            }
+
             let natural_end =
                 a.scope.starts_with("Play") && matches!(self.view, View::Title | View::End);
             if let Some(id) = a.focus.take() {
@@ -4220,6 +4259,10 @@ impl Ui {
     }
     fn accessibility_scope(&self) -> String {
         let mut scope = format!("{:?}", self.view);
+        if self.view == View::LegacyImport {
+            scope.push('/');
+            scope.push_str(self.legacy_import.accessibility_scope());
+        }
         if let Some(editor) = &self.art_editor {
             scope.push_str(&editor.accessibility_scope());
         }
@@ -5231,18 +5274,6 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
-            Action::LegacyImport(control)
-                if self.accessibility_legacy_toggle(control).is_some() =>
-            {
-                format!(
-                    "{name}，{}",
-                    if self.accessibility_legacy_toggle(control).unwrap() {
-                        "已选中"
-                    } else {
-                        "未选中"
-                    }
-                )
-            }
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {

@@ -2,7 +2,6 @@
 //! the script clock can pause, seek or fast-forward independently.
 use super::{Action, FontTarget, Frame, Ui, View, contains, text::LanguageBlock};
 
-const EDGE: [f32; 4] = [0., 680., 1280., 40.];
 const EDGE_HEIGHT: f32 = 40.;
 const LAYOUT_MS: u64 = 240;
 
@@ -126,8 +125,10 @@ impl State {
 
 impl Ui {
     pub(super) fn reveal_reading_controls_at(&mut self, x: f32, y: f32) -> bool {
+        let [left, top, width, height] = self.display_bounds;
+        let edge = [left, top + height - EDGE_HEIGHT, width, EDGE_HEIGHT];
         if self.view == View::Play && self.settings.clean_reading && !self.hidden
-            && contains(EDGE, (x, y)) {
+            && !self.subscreen_reading() && contains(edge, (x, y)) {
             self.reading.reveal_toolbar();
             true
         } else { false }
