@@ -939,8 +939,12 @@ impl Ui {
                     if self.panel.hd_prompt != Some(hd_row::Prompt::Install)
                         && high != self.settings.hd_art =>
                 {
-                    self.accessibility_control_changed(format!("hd/quality/{high}"));
-                    return self.change_setting(settings::SettingChange::HdArt);
+                    let before = self.settings.hd_art;
+                    let signal = self.change_setting(settings::SettingChange::HdArt);
+                    if self.settings.hd_art != before {
+                        self.accessibility_control_changed(format!("hd/quality/{high}"));
+                    }
+                    return signal;
                 }
                 _ => {}
             }

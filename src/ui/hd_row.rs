@@ -141,9 +141,13 @@ mod tests {
             for enabled in [false, true] {
                 ui.settings.hd_art = !enabled;
                 ui.frame();
+                ui.accessibility_test_complete_speech();
+                ui.accessibility.output.take_recorded();
+                let available = crate::render::hd_art::available();
                 ui.perform(Action::SetHd(enabled));
                 let frame = ui.frame();
-                assert_eq!(ui.settings.hd_art, enabled);
+                let actual = if available { enabled } else { !enabled };
+                assert_eq!(ui.settings.hd_art, actual, "missing packs must not bypass the real quality guard");
                 let boundary = frame.accessible_modal_start.expect("quality modal");
                 for high in [false, true] {
                     let id = format!("hd/quality/{high}");
@@ -153,12 +157,21 @@ mod tests {
                     }).unwrap();
                     assert_eq!(caption.accessible_owner.as_deref(), Some(id.as_str()));
                     assert_eq!(target.name, format!("{}，{}", caption.value,
-                        if high == enabled { "已选中" } else { "未选中" }));
+                        if high == actual { "已选中" } else { "未选中" }));
                 }
                 assert!(ui.accessibility.targets().iter().all(|t| {
                     !matches!(t.action, Action::SettingsTab(_) | Action::Slider(_))
                 }));
-                assert!(ui.accessibility.output.speech.last_content().contains("已选中"));
+                ui.accessibility_test_complete_speech();
+                let speech: Vec<_> = ui.accessibility.output.take_recorded().into_iter().filter_map(|effect| {
+                    if let clannad_remake::accessibility::speech::Effect::Speak(text) = effect { Some(text) } else { None }
+                }).collect();
+                if available {
+                    assert_eq!(speech.len(), 1);
+                    assert!(speech[0].contains("已选中"));
+                } else {
+                    assert!(speech.is_empty(), "an unavailable quality change must not report success: {speech:?}");
+                }
             }
             ui.perform(Action::Back);
         }
