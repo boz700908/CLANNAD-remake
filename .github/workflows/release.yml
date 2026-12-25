@@ -1,0 +1,199 @@
+name: Build game release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag, for example v2.0.1
+        required: true
+        type: string
+      test_build:
+        description: Build current platform branches into a separate test draft (never publish)
+        type: boolean
+        default: false
+      validate_only:
+        description: Check versions and signing configuration without building or creating a release
+        type: boolean
+        default: false
+      publish:
+        description: Publish after every package succeeds (otherwise keep a draft)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sources: ${{ steps.plan.outputs.sources }}
+      tag: ${{ steps.plan.outputs.tag }}
+      coordinator: ${{ steps.coordinator.outputs.sha }}
+    steps:
+      # Use the maintained coordinator even when manually rebuilding an older tag.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: coordinator
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          VALIDATE_ONLY: ${{ inputs.validate_only || false }}
+          TEST_BUILD: ${{ inputs.test_build || false }}
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python3 .github/ci/release.py plan
+
+  draft:
+    needs: plan
+    if: inputs.validate_only != true
+    runs-on: ubuntu-24.04
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.coordinator }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_SOURCES: ${{ needs.plan.outputs.sources }}
+        run: python3 .github/ci/release.py draft
+      - name: Verify the newly created draft before starting builders
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_SOURCES: ${{ needs.plan.outputs.sources }}
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+          RELEASE_PLATFORM: linux-x86_64
+        run: python3 .github/ci/release.py check-draft
+
+  package:
+    needs: [plan, draft]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_NET_OFFLINE: 'false'
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      RELEASE_SOURCES: ${{ needs.plan.outputs.sources }}
+      RELEASE_PLATFORM: ${{ matrix.platform }}
+      RELEASE_ID: ${{ needs.draft.outputs.id }}
+    steps:
+      - name: Free Linux build space
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          if [ "$RELEASE_PLATFORM" != android-arm64 ]; then sudo rm -rf /usr/local/lib/android; fi
+          sudo apt-get clean
+          df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.coordinator }}
+          path: coordinator
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            tools
+      - name: Verify draft read and upload access before compiling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 coordinator/.github/ci/release.py check-draft
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          path: game
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/assets/direction/opening-*-v5.json
+            !/assets/story/opening-*-v5.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          packages=(ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev p7zip-full webp)
+          if [ "$RELEASE_PLATFORM" = windows-x64 ]; then packages+=(osslsigncode mingw-w64); fi
+          sudo apt-get install -y "${packages[@]}"
+      - name: Install Windows cross target
+        if: matrix.platform == 'windows-x64'
+        run: rustup target add x86_64-pc-windows-gnu
+      - uses: actions/setup-java@v5
+        if: matrix.platform == 'android-arm64'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        if: matrix.platform == 'android-arm64'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          python3 -m pip install Pillow
+      - name: Build signed game and prepare APK or 2000 MiB volumes
+        env:
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python3 coordinator/.github/ci/release.py build --source game --output packages
+      - name: Stage signed packages in the unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 coordinator/.github/ci/release.py stage --output packages
+      - name: Remove temporary signing files
+        if: always()
+        run: python3 coordinator/.github/ci/release.py clean-signing
+
+  finish:
+    needs: [plan, draft, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.coordinator }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Verify packages, upload one platform at a time and add download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_SOURCES: ${{ needs.plan.outputs.sources }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+          PUBLISH_RELEASE: ${{ !inputs.test_build && (github.event_name == 'push' || inputs.publish) }}
+        run: python3 .github/ci/release.py finish
+
+  # Releases published with GITHUB_TOKEN do not trigger a second release workflow.
+  updates:
+    needs: finish
+    if: ${{ !inputs.test_build && (github.event_name == 'push' || inputs.publish) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/updates.yml
