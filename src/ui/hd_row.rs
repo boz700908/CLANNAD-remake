@@ -52,3 +52,52 @@ impl Ui {
         self.buttons.push(button);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::View;
+
+    #[test]
+    fn hd_row_uses_its_rendered_title_quality_and_note_as_one_stop() {
+        let (mut ui, path) = crate::ui::tests::temporary_ui("hd-row-caption-ownership");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(0));
+        ui.settings.original_art = false;
+        let baseline = ui.frame();
+        let title = baseline.text.iter().find(|text| text.id == "hd_art_label").unwrap().clone();
+        let row_y = ui.buttons.iter().find(|button|
+            matches!(button.action, Action::Hd(Control::Open))).unwrap().rect[1];
+        for enabled in [false, true] {
+            ui.settings.hd_art = enabled;
+            for status in [Status::Empty, Status::Partial(Tier::Double),
+                           Status::Partial(Tier::Mixed), Status::Partial(Tier::Quad),
+                           Status::Complete(Tier::Double), Status::Complete(Tier::Mixed),
+                           Status::Complete(Tier::Quad)] {
+                let mut frame = Frame::default();
+                frame.text.push(title.clone());
+                ui.buttons.clear();
+                ui.panel.sliders.clear();
+                ui.accessibility.choice_groups.clear();
+                ui.draw_hd_entry(&mut frame, row_y, status);
+                assert_eq!(ui.buttons.len(), 1);
+                let button = &ui.buttons[0];
+                assert!(matches!(button.action, Action::Hd(Control::Open)));
+                let (id, name) = button.semantic.as_ref().unwrap();
+                assert_eq!(id, "hd/open");
+                let expected = frame.text.iter().map(|text| text.value.clone()).collect::<Vec<_>>().join("，");
+                assert_eq!(name, &expected);
+                assert!(frame.text.iter().all(|text| text.accessible_owner.as_deref() == Some(id.as_str())));
+                if cfg!(feature = "accessibility") {
+                    ui.accessibility_frame(&mut frame);
+                    assert_eq!(ui.accessibility.targets().len(), 1,
+                        "a rendered row caption became an unrelated focus stop");
+                    assert_eq!(ui.accessibility.targets()[0].id, "hd/open");
+                    assert_eq!(ui.accessibility.targets()[0].name, expected);
+                }
+            }
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}

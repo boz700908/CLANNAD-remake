@@ -672,15 +672,27 @@ mod tests {
         assert!(pick[0] < done[0]);
         assert_eq!(ui.panel.focus, Some(done));
         let high = button(|a| matches!(a, Action::Hd(Control::Quality(true))));
-        // The direct ZIP actions are between the selector and footer.
-        ui.key_pressed(&Key::Named(NamedKey::Tab));
-        ui.key_pressed(&Key::Named(NamedKey::Tab));
+        if cfg!(feature = "accessibility") {
+            for _ in 0..ui.accessibility.targets().len() {
+                if ui.panel.focus == Some(high) { break; }
+                ui.key_pressed(&Key::Named(NamedKey::Tab));
+            }
+        } else {
+            // The direct ZIP actions are between the selector and footer.
+            ui.key_pressed(&Key::Named(NamedKey::Tab));
+            ui.key_pressed(&Key::Named(NamedKey::Tab));
+        }
         assert_eq!(ui.panel.focus, Some(high));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(ui.hd_import.prompt.is_some());
         assert!(ui.settings.hd_art);
         assert!(crate::settings::Settings::load(&ui.settings_path).unwrap().hd_art);
-        for _ in 0..ui.buttons.len() {
+        let stops = if cfg!(feature = "accessibility") {
+            ui.accessibility.targets().len()
+        } else {
+            ui.buttons.len()
+        };
+        for _ in 0..stops {
             ui.key_pressed(&Key::Named(NamedKey::Tab));
             if ui.panel.focus == Some(done) { break; }
         }

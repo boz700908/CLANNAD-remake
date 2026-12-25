@@ -48,14 +48,23 @@ jobs:
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility cached_modal -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
+      - name: Test HD entries and dialogs in both editions
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::hd_import:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::hd_row:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::confirm:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::hd_import:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::hd_row:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::confirm:: -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
         run: |
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::audio_setup:: -- --test-threads=1
       - name: Test native save import and export flows
-        if: github.ref_name == 'main'
         run: |
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::legacy_import:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::legacy_import:: -- --test-threads=1
   windows:
     if: github.ref_name == 'windows_platform'
     runs-on: windows-latest

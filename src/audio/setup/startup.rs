@@ -22,7 +22,8 @@ fn tools() -> io::Result<Vec<(PathBuf, Stamp)>> {
     let exe = std::env::current_exe()?;
     let files = vec![(exe.clone(), Stamp::read(&exe)?)];
     #[cfg(target_os = "macos")]
-    {
+    let files = {
+        let mut files = files;
         let dirs = [Path::new("/opt/homebrew"), Path::new("/usr/local")];
         let candidates = super::super::original::macos_ffmpeg_candidates(
             Some(&exe),
@@ -32,7 +33,8 @@ fn tools() -> io::Result<Vec<(PathBuf, Stamp)>> {
         for file in candidates {
             files.push((file.clone(), Stamp::read(&file)?));
         }
-    }
+        files
+    };
     Ok(files)
 }
 
