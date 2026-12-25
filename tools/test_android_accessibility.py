@@ -5,9 +5,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "packaging/android"))
+from build import host_exec
 PACKAGE = "org.springhill.clannadremake.a11ytests"
 
 
@@ -22,13 +25,7 @@ def main():
     android = args.sdk / "platforms/android-35/android.jar"
 
     def run(command, **kwargs):
-        first = Path(str(command[0]))
-        if os.name == "nt":
-            if Path(str(first) + ".exe").is_file():
-                command = [str(first) + ".exe", *command[1:]]
-            elif Path(str(first) + ".bat").is_file():
-                command = ["cmd", "/c", str(first) + ".bat", *command[1:]]
-        return subprocess.run([str(arg) for arg in command], check=True, **kwargs)
+        return subprocess.run(host_exec(command), check=True, **kwargs)
 
     def adb(*command):
         return run(["adb", "-s", args.serial, *command], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout

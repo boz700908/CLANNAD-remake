@@ -543,7 +543,6 @@ impl Ui {
             Control::Apply => self.legacy_import_apply(),
         }
         self.accessibility_update_suspension();
-        self.accessibility_update_suspension();
         Signal::None
     }
 
@@ -1250,8 +1249,12 @@ mod tests {
                 }
             }
             ui.perform(Action::Back);
-            assert_eq!(ui.view, View::LegacyImport, "Back keeps the save manager open");
-            ui.perform(Action::LegacyImport(Control::Close));
+            if from_extras {
+                assert_eq!(ui.view, View::LegacyImport, "Back returns to the save manager entry picker");
+                assert!(matches!(ui.legacy_import.stage, Stage::Home));
+                ui.frame();
+                ui.perform(Action::LegacyImport(Control::Close));
+            }
             assert_eq!(
                 ui.view,
                 if from_extras {
