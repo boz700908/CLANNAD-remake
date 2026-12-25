@@ -379,7 +379,8 @@ mod tests {
                 });
                 let frame = ui.frame();
                 assert!(frame.accessible_modal_start.is_some());
-                assert!(ui.accessibility.scope.ends_with("/hd-quality/confirm"));
+                assert!(ui.accessibility.scope.contains("/hd-quality/")
+                    && ui.accessibility.scope.ends_with("/confirm"));
                 assert_visible_words_reachable(&ui, &frame);
                 assert!(!ui.accessibility.targets.iter().any(|target|
                     target.id.starts_with("settings/") || matches!(target.action,

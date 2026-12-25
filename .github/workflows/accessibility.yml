@@ -52,14 +52,25 @@ jobs:
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_touch -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --no-default-features desktop_touch -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --no-default-features native_touch -- --test-threads=1
+      - name: Test HD entries and dialogs in both editions
+        if: contains(fromJSON('["main","windows_platform"]'), github.ref_name)
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::hd_import:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::hd_row:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::confirm:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::hd_import:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::hd_row:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::confirm:: -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
         run: |
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::audio_setup:: -- --test-threads=1
       - name: Test native save import and export flows
-        if: github.ref_name == 'main'
+        if: contains(fromJSON('["main","windows_platform"]'), github.ref_name)
         run: |
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility ui::legacy_import:: -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features ui::legacy_import:: -- --test-threads=1
   windows:
     if: github.ref_name == 'windows_platform'
     runs-on: windows-latest
@@ -77,9 +88,32 @@ jobs:
         run: if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
       - name: Test the actual Windows standard text dialog
         run: python tools/check_native_input_windows.py
-      - name: Test native resource setup accessibility
+      - name: Test native Windows resource setup in both editions
         run: |
           cargo test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --no-default-features ui::audio_setup:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test native Windows save transfer in both editions
+        run: |
+          cargo test --locked --bin clannad-remake --features accessibility ui::legacy_import:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --no-default-features ui::legacy_import:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test Windows HD entries and dialogs in both editions
+        run: |
+          cargo test --locked --bin clannad-remake --features accessibility ui::hd_import:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --features accessibility ui::hd_row:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --features accessibility ui::confirm:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --no-default-features ui::hd_import:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --no-default-features ui::hd_row:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --bin clannad-remake --no-default-features ui::confirm:: -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test Windows development resource lookup
         run: cargo test --locked --lib --features accessibility windows_pack -- --test-threads=1
       - name: Test native Windows touch and pen ownership

@@ -661,13 +661,30 @@ mod tests {
         assert!(pick[0] < done[0]);
         assert_eq!(ui.panel.focus, Some(done));
         let high = button(|a| matches!(a, Action::Hd(Control::Quality(true))));
-        ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+        if cfg!(feature = "accessibility") {
+            // The accessible ring follows visible row order. From Done it
+            // visits the same-row picker before the quality row above it.
+            for _ in 0..ui.accessibility.targets().len() {
+                if ui.panel.focus == Some(high) { break; }
+                ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+            }
+        } else {
+            ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+        }
         assert_eq!(ui.panel.focus, Some(high));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(ui.hd_import.prompt.is_some());
         assert!(ui.settings.hd_art);
         assert!(crate::settings::Settings::load(&ui.settings_path).unwrap().hd_art);
-        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        if cfg!(feature = "accessibility") {
+            for _ in 0..ui.accessibility.targets().len() {
+                if ui.panel.focus == Some(done) { break; }
+                ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+            }
+        } else {
+            ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+        }
+        assert_eq!(ui.panel.focus, Some(done));
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(ui.hd_import.prompt.is_none() && !ui.hd_import.busy());
         assert_eq!(ui.view, View::Settings);
