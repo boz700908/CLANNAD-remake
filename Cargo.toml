@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "clannad-remake"
-version = "2.1.1"
+version = "2.2.1"
 authors = ["Murongxin"]
 edition = "2024"
 rust-version = "1.94"

@@ -153,7 +153,7 @@ impl Ui {
     pub fn font_search_active(&self) -> bool {
         self.font_dropdown.is_some()
             && self.font_browser.caret_started.is_some()
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && matches!(self.view, super::View::Fonts | super::View::Settings)
     }
 

@@ -1,0 +1,191 @@
+--- a/src/read/extract.rs
++++ b/src/read/extract.rs
+@@ -227,4 +227,14 @@
+     create_and_make_writable: bool,
+ ) -> std::io::Result<std::os::fd::OwnedFd> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (dest, dir_path, create_and_make_writable);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     use std::io::{Error, ErrorKind};
+     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+@@ -342,4 +352,5 @@
+
+     Ok(dirfd)
++    }
+ }
+
+@@ -1020,4 +1031,14 @@
+     outfile: std::fs::File,
+ ) -> std::io::Result<()> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (dest, outpath, outfile);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     #[cfg(unix)]
+     {
+@@ -1127,4 +1148,5 @@
+         std::fs::remove_file(outpath)
+     }
++    }
+ }
+
+@@ -1152,4 +1174,14 @@
+     outpath: &Path,
+ ) -> std::io::Result<()> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (dest, staging_root, from, outpath);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     #[cfg(unix)]
+     {
+@@ -1337,4 +1369,5 @@
+         Ok(())
+     }
++    }
+ }
+
+@@ -1394,4 +1427,14 @@
+     unix_mode: Option<u32>,
+ ) -> std::io::Result<std::fs::File> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (dest, outpath, unix_mode);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     use std::io::{Error, ErrorKind};
+     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+@@ -1483,4 +1526,5 @@
+     file.set_len(0)?;
+     Ok(file)
++    }
+ }
+
+@@ -1498,4 +1542,14 @@
+     destination: Option<&Path>,
+ ) -> std::io::Result<std::fs::File> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (outpath, unix_mode, destination);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     #[cfg(unix)]
+     if let Some(dest) = destination {
+@@ -1654,4 +1708,5 @@
+     file.set_len(0)?;
+     Ok(file)
++    }
+ }
+
+@@ -1679,4 +1734,14 @@
+     mode: std::fs::Permissions,
+ ) -> std::io::Result<()> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (dirfd, name, mode);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     use std::io::Error;
+     use std::os::fd::AsRawFd;
+@@ -1837,4 +1902,5 @@
+         Err(err)
+     }
++    }
+ }
+
+@@ -1845,4 +1911,14 @@
+     destination: Option<&Path>,
+ ) -> std::io::Result<()> {
++    // Horizon/newlib cannot provide the atomic no-follow primitives required
++    // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++    #[cfg(target_os = "horizon")]
++    {
++        let _ = (path, mode, destination);
++        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++            "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++    }
++    #[cfg(not(target_os = "horizon"))]
++    {
+     use std::fs;
+     if let Some(dest) = destination {
+@@ -1901,4 +1977,5 @@
+             }),
+         }
++    }
+     }
+ }
+@@ -2098,4 +2175,14 @@
+         extract_options: ExtractOptions<impl RootDirFilter>,
+     ) -> ZipResult<()> {
++        // Horizon/newlib cannot provide the atomic no-follow primitives required
++        // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++        #[cfg(target_os = "horizon")]
++        {
++            let _ = (directory, extract_options);
++            Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++                "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++        }
++        #[cfg(not(target_os = "horizon"))]
++        {
+         use std::fs;
+
+@@ -2300,4 +2387,5 @@
+
+         Ok(())
++        }
+     }
+ }
+@@ -2405,4 +2493,14 @@
+         Filter: RootDirFilter,
+     {
++        // Horizon/newlib cannot provide the atomic no-follow primitives required
++        // by filesystem extraction. Keep stream reads/writes, but fail closed here.
++        #[cfg(target_os = "horizon")]
++        {
++            let _ = (directory, reader_factory, extract_options);
++            Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
++                "Filesystem ZIP extraction is unavailable on Horizon; read entries through the archive stream").into())
++        }
++        #[cfg(not(target_os = "horizon"))]
++        {
+         self.pre_extract_checks(&extract_options)?;
+
+@@ -2651,4 +2749,5 @@
+
+         Ok(())
++        }
+     }
+ }

@@ -61,7 +61,7 @@ impl Ui {
     fn native_input_context(&self, action: &Action) -> bool {
         let fonts = (self.view == View::Fonts
             || (self.view == View::Settings && self.settings_tab == 5))
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && self.font_color_picker.is_none();
         match action {
             Action::Timeline(super::timeline::Control::Search | super::timeline::Control::SearchIcon) =>

@@ -608,7 +608,7 @@ impl Ui {
         (self.settings_hover_ready()
             && self.font_color_picker.is_none()
             && self.menu.pointer_ready()
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && self.panel.dragging.is_none())
         .then(|| self.menu.local_point(false, self.cursor))
     }
@@ -633,7 +633,7 @@ impl Ui {
             });
     }
 
-    fn settings_hover_amount(&mut self, rect: Rect) -> f32 {
+    pub(super) fn settings_hover_amount(&mut self, rect: Rect) -> f32 {
         let hovered = self
             .settings_hover_pointer()
             .is_some_and(|point| contains(rect, point));
@@ -774,7 +774,7 @@ impl Ui {
         let pointer = self.menu.local_point(false, self.cursor);
         let highlight = if !self.settings.no_window_animation
             && self.menu.pointer_ready()
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && contains(TAB_RAIL, pointer)
         {
             ((pointer.0 - lens[0]) / width).clamp(0., 1.)
@@ -1040,7 +1040,7 @@ impl Ui {
         let interactive = enabled
             && self.settings_design.page.elapsed >= 400
             && self.menu.pointer_ready()
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && self.panel.dragging.is_none();
         let dragging = enabled && self.panel.dragging.is_some_and(|hit| hit.target == target);
         let active = dragging || (interactive && contains(track, pointer));

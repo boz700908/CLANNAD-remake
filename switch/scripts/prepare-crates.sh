@@ -60,6 +60,7 @@ fetch libc 0.2.
 fetch getrandom 0.3.
 fetch getrandom 0.4. getrandom-04
 fetch memmap2 0.9.
+fetch zip 9.9.
 fetch winit 0.30.
 fetch wgpu 30.
 fetch wgpu-core 30.

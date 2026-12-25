@@ -613,7 +613,7 @@ impl Ui {
             self.pause_pointer_moved(pointer);
             self.choice_pointer_moved(pointer);
             self.hover_font_result(pointer);
-            if self.panel.reset.is_none() {
+            if !self.panel.overlay_open() {
                 self.panel.focus = None;
             }
         }
@@ -685,6 +685,9 @@ impl Ui {
         }
     }
     pub fn menu_key(&mut self, key: &Key) -> Option<Signal> {
+        if let Some(signal) = self.accessibility_key(key) {
+            return Some(signal);
+        }
         if self.art_editor.is_some() {
             self.art_key(key);
             return Some(Signal::None);

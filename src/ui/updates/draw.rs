@@ -269,7 +269,7 @@ impl Ui {
         let info = format!("{current}{} 发布", item.published_at);
         let notes = if kind != Kind::Game {
             vec![format!("本版共 {} 个 ZIP 文件，合计约 {:.1} GB。",item.parts,item.bytes as f64/1e9),
-              "在电脑上解压同一版本的全部分包，将 art-upscaled 文件夹合并到 SD 卡的 switch/clannad-remake/assets 目录，重启游戏。".into(),
+              "在电脑上解压同一版本的全部分包，将 art-upscaled 文件夹合并到 SD 卡的 switch/clannad-remake/assets 目录，重启后在「素材清晰度」中选择高清。".into(),
               "高清素材为可选内容，使用标准画质即可正常游玩。".into()]
         } else if item.notes.is_empty() {
             vec!["请在电脑上查看项目的 Switch 构建说明。".into()]

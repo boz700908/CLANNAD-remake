@@ -596,6 +596,67 @@ mod tests {
         }
         std::fs::remove_dir_all(path).unwrap();
     }
+    #[test]
+    fn accessibility_hd_quality_uses_rendered_labels_and_owns_the_modal() {
+        use super::super::hd_row::Tier;
+        for (case, tier) in [Tier::Double, Tier::Quad, Tier::Mixed].into_iter().enumerate() {
+            for enabled in [false, true] {
+                let (mut ui, path) = temporary_ui(&format!("a11y-hd-quality-{case}-{enabled}"));
+                ui.settings.no_window_animation = true;
+                ui.perform(Action::Open(View::Settings));
+                ui.perform(Action::SettingsTab(0));
+                ui.settings.original_art = false;
+                ui.settings.hd_art = enabled;
+                ui.buttons.clear();
+                let mut entry = Frame::default();
+                entry.text("hd_art_label", "素材清晰度", [195., 248., 160., 28.], 17.5, [255; 4]);
+                ui.draw_hd_entry(&mut entry, 240., tier);
+                ui.accessibility_frame(&mut entry);
+                assert_visible_words_reachable(&ui, &entry);
+                let target = ui.accessibility.targets().iter().find(|target| target.id == "hd/open").unwrap();
+                assert_eq!(target.name, format!("素材清晰度，{}", if enabled { tier.label() } else { "标准" }));
+                assert!(!ui.accessibility.targets().iter().any(|target| {
+                    matches!(target.id.as_str(), "screen/text/hd_art_label" | "screen/text/hd_quality")
+                }));
+
+                ui.panel.hd_quality = Some(tier);
+                let frame = ui.frame();
+                assert!(frame.accessible_modal_start.is_some());
+                assert!(ui.accessibility.scope.ends_with("/hd-quality/confirm"));
+                assert_visible_words_reachable(&ui, &frame);
+                let current = if enabled { "confirm/true" } else { "confirm/false" };
+                assert_eq!(ui.accessibility.navigation_focus(), Some(current));
+                let choices = ui.accessibility.targets().iter().filter_map(|target| {
+                    if let Action::SetHd(value) = target.action { Some((value, target.name.clone())) } else { None }
+                }).collect::<Vec<_>>();
+                assert_eq!(choices.len(), 2, "the modal filter must keep both drawn quality choices");
+                for (value, name) in choices {
+                    assert!(name.starts_with(if value { tier.label() } else { "标准" }));
+                    assert!(name.ends_with(if value == enabled { "，已选中" } else { "，未选中" }));
+                }
+                assert!(ui.accessibility.targets().iter().all(|target| {
+                    target.id.starts_with("confirm/") || matches!(target.action, Action::Ignore)
+                }));
+                ui.perform(Action::FontSizeInput);
+                assert!(!ui.native_window_active(), "a hidden input opened behind quality selection");
+                assert!(ui.panel.hd_quality.is_some());
+                let toward_other = if enabled { NamedKey::ArrowLeft } else { NamedKey::ArrowRight };
+                ui.key_pressed(&Key::Named(toward_other));
+                assert_eq!(ui.accessibility.navigation_focus(), Some(if enabled { "confirm/false" } else { "confirm/true" }));
+                assert_eq!(ui.settings.hd_art, enabled, "navigation must not activate a quality choice");
+                ui.key_pressed(&Key::Named(if enabled { NamedKey::ArrowRight } else { NamedKey::ArrowLeft }));
+                assert_eq!(ui.accessibility.navigation_focus(), Some(current));
+                // Without a real installed HD pack, only test the existing choice;
+                // do not pretend that switching quality succeeded.
+                ui.key_pressed(&Key::Named(NamedKey::Enter));
+                assert!(!ui.panel.overlay_open());
+                assert_eq!(ui.settings.hd_art, enabled);
+                assert_eq!(ui.view, View::Settings);
+                std::fs::remove_dir_all(path).ok();
+            }
+        }
+    }
+
     use super::super::tests::temporary_ui;
     use super::*;
     fn assert_visible_words_reachable(ui: &Ui, frame: &Frame) {
@@ -4212,9 +4273,14 @@ impl Ui {
             if a.scope.ends_with("/confirm") {
                 // Select the safe action explicitly: visual ordering may put
                 // the affirmative button first, especially in settings.
+                let default = if self.panel.hd_quality.is_some() && self.settings.hd_art {
+                    "confirm/true"
+                } else {
+                    "confirm/false"
+                };
                 a.focus = targets
                     .iter()
-                    .find(|target| target.id == "confirm/false")
+                    .find(|target| target.id == default)
                     .map(|target| target.id.clone());
             }
             if a.retain_next_scope_notice {
@@ -4397,6 +4463,9 @@ impl Ui {
         }
         if self.view == View::Settings {
             scope.push_str(&format!("/{}", self.settings_tab));
+            if self.panel.hd_quality.is_some() {
+                scope.push_str("/hd-quality");
+            }
             if self.controller_swap_pending() {
                 scope.push_str("/controller-conflict");
             }
@@ -5286,6 +5355,10 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::SetHd(high) => format!(
+                "{name}，{}",
+                if self.settings.hd_art == *high { "已选中" } else { "未选中" }
+            ),
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {

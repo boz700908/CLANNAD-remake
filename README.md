@@ -16,6 +16,8 @@
 
 > 本分支为 Nintendo Switch 实验性移植。安装步骤见 [Switch 指南](switch/README.md)，原版资源需要在电脑上预先准备。
 
+本复刻提供普通版和无障碍版，下载见[复刻发行页](https://github.com/boz700908/CLANNAD-remake/releases)。两版只有构建 feature 和发行附件名不同，应用名称、标题 ID、数据目录、存档格式和发布者身份相同。Switch 无障碍版目前有焦点与输入反馈，但 TTS 不出声，且尚未完成真机验收。构建条件见[构建与发行说明](docs/build-release.md)。
+
 ## 开始游玩
 
 在[发行页][game-release]找到游戏版本，下载对应平台的文件。标有 **2×** 或 **4×** 的高清美术扩展包仅用于提升重绘画质。若发行页只有高清扩展包，可先[从源码构建](#从源码构建)。
@@ -48,7 +50,7 @@
 <summary>目录核验失败或需要更换原版位置</summary>
 
 - **提示缺少资源**　确认选中的是完整安装目录。请选中包含 `dat`、`g00` 等文件夹的上一级目录。
-- **只有片头音轨解析失败**　仍可进入游戏，片头将静音播放。
+- **只有片头音轨解析失败**　桌面和移动端可按各分支说明继续，片头将静音播放。Switch 使用严格资源核验，必须先在电脑重新准备并核验原版资源。
 - **桌面端更换目录**　启动时加上 `--setup-original-audio` 可重新打开引导。位置记录保存在[存档目录](#存档位置)中的 `audio-sources.json`，无需删除存档。
 
 </details>
@@ -109,7 +111,7 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 | [2× 高清美术扩展包][hd-2x] | 3 个 ZIP | 约 5.68 GB |
 | [4× 高清美术扩展包][hd-4x] | 10 个 ZIP | 约 19.25 GB |
 
-进入 **设置 → 显示与画面 → 高清素材**，点击「选择资源包」。后续可用「补充资源包」追加缺少的图片。没有匹配的高清图时，游戏会使用标准图。
+进入 **设置 → 显示与画面**，点击「素材清晰度」右侧的当前画质。桌面版和 Android 可在弹窗中导入高清素材、补充缺图或切回标准画质。iOS 和 Switch 需先手动安装高清包并重启游戏，识别到素材后才会显示此项。没有匹配的高清图时，游戏会使用标准图。
 
 - **Windows / Linux / macOS**　可一次选择多个 ZIP。游戏会校验、解压并启用，导入成功后可删除 ZIP。兼容的 2× 和 4× 可以混用，同一张图优先使用 4×。
 - **Android**　一次选择同倍率、同版本的 ZIP，游戏直接读取压缩包。请保留原 ZIP，换倍率时重新选择整套文件。
@@ -126,15 +128,17 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 | 从源码运行 | 仓库根目录的 `assets/` |
 | macOS 应用 | `~/Library/Application Support/org.springhill.clannad-remake/assets/` |
 
-完成后应能找到 `assets/art-upscaled/2x/manifest.json` 或 `assets/art-upscaled/4x/manifest.json`。重启游戏，在「显示与画面」中启用高清素材。
+完成后应能找到 `assets/art-upscaled/2x/manifest.json` 或 `assets/art-upscaled/4x/manifest.json`。重启游戏，在「显示与画面 → 素材清晰度」中选择高清。
 
 </details>
 
 ## 从源码构建
 
-按平台切换分支，再在仓库根目录执行命令。若只克隆了一个分支，请直接克隆目标分支，例如 `git clone --depth 1 --branch windows_platform https://github.com/MuRongxin/CLANNAD-remake.git`。
+按平台切换分支，再在仓库根目录执行命令。若只克隆了一个分支，请直接克隆目标分支，例如 `git clone --depth 1 --branch windows_platform https://github.com/boz700908/CLANNAD-remake.git`。
 
 [Linux][linux] · [Windows][windows] · [Android][android] · [macOS][macos] · [iPad][ios] · [Switch][switch]
+
+本分支的 Switch 原生构建使用单独的 devkitPro 工具链，不能用下面桌面端的裸 `cargo build` 命令代替。请按 [Switch 本地构建](switch/README.md#本地构建linux) 安装完整依赖、固定 nightly 与 rust-src；普通版运行 `bash switch/scripts/build.sh`，无障碍版附加 `--features accessibility`。
 
 电脑和移动端构建需要 Rust 1.94+、Node.js 18+、Python 3.11+ 和 FFmpeg（含 `ffprobe`、`libvorbis` 编码器）。Node.js 用于生成时间线，FFmpeg 在构建时处理 TV 动画。桌面端还需要 CMake 编译 SDL3。直接运行源码构建的版本也需要原版游戏。
 

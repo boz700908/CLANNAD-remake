@@ -180,7 +180,7 @@ impl Ui {
             (None | Some(Pane::Menu), Check)
                 if self.view == View::Settings
                     && self.settings_tab == 4
-                    && self.panel.reset.is_none()
+                    && !self.panel.overlay_open()
                     && self.inputs.edit.is_none()
                     && self.panel.dragging.is_none() =>
             {
@@ -406,7 +406,10 @@ mod tests {
         assert!(ui.updates.offset > 0.);
         ui.key_pressed(&Key::Named(NamedKey::PageUp));
         assert_eq!(ui.updates.offset, 0.);
+        #[cfg(target_os = "horizon")]
         ui.gamepad(clannad_remake::gamepad::Event::Scroll(-1.));
+        #[cfg(not(target_os = "horizon"))]
+        ui.key_pressed(&Key::Named(NamedKey::PageDown));
         assert!(ui.updates.offset > 0.);
         ui.key_pressed(&Key::Named(NamedKey::Enter));
         assert!(!ui.updates.open());

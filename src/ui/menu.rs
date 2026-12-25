@@ -789,7 +789,7 @@ impl Ui {
                         | View::TitleConfirm
                         | View::QuitConfirm
                 ) || text.id.starts_with("confirm_")
-                    || (self.panel.reset.is_some() && start.1 + index >= overlay_text)
+                    || (self.panel.overlay_open() && start.1 + index >= overlay_text)
                 {
                     // The archive and confirmation panels supply their own colors.
                     continue;

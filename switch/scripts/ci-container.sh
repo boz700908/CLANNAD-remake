@@ -24,5 +24,9 @@ fi
 . switch/scripts/env.sh
 rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rust-src
 rustc +"$RUST_TOOLCHAIN" -V
-switch/scripts/build.sh --features accessibility
+case "${CLANNAD_ACCESSIBILITY:-1}" in
+    1) switch/scripts/build.sh --features accessibility ;;
+    0) switch/scripts/build.sh ;;
+    *) echo "CLANNAD_ACCESSIBILITY must be 0 or 1" >&2; exit 2 ;;
+esac
 switch/scripts/make-nsp-kit.sh

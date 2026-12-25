@@ -8,6 +8,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   nro:
+    name: nro-${{ matrix.edition }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: standard
+            accessibility: '0'
+          - edition: accessibility
+            accessibility: '1'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -42,7 +51,7 @@ jobs:
             .ci-cache
             target/aarch64-nintendo-switch-newlib
             target/release
-          key: switch-${{ hashFiles('Cargo.lock', 'switch/patches/*.patch', 'switch/std/std.patch', 'switch/scripts/env.sh') }}-${{ github.sha }}
+          key: switch-${{ hashFiles('Cargo.lock', 'switch/patches/*.patch', 'switch/std/std.patch', 'switch/scripts/env.sh') }}-${{ matrix.edition }}-${{ github.sha }}
           restore-keys: |
             switch-${{ hashFiles('Cargo.lock', 'switch/patches/*.patch', 'switch/std/std.patch', 'switch/scripts/env.sh') }}-
       - name: Build hacBrewPack from source (for the NSP kit; runs on the player's machine)
@@ -63,13 +72,14 @@ jobs:
             -e CARGO_BUILD_JOBS=4 -e CARGO_TERM_COLOR=always \
             -e HACBREWPACK=/work/.ci-cache/hacbrewpack -e ASSET_COMMIT=${{ github.sha }} \
             -e CLANNAD_BUILD_COMMIT=${{ github.sha }} \
+            -e CLANNAD_ACCESSIBILITY=${{ matrix.accessibility }} \
             -e ASSET_REPO=${{ github.server_url }}/${{ github.repository }}.git \
             devkitpro/devkita64:latest bash -lc 'git config --global --add safe.directory /work && bash switch/scripts/ci-container.sh'
           sudo chown -R "$(id -u):$(id -g)" .ci-cache target switch/build
           df -h /
       - uses: actions/upload-artifact@v4
         with:
-          name: clannad-remake-switch-nro
+          name: clannad-remake-switch-nro-${{ matrix.edition }}
           path: |
             switch/build/clannad-remake.nro
             switch/build/assets.txt
@@ -122,15 +132,17 @@ jobs:
         shell: python
         env:
           SIGNING_CONFIG: ${{ steps.signing.outputs.config }}
+          RELEASE_EDITION: ${{ matrix.edition }}
         run: |
           import os, pathlib, shutil, subprocess, sys, tomllib
           version=tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"]
           pathlib.Path("dist").mkdir(exist_ok=True)
-          archive=shutil.make_archive(f"dist/clannad-remake-v{version}-switch-nsp-kit", "zip", root_dir="switch/build", base_dir="nsp-kit")
+          suffix="-accessibility" if os.environ["RELEASE_EDITION"] == "accessibility" else ""
+          archive=shutil.make_archive(f"dist/clannad-remake-v{version}-switch-nsp-kit{suffix}", "zip", root_dir="switch/build", base_dir="nsp-kit")
           subprocess.run([sys.executable,"tools/sign_platform_artifacts.py","--signing-config",os.environ["SIGNING_CONFIG"],"switch/build/clannad-remake.nro",archive],check=True)
       - uses: actions/upload-artifact@v4
         with:
-          name: clannad-remake-switch-publisher-signatures
+          name: clannad-remake-switch-publisher-signatures-${{ matrix.edition }}
           path: |
             dist/*.zip
             dist/*.sig
@@ -145,6 +157,6 @@ jobs:
         run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: nsp-kit
+          name: nsp-kit-${{ matrix.edition }}
           path: switch/build/nsp-kit
           if-no-files-found: error

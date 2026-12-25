@@ -10,12 +10,13 @@
 
 | 项目 | 状态 |
 |---|---|
-| 编译（GitHub Actions） | `.github/workflows/switch.yml`，devkitA64 容器；产物 `nsp-kit`（主要）与 `clannad-remake-switch-nro` |
+| 编译（GitHub Actions） | `.github/workflows/switch.yml`，devkitA64 容器；普通版产物 `nsp-kit-standard`、`clannad-remake-switch-nro-standard`；无障碍版产物 `nsp-kit-accessibility`、`clannad-remake-switch-nro-accessibility` |
 | 渲染 | wgpu GLES + devkitPro switch-mesa（EGL），1280×720；底座模式可选 1920×1080（下次启动生效）。**未验证** |
 | 资源 | 先找 RomFS（`romfs:/`，仅完整 NSP），再找 SD 卡 `sdmc:/switch/clannad-remake/data/`（精简 NSP、`.nro`）；启动时检查数据版本，见“数据文件夹与版本检查” |
 | 音频 | rodio 混音 → libnx audout；按 HOME / 休眠时暂停供音线程。**未验证** |
 | 手柄 | 可重新绑定，见下表与“按键设置”。**未验证** |
-| 触屏 | 当作鼠标左键（点按 = 点击/推进） |
+| 触屏 | 普通版点按执行鼠标操作；无障碍版使用游戏自管焦点与手势。**未验证** |
+| 无障碍 | `accessibility` feature 启用共享焦点、键盘/手柄/触屏导航和反馈；Switch TTS 当前不出声，是已知限制。未完成真机验收 |
 | 存档 | 安装为 NSP 时使用主机存档（随用户账号）；`.nro` 用 SD 卡。**未验证** |
 | 已知限制 | 真结局片尾（TV ending）画面边播边从 SD 卡解码（未经真机验证）；语音/音乐读入后常驻内存；按键提示图标目前只出现在按键设置界面，游戏内其他界面仍是键盘文字 |
 
@@ -103,7 +104,7 @@ Switch 不联网检查。程序只比较清单中明确列出的 Switch 版本�
 CI 不接触任何主机密钥，也不上传原作资源。它产出一个 **`nsp-kit`**：已编译的程序（`exefs/main`、`main.npdm`）、`control/`（NACP 和各语言图标）、生成 data 文件夹所需的清单与脚本（`romfs-src/`）、`make-nsp.sh`、`make-data.sh`，以及从源码编译的 `hacbrewpack`（Linux x86-64 静态程序）。最终 NSP 在**你自己的电脑上**用**你自己的密钥**生成。
 
 1. 用 [Lockpick_RCM](https://github.com/shchmue/Lockpick_RCM) 从**你自己的主机**导出 `prod.keys`（通常在 SD 卡 `switch/prod.keys`）。
-2. 打开仓库的 Actions → “Nintendo Switch homebrew” 最新成功的运行，下载产物 **`nsp-kit`** 并解压。
+2. 打开仓库的 Actions → “Nintendo Switch homebrew” 最新成功的运行，下载普通版 **`nsp-kit-standard`** 或无障碍版 **`nsp-kit-accessibility`** 并解压。
 3. 在 Linux 或 Windows 的 WSL 中：
 
 ```bash
@@ -249,21 +250,40 @@ sdmc:/switch/clannad-remake/data/
 
 ## 运行 `.nro`（调试用）
 
-1. Actions 产物 `clannad-remake-switch-nro` 里有 `clannad-remake.nro`、`assets.txt` 与 `files.txt`。`.nro` 与精简 NSP 读同一个 `sdmc:/switch/clannad-remake/data/`，用同一次运行的 nsp-kit 的 `make-data.sh` 生成即可；或在完整仓库里运行 `switch/scripts/build.sh` 后 `switch/scripts/make-romfs.sh`，把 `switch/build/romfs/` 的**全部内容**复制过去。
+1. Actions 对应版本的 `clannad-remake-switch-nro-standard` 或 `clannad-remake-switch-nro-accessibility` 产物里有 `clannad-remake.nro`、`assets.txt` 与 `files.txt`。`.nro` 与精简 NSP 读同一个 `sdmc:/switch/clannad-remake/data/`，用同一次运行的 nsp-kit 的 `make-data.sh` 生成即可；或在完整仓库里运行 `switch/scripts/build.sh` 后 `switch/scripts/make-romfs.sh`，把 `switch/build/romfs/` 的**全部内容**复制过去。
 2. 把 `.nro` 放到 `sdmc:/switch/`，**用“标题接管”方式启动**（按住 R 打开任意游戏进入 hbmenu），不要从相册启动（内存不够）。
 3. 程序与 data 必须来自同一次构建。
 
 ## 本地构建（Linux）
 
-需要 devkitPro（`devkitA64`、`libnx`、`switch-tools`、`switch-mesa`、`switch-libdrm_nouveau`）、Rust `nightly-2026-10-26`（带 `rust-src`）、Node.js 18+、Python 3、FFmpeg、完整的 `assets/`：
+需要 devkitPro（`devkitA64`、`libnx`、`switch-tools`、`switch-mesa`、`switch-libdrm_nouveau`）、Rust `nightly-2026-10-26`（带 `rust-src`）、Node.js 18+、Python 3.11+、FFmpeg、Git、curl、GNU make、主机 C 编译器与 libc 开发文件、tar、xz、coreutils、findutils，以及完整的 `assets/`。应从包含 `Cargo.toml` 的仓库根目录运行。仅下载 Rust 目标或只安装稳定版 Rust 不够，本分支会构建打过 Horizon 补丁的标准库。
+
+以已安装 devkitPro 的 Debian/Ubuntu 主机为例，先安装主机依赖和固定 Rust 工具链：
 
 ```bash
-switch/scripts/build.sh                          # → switch/build/clannad-remake.nro / .elf
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git make gcc libc6-dev python3 nodejs ffmpeg tar xz-utils coreutils findutils
+rustup toolchain install nightly-2026-10-26 --profile minimal --component rust-src
+# 通过 devkitPro 自己的包管理器补齐目标库；需要先按 devkitPro 官方说明安装该包管理器。
+sudo dkp-pacman -S --needed devkitA64 libnx switch-tools switch-mesa switch-libdrm_nouveau
+```
+
+`switch/scripts/env.sh` 默认使用 `/opt/devkitpro`，并配置目标编译器、链接器搜索路径、固定 nightly 与修补标准库路径。安装在其他目录时，在运行前设置 `DEVKITPRO`。可选 `SWITCH_BUILD` 改变中间文件目录，`PROFILE` 默认为 `release`；改变 Rust nightly 需要同步维护 `switch/std/std.patch`，不能作为通用的构建绕过方式。首次准备会下载 Cargo.lock 中的精确 crate 并校验 checksum；需要访问 crates.io 和 Rust 工具链下载站点。 Horizon 补丁还覆盖 getrandom 0.3/0.4 与 zip 9.9 的平台边界。ZIP 条目流式读取/写入保持可用；该平台缺少整树安全解压需要的原子 no-follow 系统能力，所以 zip 的整树提取明确返回不支持，游戏自己的逐项图片导入事务不走该接口。
+
+```bash
+bash switch/scripts/build.sh                     # 普通版 → switch/build/clannad-remake.nro / .elf
+bash switch/scripts/build.sh --features accessibility  # 无障碍版，输出路径与内部身份不变
 switch/scripts/make-romfs.sh                     # → switch/build/romfs/（SD 卡 data 文件夹的内容）
 switch/scripts/make-nsp.sh /path/to/prod.keys    # → switch/build/nsp-kit/CLANNAD.nsp（精简）
 switch/scripts/make-nsp.sh --full /path/to/prod.keys   # → CLANNAD-full.nsp（用本仓库的素材）
 switch/scripts/make-nsp.sh --diag /path/to/prod.keys   # → switch/build/nsp-kit/diag-nsp/（启动诊断）
 ```
+
+两版只由 `accessibility` feature 和发行附件名区分。程序名、NRO 文件名、NSP 标题 ID、NACP 应用名称、数据目录和存档格式保持一致；连续本地构建会覆盖同一输出，需先将上一版产物另存。不要通过修改标题 ID、资源清单或存档 schema 来区分两版。
+
+独立原生工作流对两版分别构建和验证。发行协调器从 `main` 的 “Build game release” 工作流启动，对六分支固定 SHA，再分别传入 `CLANNAD_ACCESSIBILITY=0` 或 `1` 调用容器入口；该值仅适用于 `switch/scripts/ci-container.sh`，不是游戏运行设置。容器入口以 root 安装依赖并把 Rust/Cargo 缓存置于仓库 `.ci-cache/`，不要在普通主机上直接运行。未设置该值时，容器入口兼容旧无障碍构建；其他非 0/1 值明确报错。
+
+完整发行还需要 Linux 上的 Docker、GNU make、主机 C 编译器和 OpenSSL，以及仓库配置的发布者证书。固定提交的 hacBrewPack 会从其源码树编译随附的 mbedTLS，不要求另外安装系统 `libmbedtls-dev`。CMS 签名用于验证公开包的发布者和完整性，不等于 Nintendo 官方应用签名。签名私钥只来自本地 signing.json 或 Actions secrets，不进入工具包。原生编译和打包通过也不代表 Switch 真机的音频、触屏、震动及存档流程已经验收。
 
 ## 工作原理（简述）
 

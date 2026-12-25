@@ -327,15 +327,10 @@ impl Ui {
             );
         }
         if show_hd {
-            Self::settings_label(f, "hd_art_label", "高清素材", row_y(2));
-            self.settings_toggle(
-                f,
-                "hd_art",
-                375.,
-                row_y(2),
-                self.settings.hd_art,
-                SettingChange::HdArt,
-            );
+            Self::settings_label(f, "hd_art_label", "素材清晰度", row_y(2));
+            if let Some(tier) = super::hd_row::Tier::current() {
+                self.draw_hd_entry(f, row_y(2), tier);
+            }
         }
         Self::settings_label(f, "transition_speed_label", "场景转场", row_y(3));
         let selected = if self.settings.no_transition_animation {
