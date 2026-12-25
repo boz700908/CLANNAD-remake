@@ -3796,7 +3796,8 @@ impl Ui {
             scope.push_str(&format!("/modal/{id}"));
         }
         if scope.ends_with("/confirm") {
-            targets.retain(|t| t.id.starts_with("confirm/"));
+            targets.retain(|t| t.id.starts_with("confirm/")
+                || (self.panel.hd_prompt.is_some() && matches!(t.action, Action::SetHd(_))));
             targets.sort_by_key(|t| t.id != "confirm/false");
         }
         if !scope.ends_with("/confirm") {
@@ -4280,6 +4281,9 @@ impl Ui {
     }
     fn accessibility_scope(&self) -> String {
         let mut scope = format!("{:?}", self.view);
+        if self.panel.hd_prompt.is_some() {
+            scope.push_str("/hd-quality");
+        }
         if self.view == View::LegacyImport {
             scope.push('/');
             scope.push_str(self.legacy_import.accessibility_scope());
@@ -5295,6 +5299,9 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::SetHd(high) => format!(
+                "{name}，{}", if self.settings.hd_art == *high { "已选中" } else { "未选中" },
+            ),
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {

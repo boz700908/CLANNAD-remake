@@ -109,7 +109,7 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 | [2× 高清美术扩展包][hd-2x] | 3 个 ZIP | 约 5.68 GB |
 | [4× 高清美术扩展包][hd-4x] | 10 个 ZIP | 约 19.25 GB |
 
-进入 **设置 → 显示与画面 → 高清素材**，点击「选择资源包」。后续可用「补充资源包」追加缺少的图片。没有匹配的高清图时，游戏会使用标准图。
+进入 **设置 → 显示与画面**，点击「素材清晰度」右侧的当前画质。桌面版和 Android 可在弹窗中导入高清素材、补充缺图或切回标准画质。iOS 和 Switch 需先手动安装高清包并重启游戏，识别到素材后才会显示此项。没有匹配的高清图时，游戏会使用标准图。
 
 - **Windows / Linux / macOS**　可一次选择多个 ZIP。游戏会校验、解压并启用，导入成功后可删除 ZIP。兼容的 2× 和 4× 可以混用，同一张图优先使用 4×。
 - **Android**　一次选择同倍率、同版本的 ZIP，游戏直接读取压缩包。请保留原 ZIP，换倍率时重新选择整套文件。
@@ -126,7 +126,7 @@ Android 可轻点台词推进，点选分支，用系统返回键打开菜单或
 | 从源码运行 | 仓库根目录的 `assets/` |
 | macOS 应用 | `~/Library/Application Support/org.springhill.clannad-remake/assets/` |
 
-完成后应能找到 `assets/art-upscaled/2x/manifest.json` 或 `assets/art-upscaled/4x/manifest.json`。重启游戏，在「显示与画面」中启用高清素材。
+完成后应能找到 `assets/art-upscaled/2x/manifest.json` 或 `assets/art-upscaled/4x/manifest.json`。重启游戏，在「显示与画面 → 素材清晰度」中选择高清。
 
 </details>
 

@@ -306,7 +306,7 @@ impl Ui {
         let show_hd =
             !original && (cfg!(target_os = "android") || crate::render::hd_art::available());
         if show_hd {
-            Self::settings_label(f, "hd_art_label", "高清素材", row_y(2));
+            Self::settings_label(f, "hd_art_label", "素材清晰度", row_y(2));
             #[cfg(target_os = "android")]
             self.draw_android_hd_settings(f, row_y(2));
             #[cfg(not(target_os = "android"))]

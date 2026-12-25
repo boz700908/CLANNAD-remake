@@ -1,6 +1,6 @@
 //! Shared confirmation layout and story-aware selection of the portrait beside it.
 use super::archive::Archive;
-use super::settings_design::{PORTRAITS, color};
+use super::settings_design::{PORTRAITS, color, rounded_all_corners as rounded};
 use super::settings_input::ResetScope;
 use super::{Action, Button, Frame, Rect, Signal, Ui, View, contains};
 use crate::audio::{VOICE_CHARACTERS, actor_group, voice_actor};
@@ -518,40 +518,33 @@ impl Ui {
         prompt: super::hd_row::Prompt,
     ) {
         use super::hd_row::Prompt;
-        let (question, detail, accept) = match prompt {
+        let (detail, accept) = match prompt {
             Prompt::Install => (
-                "导入高清素材",
                 "请选择 2× 或 4× 高清素材 ZIP。\n可多选同倍率、同版本的分包，导入后自动开启。",
-                "选择资源包",
+                "导入高清素材",
             ),
-            Prompt::Supplement => (
-                "补充高清素材",
+            Prompt::Supplement(_) => (
                 "缺失或过期的图片会使用标准画质。\n请选择与已安装素材同倍率、同版本的 ZIP。",
                 "补充素材",
             ),
             Prompt::Upgrade => (
-                "升级高清素材",
                 "当前已安装 2× 素材，重新导入将更换整套素材。\n升级时请选择同一版本的全部 4× 分包。",
-                "选择资源包",
+                "升级至 4×",
             ),
             Prompt::Ready => (
-                "管理高清素材",
                 "已安装完整的 4× 高清素材。\n重新导入会更换整套素材，请选齐同版本的分包。",
                 "重新导入",
             ),
         };
-        self.draw_overlay_confirmation(
-            frame,
-            Dialog {
-                question: question.into(),
-                detail,
-                accept,
-                yes: Action::PickHd,
-                no: Action::Back,
-                portrait: None,
-                danger: false,
-            },
-        );
+        self.draw_overlay_confirmation(frame, Dialog {
+            question: "素材清晰度".into(),
+            detail,
+            accept,
+            yes: Action::PickHd,
+            no: Action::Back,
+            portrait: None,
+            danger: false,
+        });
     }
 
     fn draw_overlay_confirmation(&mut self, frame: &mut Frame, dialog: Dialog) {
@@ -584,7 +577,13 @@ impl Ui {
         if let Some(portrait) = dialog.portrait {
             draw_portrait(frame, portrait.art, portrait.bounds, paper.dark);
         }
-        let layout = dialog.layout();
+        let installed = self.panel.hd_prompt.filter(|p| *p != super::hd_row::Prompt::Install);
+        let mut layout = dialog.layout();
+        let extra = if installed.is_some() { 56. } else { 0. };
+        layout.card[1] -= extra / 2.;
+        layout.card[3] += extra;
+        layout.accept[1] += extra / 2.;
+        layout.cancel[1] += extra / 2.;
         let [x, y, width, _] = layout.card;
         paper.draw(frame, &layout);
         let heading_id = if self.panel.reset.is_some() {
@@ -612,7 +611,7 @@ impl Ui {
                 frame,
                 "confirm_detail",
                 dialog.detail,
-                [x + 24., y + 74., width - 48., height],
+                [x + 24., y + 74. + extra, width - 48., height],
                 17.,
                 paper.muted,
                 false,
@@ -621,7 +620,7 @@ impl Ui {
 
         let cursor = self.menu.local_point(false, self.cursor);
         let hover = (!self.menu.keyboard).then_some(cursor);
-        let manage = self.panel.hd_prompt == Some(super::hd_row::Prompt::Ready);
+        let manage = installed.is_some();
         let default = if manage { layout.accept } else { layout.cancel };
         let focus = *self.panel.focus.get_or_insert(default);
         let selected = if hover.is_some_and(|pt| contains(layout.accept, pt)) {
@@ -631,6 +630,40 @@ impl Ui {
         } else {
             focus
         };
+        if let Some(prompt) = installed {
+            let rail = [x + (width - 336.) / 2., y + 72., 336., 42.];
+            rounded(frame, rail, color(paper.accent, 0.10), 21., 0.);
+            let enabled = self.settings.hd_art;
+            for high in [false, true] {
+                let left = rail[0] + 3. + if high { 165. } else { 0. };
+                let rect = [left, rail[1] + 3., 165., 36.];
+                let active = high == enabled;
+                if active {
+                    rounded(frame, rect, color(paper.accent, 0.96), 18., 0.);
+                }
+                if rect == focus || hover.is_some_and(|pt| contains(rect, pt)) {
+                    rounded(frame, rect, color(paper.ink, 0.70), 18., 1.5);
+                }
+                let ink = match (active, paper.dark) {
+                    (true, true) => [22, 63, 74],
+                    (true, false) => [255; 3],
+                    _ => paper.muted,
+                };
+                label_at(
+                    frame,
+                    if high { "hd_high" } else { "hd_standard" },
+                    prompt.label(high),
+                    [left, rect[1] + 5., rect[2], 28.],
+                    17.,
+                    ink,
+                    active,
+                );
+                self.buttons.push(Button::captioned(
+                    format!("hd/quality/{high}"), rect, Action::SetHd(high),
+                    frame.text.last_mut().unwrap(),
+                ));
+            }
+        }
         let buttons = if manage {
             [
                 (layout.cancel, dialog.accept, dialog.yes, false),

@@ -1,8 +1,6 @@
-//! The HD artwork row has one entry point until a pack is available.
-use super::settings::SettingChange;
-use super::settings_design::{ACCENT, color, line, rounded_all_corners};
-use super::{Action, Button, Frame, TextStyle, Ui};
-use glyphon::Weight;
+//! Keep optional pack management behind a single, quiet settings row.
+use super::settings_design::{MUTED, color, line, rounded_all_corners};
+use super::{Action, Button, Frame, Ui};
 
 pub(super) fn busy() -> bool {
     #[cfg(target_os = "android")]
@@ -18,18 +16,28 @@ pub(super) fn busy() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Prompt {
     Install,
-    Supplement,
+    Supplement(u32),
     Upgrade,
     Ready,
 }
 
 impl Prompt {
+    pub(super) fn label(self, enabled: bool) -> &'static str {
+        match self {
+            Self::Install => "标准",
+            _ if !enabled => "标准",
+            Self::Upgrade | Self::Supplement(2) => "高清 · 2×",
+            Self::Ready | Self::Supplement(_) => "高清 · 4×",
+        }
+    }
+
+
     #[cfg(target_os = "android")]
     pub(super) fn current() -> Self {
         use crate::render::hd_art;
         match hd_art::installed_scale() {
             None => Self::Install,
-            Some(_) if hd_art::needs_supplement() => Self::Supplement,
+            Some(scale) if hd_art::needs_supplement() => Self::Supplement(scale),
             Some(2) => Self::Upgrade,
             Some(_) => Self::Ready,
         }
@@ -62,7 +70,7 @@ impl Ui {
         #[cfg(target_os = "android")]
         if pick
             && let Err(error) =
-                crate::render::hd_art::android::request_import(prompt == Prompt::Supplement)
+                crate::render::hd_art::android::request_import(matches!(prompt, Prompt::Supplement(_)))
         {
             self.notify(format!("无法打开文件选择器：{error}"));
         }
@@ -70,90 +78,47 @@ impl Ui {
         let _ = (prompt, pick);
     }
 
-    pub(super) fn hd_install_button(&mut self, f: &mut Frame, y: f32, action: Action) {
-        let rect = [375., y, 216., 40.];
-        let (_, _, lift) = self.settings_hover_style(rect);
-        let top = y - lift;
-        let paper = [375., top, 216., 40.];
-        rounded_all_corners(
-            f,
-            paper,
-            color([244, 255, 237], 0.62 + lift * 0.13),
-            20.,
-            0.,
-        );
-        rounded_all_corners(f, paper, color([47, 114, 86], 0.25), 20., 1.);
-        let tint = color([23, 79, 62], 1.);
-        line(f, [420., top + 19.5], [434., top + 19.5], tint);
-        line(f, [427.5, top + 13.], [427.5, top + 27.], tint);
-        f.styled_text(
-            "hd_import",
-            "导入高清素材",
-            [443., top + 8., 130., 29.],
-            17.5,
-            [23, 79, 62, 255],
-            TextStyle {
-                weight: Weight::SEMIBOLD,
-                ..Default::default()
-            },
-        );
-        self.buttons.push(Button::named("hd/import","导入高清素材",rect,action));
-    }
-
-    pub(super) fn hd_status_button(
-        &mut self,
-        f: &mut Frame,
-        y: f32,
-        label: &str,
-        incomplete: bool,
-        action: Action,
-    ) {
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn draw_hd_entry(&mut self, f: &mut Frame, y: f32, status: Prompt, action: Action) {
         let enabled = self.settings.hd_art;
-        self.labeled_settings_toggle(
-            f,
-            "hd_art",
-            [375., y, 96., 40.],
-            if enabled { "开启" } else { "关闭" },
-            enabled,
-            Action::Setting(SettingChange::HdArt),
+        // Fit the hit area to the current value and arrow. The title and note are passive.
+        let width = if enabled && status != Prompt::Install { 96. } else { 44. };
+        let left = 375.;
+        let text_x = left + 15.;
+        let x = text_x + width + 6.;
+        let rect = [left, y, x + 21. - left, 40.];
+        let hover = self.settings_hover_amount(rect);
+        if hover > 0. {
+            rounded_all_corners(f, rect, color([248, 255, 244], 0.23 * hover), 8., 0.);
+        }
+        f.text(
+            "hd_quality",
+            status.label(enabled),
+            [text_x, y + 8., width, 28.],
+            17.5,
+            MUTED,
         );
-        // Leave separate focus targets for toggling artwork and managing its source.
-        let width: f32 = label
-            .chars()
-            .map(|c| match c {
-                ' ' => 4.,
-                '×' => 12.,
-                '%' => 15.,
-                '·' => 10.,
-                c if c.is_ascii_digit() => 10.,
-                _ => 17.,
-            })
-            .sum();
-        let rect = [472., y, width + 48., 40.];
-        let (_, _, lift) = self.settings_hover_style(rect);
-        let ink = if incomplete {
-            [102, 73, 31, 255]
-        } else {
-            ACCENT
-        };
-        f.rect([471., y + 12., 1., 16.], color([51, 101, 76], 0.29));
-        f.styled_text(
-            "hd_status",
-            label,
-            [488., y + 9. - lift, width + 12., 28.],
-            16.5,
-            ink,
-            TextStyle {
-                weight: Weight::MEDIUM,
-                ..Default::default()
-            },
-        );
-        let x = 497. + width + lift;
-        let middle = y + 19.5 - lift;
-        let tint = color([ink[0], ink[1], ink[2]], 1.);
-        line(f, [x, middle - 5.], [x + 5., middle], tint);
-        line(f, [x + 5., middle], [x, middle + 5.], tint);
-        self.buttons.push(Button::named("hd/manage",format!("管理高清素材，{label}"),rect,action));
+        if enabled && matches!(status, Prompt::Supplement(_)) {
+            f.text(
+                "hd_incomplete",
+                "部分缺失",
+                [x + 30., y + 10., 92., 26.],
+                15.5,
+                [103, 81, 48, 255],
+            );
+        }
+        let middle = y + 20.;
+        let tint = color([46, 80, 66], 0.65 + 0.30 * hover);
+        line(f, [x, middle - 5.5], [x + 5.5, middle], tint);
+        line(f, [x + 5.5, middle], [x, middle + 5.5], tint);
+        let mut captions = f.text.iter_mut().filter(|text| {
+            matches!(text.id.as_str(), "hd_art_label" | "hd_quality" | "hd_incomplete")
+        });
+        let mut button = Button::captioned("hd/open", rect, action, captions.next().unwrap());
+        for text in captions {
+            button.add_caption(text);
+        }
+        self.buttons.push(button);
     }
 }
 
@@ -162,6 +127,43 @@ mod tests {
     use super::super::{View, tests::temporary_ui};
     use super::*;
     use winit::keyboard::{Key, NamedKey};
+
+    #[test]
+    #[cfg(feature = "accessibility")]
+    fn accessibility_hd_quality_uses_visible_captions_and_reports_direct_changes() {
+        let (mut ui, path) = temporary_ui("hd-quality-accessibility");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.menu.tick(1000, false);
+        ui.settings.original_art = false;
+        for prompt in [Prompt::Supplement(2), Prompt::Supplement(4), Prompt::Upgrade, Prompt::Ready] {
+            ui.open_hd_prompt(prompt);
+            for enabled in [false, true] {
+                ui.settings.hd_art = !enabled;
+                ui.frame();
+                ui.perform(Action::SetHd(enabled));
+                let frame = ui.frame();
+                assert_eq!(ui.settings.hd_art, enabled);
+                let boundary = frame.accessible_modal_start.expect("quality modal");
+                for high in [false, true] {
+                    let id = format!("hd/quality/{high}");
+                    let target = ui.accessibility.targets().iter().find(|t| t.id == id).unwrap();
+                    let caption = frame.text[boundary..].iter().find(|t| {
+                        t.id == if high { "hd_high" } else { "hd_standard" }
+                    }).unwrap();
+                    assert_eq!(caption.accessible_owner.as_deref(), Some(id.as_str()));
+                    assert_eq!(target.name, format!("{}，{}", caption.value,
+                        if high == enabled { "已选中" } else { "未选中" }));
+                }
+                assert!(ui.accessibility.targets().iter().all(|t| {
+                    !matches!(t.action, Action::SettingsTab(_) | Action::Slider(_))
+                }));
+                assert!(ui.accessibility.output.speech.last_content().contains("已选中"));
+            }
+            ui.perform(Action::Back);
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn hd_prompt_uses_safe_defaults_and_consumes_back() {
@@ -173,13 +175,14 @@ mod tests {
         ui.menu.tick(1000, false);
         for prompt in [
             Prompt::Install,
-            Prompt::Supplement,
+            Prompt::Supplement(2),
+            Prompt::Supplement(4),
             Prompt::Upgrade,
             Prompt::Ready,
         ] {
             ui.open_hd_prompt(prompt);
             let frame = ui.frame();
-            assert_eq!(ui.buttons.len(), 2);
+            assert_eq!(ui.buttons.len(), if prompt == Prompt::Install { 2 } else { 4 });
             assert!(
                 ui.buttons
                     .iter()
@@ -187,13 +190,19 @@ mod tests {
             );
             assert_eq!(
                 frame.text.iter().any(|t| t.value == "完成"),
-                prompt == Prompt::Ready
+                prompt != Prompt::Install
             );
             ui.perform(Action::SettingsTab(3));
             assert_eq!(ui.settings_tab, 0);
             ui.settings_key(&Key::Named(NamedKey::Enter));
             assert!(ui.panel.hd_prompt.is_none());
             assert_eq!(ui.view, View::Settings);
+        }
+        for (status, width) in [(Prompt::Install, 86.), (Prompt::Supplement(2), 138.)] {
+            ui.settings.hd_art = true;
+            let mut frame = ui.frame();
+            ui.draw_hd_entry(&mut frame, 240., status, Action::Ignore);
+            assert_eq!(ui.buttons.last().unwrap().rect, [375., 240., width, 40.]);
         }
         ui.open_hd_prompt(Prompt::Ready);
         ui.settings_key(&Key::Named(NamedKey::Escape));

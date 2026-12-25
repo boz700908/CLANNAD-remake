@@ -604,12 +604,7 @@ impl Ui {
             return;
         }
         let action = Action::Setting(SettingChange::ImportHdArt);
-        match Prompt::current() {
-            Prompt::Install => self.hd_install_button(f, y, action),
-            Prompt::Supplement => self.hd_status_button(f, y, "补充素材", true, action),
-            Prompt::Upgrade => self.hd_status_button(f, y, "2× 可升级", false, action),
-            Prompt::Ready => self.hd_status_button(f, y, "4× 已就绪", false, action),
-        }
+        self.draw_hd_entry(f, y, Prompt::current(), action);
     }
 
     fn settings_hover_ready(&self) -> bool {
@@ -645,7 +640,7 @@ impl Ui {
             });
     }
 
-    fn settings_hover_amount(&mut self, rect: Rect) -> f32 {
+    pub(super) fn settings_hover_amount(&mut self, rect: Rect) -> f32 {
         let hovered = self
             .settings_hover_pointer()
             .is_some_and(|point| contains(rect, point));
