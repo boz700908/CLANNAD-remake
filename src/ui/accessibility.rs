@@ -469,6 +469,11 @@ mod tests {
                     .iter()
                     .any(|target| target.id.contains("menu_outgoing_"))
             );
+            assert_eq!(
+                frame.accessible_modal_start,
+                frame.text.iter().position(|text| text.id == "reset_heading"),
+                "modal ownership must track the current text even during transitions"
+            );
             if !ui.menu.pointer_ready() {
                 assert!(ui.accessibility.targets.is_empty());
                 continue;
