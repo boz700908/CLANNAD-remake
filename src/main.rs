@@ -210,7 +210,6 @@ impl App {
                     setup.pointer((x, y));
                     setup.mouse_down();
                 } else {
-                    self.ui.mouse_activity();
                     self.ui.pointer_moved((x, y));
                     self.ui.mouse_pressed(MouseButton::Left);
                 }

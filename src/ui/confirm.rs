@@ -611,11 +611,11 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            self.buttons.push(Button::named(
+            self.buttons.push(Button::captioned(
                 format!("confirm/{accept}"),
-                label,
                 rect,
                 action,
+                frame.text.last_mut().expect("drawn confirmation caption"),
             ));
         }
     }

@@ -321,6 +321,46 @@ impl State {
 #[cfg(all(test, feature = "accessibility"))]
 mod tests {
     #[test]
+    fn accessibility_modal_notice_keeps_static_text_and_excludes_owned_control_captions() {
+        let (mut ui, path) = temporary_ui("a11y-modal-caption-notice");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(0));
+        ui.frame();
+        ui.buttons.clear();
+        ui.panel.sliders.clear();
+        ui.accessibility.choice_groups.clear();
+        let mut frame = Frame::default();
+        frame.begin_modal();
+        frame.text("panel_heading", "操作确认", [20., 20., 400., 30.], 20., [255; 4]);
+        // This unowned description intentionally contains the active caption's
+        // word. It is real static content, not another instance of that widget.
+        frame.text("modal_static_detail", "这里的标准只是说明文字。", [20., 60., 500., 30.], 18., [255; 4]);
+        let expected = frame.text.iter().map(|text|
+            clannad_remake::accessibility::speech::clean(&text.value)).collect::<Vec<_>>().join("，");
+        for (id, caption_id, caption, rect, action, enabled) in [
+            ("confirm/true", "owned_active", "标准", [20., 110., 140., 30.], Action::SettingsTab(0), true),
+            ("confirm/disabled", "owned_disabled", "缺少组件", [180., 110., 140., 30.], Action::Ignore, false),
+            ("confirm/false", "owned_cancel", "取消", [340., 110., 140., 30.], Action::CancelReset, true),
+        ] {
+            frame.text(caption_id, caption, rect, 18., [255; 4]);
+            let mut button = Button::captioned(id, rect, action, frame.text.last_mut().unwrap());
+            button.enabled = enabled;
+            ui.buttons.push(button);
+        }
+        ui.accessibility_frame(&mut frame);
+        assert_eq!(ui.accessibility.page_notice, expected);
+        assert!(ui.accessibility.disabled.contains("confirm/disabled"));
+        assert!(ui.accessibility.targets.iter().find(|target|
+            target.id == "confirm/true").unwrap().name.ends_with("已选中"));
+        assert!(ui.accessibility.targets.iter().find(|target|
+            target.id == "confirm/disabled").unwrap().name.contains("不可用"));
+        assert!(!ui.accessibility.targets.iter().any(|target|
+            target.id == "screen/text/modal_static_detail"));
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn accessibility_scope_requests_do_not_reuse_old_controls_or_override_safe_dialog_focus() {
         let (mut ui, path) = temporary_ui("a11y-scope-request-ownership");
         ui.settings.no_window_animation = true;
@@ -619,11 +659,26 @@ mod tests {
                     matches!(target.id.as_str(), "screen/text/hd_art_label" | "screen/text/hd_quality")
                 }));
 
+                ui.accessibility.output.take_recorded();
                 ui.panel.hd_quality = Some(tier);
                 let frame = ui.frame();
                 assert!(frame.accessible_modal_start.is_some());
                 assert!(ui.accessibility.scope.ends_with("/hd-quality/confirm"));
                 assert_visible_words_reachable(&ui, &frame);
+                let notice = ["panel_heading", "confirm_detail"].into_iter().map(|id| {
+                    let text = frame.text.iter().find(|text| text.id == id).unwrap();
+                    assert!(text.accessible_owner.is_none(), "static context became a control caption");
+                    clannad_remake::accessibility::speech::clean(&text.value)
+                }).collect::<Vec<_>>().join("，");
+                assert_eq!(ui.accessibility.page_notice, notice, "quality captions repeated in the automatic context");
+                let current_name = ui.accessibility.current().unwrap().name.clone();
+                assert_eq!(spoken(&mut ui), vec![clannad_remake::accessibility::speech::clean(&format!("{notice}，{current_name}"))]);
+                ui.frame();
+                assert!(spoken(&mut ui).is_empty(), "an unchanged modal repeated its context or caption");
+                for (caption_id, owner) in [("confirm_cancel", "confirm/false"), ("confirm_accept", "confirm/true")] {
+                    let caption = frame.text.iter().find(|text| text.id == caption_id).unwrap();
+                    assert_eq!(caption.accessible_owner.as_deref(), Some(owner));
+                }
                 let current = if enabled { "confirm/true" } else { "confirm/false" };
                 assert_eq!(ui.accessibility.navigation_focus(), Some(current));
                 let choices = ui.accessibility.targets().iter().filter_map(|target| {
@@ -640,12 +695,18 @@ mod tests {
                 ui.perform(Action::FontSizeInput);
                 assert!(!ui.native_window_active(), "a hidden input opened behind quality selection");
                 assert!(ui.panel.hd_quality.is_some());
+                ui.accessibility.output.take_recorded();
                 let toward_other = if enabled { NamedKey::ArrowLeft } else { NamedKey::ArrowRight };
                 ui.key_pressed(&Key::Named(toward_other));
                 assert_eq!(ui.accessibility.navigation_focus(), Some(if enabled { "confirm/false" } else { "confirm/true" }));
                 assert_eq!(ui.settings.hd_art, enabled, "navigation must not activate a quality choice");
+                let other_name = ui.accessibility.current().unwrap().name.clone();
+                assert_eq!(spoken(&mut ui), vec![clannad_remake::accessibility::speech::clean(&other_name)]);
+                ui.frame();
+                assert!(spoken(&mut ui).is_empty(), "navigation repeated modal context on the next frame");
                 ui.key_pressed(&Key::Named(if enabled { NamedKey::ArrowRight } else { NamedKey::ArrowLeft }));
                 assert_eq!(ui.accessibility.navigation_focus(), Some(current));
+                assert_eq!(spoken(&mut ui), vec![clannad_remake::accessibility::speech::clean(&current_name)]);
                 // Without a real installed HD pack, only test the existing choice;
                 // do not pretend that switching quality succeeded.
                 ui.key_pressed(&Key::Named(NamedKey::Enter));
@@ -4133,9 +4194,11 @@ impl Ui {
                                 item.id == "reset_heading" || item.id == "confirm_archive"
                             }))
                         && !targets.iter().any(|target| {
-                            !matches!(target.action, Action::Ignore)
-                                && target.name
-                                    == clannad_remake::accessibility::speech::clean(&text.value)
+                            (!matches!(target.action, Action::Ignore)
+                                || self.accessibility.disabled.contains(&target.id))
+                                && (layout::owns_text(target, text)
+                                    || target.name
+                                        == clannad_remake::accessibility::speech::clean(&text.value))
                         })
                 })
                 .collect();
