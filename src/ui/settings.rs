@@ -364,18 +364,13 @@ impl Ui {
             SettingChange::ReduceCpu,
         );
         if !original && (cfg!(target_os = "android") || crate::render::hd_art::available()) {
-            Self::settings_label(f, "hd_art_label", "高清素材", row_y(7));
+            Self::settings_label(f, "hd_art_label", "素材清晰度", row_y(7));
             #[cfg(target_os = "android")]
             self.draw_android_hd_settings(f, row_y(7));
             #[cfg(not(target_os = "android"))]
-            self.settings_toggle(
-                f,
-                "hd_art",
-                375.,
-                row_y(7),
-                self.settings.hd_art,
-                SettingChange::HdArt,
-            );
+            if let Some(tier) = super::hd_row::Tier::current() {
+                self.draw_hd_entry(f, row_y(7), tier);
+            }
         }
         let preview = [835., 236., 310., 310. * 9. / 16.];
         self.settings_preview(f, "display", preview, false);

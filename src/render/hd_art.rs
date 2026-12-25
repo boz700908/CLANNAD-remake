@@ -87,6 +87,10 @@ pub(crate) fn installed_version(scale: u32) -> Option<String> {
     Some(pack.release_version.clone().unwrap_or_default())
 }
 
+pub(crate) fn installed_quality() -> Option<(u32, bool)> {
+    installed().map(|pack| (pack.scale, pack.lower_in_use))
+}
+
 pub(crate) fn available() -> bool {
     installed().is_some()
 }

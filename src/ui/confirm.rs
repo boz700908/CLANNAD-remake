@@ -525,6 +525,18 @@ impl Ui {
         self.draw_overlay_confirmation(frame, self.reset_dialog(scope));
     }
 
+    pub(super) fn draw_hd_confirmation(&mut self, frame: &mut Frame, tier: super::hd_row::Tier) {
+        self.draw_overlay_confirmation(frame, Dialog {
+            question: "素材清晰度".into(),
+            detail: "没有对应高清图片时，将使用标准素材。",
+            accept: tier.label(),
+            yes: Action::SetHd(true),
+            no: Action::SetHd(false),
+            portrait: None,
+            danger: false,
+        });
+    }
+
     fn draw_overlay_confirmation(&mut self, frame: &mut Frame, dialog: Dialog) {
         self.buttons.clear();
         self.panel.sliders.clear();
@@ -592,7 +604,9 @@ impl Ui {
 
         let cursor = self.menu.local_point(false, self.cursor);
         let hover = (!self.menu.keyboard).then_some(cursor);
-        let focus = *self.panel.focus.get_or_insert(layout.cancel);
+        let quality = self.panel.hd_quality.is_some();
+        let default = if quality && self.settings.hd_art { layout.accept } else { layout.cancel };
+        let focus = *self.panel.focus.get_or_insert(default);
         let selected = if hover.is_some_and(|pt| contains(layout.accept, pt)) {
             layout.accept
         } else if hover.is_some_and(|pt| contains(layout.cancel, pt)) {
@@ -601,7 +615,7 @@ impl Ui {
             focus
         };
         for (rect, label, action, accept) in [
-            (layout.cancel, "取消", dialog.no, false),
+            (layout.cancel, if quality { "标准" } else { "取消" }, dialog.no, false),
             (layout.accept, dialog.accept, dialog.yes, true),
         ] {
             paper.button(
@@ -612,11 +626,11 @@ impl Ui {
                 accept && dialog.danger,
                 rect == selected,
             );
-            self.buttons.push(Button::named(
+            self.buttons.push(Button::captioned(
                 format!("confirm/{accept}"),
-                label,
                 rect,
                 action,
+                frame.text.last_mut().unwrap(),
             ));
         }
     }

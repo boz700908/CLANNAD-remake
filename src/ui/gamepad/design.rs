@@ -176,7 +176,7 @@ impl Ui {
             &art::XBOX
         };
         let placement = Placement::new(diagram.base.bounds, [125., 298., 548., 221.]);
-        let pointer = if self.menu.pointer_ready() && self.panel.reset.is_none() {
+        let pointer = if self.menu.pointer_ready() && !self.panel.overlay_open() {
             self.menu.local_point(false, self.cursor)
         } else {
             (-1., -1.)

@@ -598,7 +598,7 @@ impl Ui {
             self.pause_pointer_moved(pointer);
             self.choice_pointer_moved(pointer);
             self.hover_font_result(pointer);
-            if self.panel.reset.is_none() {
+            if !self.panel.overlay_open() {
                 self.panel.focus = None;
             }
         }

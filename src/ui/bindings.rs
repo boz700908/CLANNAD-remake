@@ -52,7 +52,7 @@ impl Ui {
     }
 
     pub(super) fn edit_binding(&mut self, action: BindingAction) {
-        if self.view != View::Settings || self.settings_tab != 4 || self.panel.reset.is_some() {
+        if self.view != View::Settings || self.settings_tab != 4 || self.panel.overlay_open() {
             return;
         }
         match action {

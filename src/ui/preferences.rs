@@ -332,7 +332,7 @@ impl Ui {
             }
         } else if self.view == View::Settings
             && self.settings_tab == 3
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && self.menu.pointer_ready()
         {
             self.perform(Action::ScrollVoice(if y > 0. { -38. } else { 38. }));

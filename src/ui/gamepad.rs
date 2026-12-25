@@ -51,7 +51,7 @@ impl Ui {
             || self.controller.pending.is_some()
             || self.inputs.edit.is_some()
             || self.panel.dragging.is_some()
-            || self.panel.reset.is_some()
+            || self.panel.overlay_open()
     }
     pub(super) fn controller_back_hint(&self) -> Option<&'static str> {
         self.controller.presentation.gamepad.then(|| {
@@ -262,7 +262,7 @@ impl Ui {
                     return Signal::None;
                 }
                 if self.view == View::Settings
-                    && self.panel.reset.is_none()
+                    && !self.panel.overlay_open()
                     && !self.settings_design.page.ready()
                     && action == Pad::Confirm
                 {
@@ -325,7 +325,7 @@ impl Ui {
                         )));
                     }
                     Pad::Backlog | Pad::Replay
-                        if self.view == View::Settings && self.panel.reset.is_none() =>
+                        if self.view == View::Settings && !self.panel.overlay_open() =>
                     {
                         let tabs = [0, 5, 1, 2, 3, 4];
                         let at = tabs
@@ -368,7 +368,7 @@ impl Ui {
                     }
                 }
                 if self.view == View::Settings
-                    && self.panel.reset.is_none()
+                    && !self.panel.overlay_open()
                     && !self.settings_design.page.ready()
                 {
                     return Signal::None;

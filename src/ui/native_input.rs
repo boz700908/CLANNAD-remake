@@ -62,7 +62,7 @@ impl Ui {
     fn native_input_context(&self, action: &Action) -> bool {
         let fonts = (self.view == View::Fonts
             || (self.view == View::Settings && self.settings_tab == 5))
-            && self.panel.reset.is_none()
+            && !self.panel.overlay_open()
             && self.font_color_picker.is_none();
         match action {
             Action::Timeline(super::timeline::Control::Search | super::timeline::Control::SearchIcon) =>
@@ -597,6 +597,30 @@ fn platform_open(id: u64, dialog: Dialog) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quality_overlay_rejects_old_font_field_requests() {
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-hd-owner");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
+        ui.frame();
+        assert!(ui.native_input_spec(&Action::FontSizeInput).is_some());
+        assert!(ui.native_input_spec(&Action::FontSearch).is_some());
+        // A field request already queued by another input route must not gain
+        // native ownership once a newer settings overlay owns the foreground.
+        ui.panel.hd_quality = Some(super::super::hd_row::Tier::Double);
+        for action in [Action::FontSizeInput, Action::FontSearch] {
+            assert!(ui.native_input_spec(&action).is_none());
+            ui.perform(action);
+            assert!(!ui.native_window_active());
+        }
+        assert!(!ui.font_search_active());
+        assert!(ui.panel.hd_quality.is_some());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
     use super::*;
     #[test]
     fn native_input_errors_stay_visible_and_are_read_after_the_restored_focus() {

@@ -516,7 +516,7 @@ impl Ui {
         let info = format!("{current}{} 发布", item.published_at);
         let notes = if kind != Kind::Game {
             vec![format!("本版共 {} 个 ZIP 文件，合计约 {:.1} GB。",item.parts,item.bytes as f64/1e9),
-              "下载同一倍率、同一版本的全部分包，然后在「环境设置 → 显示与画面 → 高清素材」中一起选择并导入。".into(),
+              "将高清包解压到游戏文稿的 assets/art-upscaled 目录，重启后在「显示与画面 → 素材清晰度」中选择高清。".into(),
               "高清素材为可选内容，使用标准画质即可正常游玩。".into()]
         } else if item.notes.is_empty() && !need {
             vec!["当前游戏无需更新。".into()]

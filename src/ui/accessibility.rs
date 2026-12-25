@@ -337,6 +337,79 @@ impl State {
 #[cfg(all(test, feature = "accessibility"))]
 mod tests {
     #[test]
+    fn accessibility_hd_quality_reuses_screen_captions_and_isolates_its_current_choice() {
+        let (mut ui, path) = temporary_ui("a11y-hd-quality");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(0));
+        ui.menu.tick(1000, false);
+        ui.settings.original_art = false;
+        for tier in [hd_row::Tier::Double, hd_row::Tier::Quad, hd_row::Tier::Mixed] {
+            for enabled in [false, true] {
+                ui.settings.hd_art = enabled;
+                ui.buttons.clear();
+                ui.panel.sliders.clear();
+                let mut entry = Frame::default();
+                entry.text("hd_art_label", "素材清晰度", [100., 240., 180., 40.], 18., [255; 4]);
+                ui.draw_hd_entry(&mut entry, 240., tier);
+                ui.accessibility_frame(&mut entry);
+                let target = ui.accessibility.targets().iter()
+                    .find(|target| target.id == "settings/hd_quality").unwrap();
+                for text in &entry.text {
+                    assert_eq!(text.accessible_owner.as_deref(), Some(target.id.as_str()));
+                    assert!(target.name.contains(&text.value), "{}", text.value);
+                }
+                assert_eq!(ui.accessibility.targets().len(), 1);
+
+                ui.accessibility_request_focus("confirm/true".into());
+                ui.panel.hd_quality = Some(tier);
+                ui.panel.focus = None;
+                let modal = ui.frame();
+                assert!(modal.accessible_modal_start.is_some());
+                assert_eq!(ui.accessibility.targets().len(), 2);
+                assert!(ui.accessibility.targets().iter()
+                    .all(|target| matches!(target.action, Action::SetHd(_))));
+                let expected = format!("confirm/{enabled}");
+                assert_eq!(ui.accessibility.navigation_focus(), Some(expected.as_str()));
+                for target in ui.accessibility.targets() {
+                    let Action::SetHd(high) = target.action else { unreachable!() };
+                    assert!(target.name.ends_with(if high == enabled { "，已选中" } else { "，未选中" }));
+                    let caption = modal.text.iter()
+                        .find(|text| text.accessible_owner.as_deref() == Some(target.id.as_str())).unwrap();
+                    assert!(target.name.starts_with(&caption.value));
+                }
+                assert!(ui.accessibility.page_notice.contains("素材清晰度"));
+                assert!(ui.accessibility.page_notice.contains("没有对应高清图片时，将使用标准素材。"));
+                ui.perform(Action::SettingsTab(5));
+                ui.perform(Action::FontSizeInput);
+                assert_eq!(ui.settings_tab, 0);
+                assert!(!ui.native_window_active());
+                ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
+                assert_ne!(ui.accessibility.navigation_focus(), Some(expected.as_str()));
+                ui.key_pressed(&Key::Named(NamedKey::ArrowUp));
+                assert_eq!(ui.accessibility.navigation_focus(), Some(expected.as_str()));
+                ui.key_pressed(&Key::Named(NamedKey::Enter));
+                assert!(!ui.panel.overlay_open());
+                assert_eq!(ui.settings.hd_art, enabled);
+
+                ui.panel.hd_quality = Some(tier);
+                ui.panel.focus = None;
+                ui.frame();
+                ui.perform(Action::SetHd(enabled));
+                // Do not insert an underlying frame: two different overlays may
+                // replace each other before the next render, while reusing IDs.
+                ui.perform(Action::RequestReset(settings_input::ResetScope::Page(0)));
+                ui.frame();
+                assert_eq!(ui.accessibility.navigation_focus(), Some("confirm/false"));
+                ui.key_pressed(&Key::Named(NamedKey::Enter));
+                assert!(!ui.panel.overlay_open());
+                assert_eq!(ui.settings.hd_art, enabled);
+            }
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn accessibility_scope_requests_do_not_reuse_old_controls_or_override_safe_dialog_focus() {
         let (mut ui, path) = temporary_ui("a11y-scope-request-ownership");
         ui.settings.no_window_animation = true;
@@ -635,20 +708,20 @@ mod tests {
         );
         ui.perform(Action::Open(View::LegacyImport));
         ui.perform(Action::LegacyImport(legacy_import::Control::Import));
-        ui.frame();
+        let import_frame = ui.frame();
         assert!(!ui.accessibility.targets.iter().any(|t| matches!(
             t.id.as_str(),
             "screen/text/import.source" | "screen/text/import.path"
         )));
-        assert!(
-            ui.accessibility
-                .targets
-                .iter()
-                .find(|t| t.id == "import/source")
-                .unwrap()
-                .name
-                .contains("输入或粘贴")
-        );
+        let source = ui.accessibility.targets.iter()
+            .find(|target| target.id == "import/source").unwrap();
+        let captions: Vec<_> = import_frame.text.iter()
+            .filter(|text| text.accessible_owner.as_deref() == Some("import/source"))
+            .collect();
+        assert_eq!(captions.len(), 2, "the field title and displayed value must share one focus stop");
+        for caption in captions {
+            assert!(source.name.contains(&caption.value), "visible field text was omitted: {}", caption.value);
+        }
         ui.perform(Action::Open(View::Continue));
         ui.frame();
         for target in ui
@@ -3675,7 +3748,7 @@ impl Ui {
                 targets.push(status);
             }
         }
-        if !modal && self.view == View::Settings && self.settings_tab == 3 && self.panel.reset.is_none() {
+        if !modal && self.view == View::Settings && self.settings_tab == 3 && !self.panel.overlay_open() {
             for (i, character) in crate::audio::VOICE_CHARACTERS.iter().enumerate() {
                 if !targets
                     .iter()
@@ -3975,6 +4048,11 @@ impl Ui {
             }
         }
         let update_focus = self.accessibility_updates_control();
+        let confirmation_default = if self.panel.hd_quality.is_some() && self.settings.hd_art {
+            "confirm/true"
+        } else {
+            "confirm/false"
+        };
         let a = &mut self.accessibility;
         let old_index = a
             .targets
@@ -4024,11 +4102,11 @@ impl Ui {
                 a.focus = self.timeline.accessible_list_focus();
             }
             if a.scope.ends_with("/confirm") {
-                // Select the safe action explicitly: visual ordering may put
-                // the affirmative button first, especially in settings.
+                // Ordinary confirmations enter on their safe action. Quality
+                // selection enters on the current value, as the visible dialog does.
                 a.focus = targets
                     .iter()
-                    .find(|target| target.id == "confirm/false")
+                    .find(|target| target.id == confirmation_default)
                     .map(|target| target.id.clone());
             }
             if a.retain_next_scope_notice {
@@ -4203,6 +4281,9 @@ impl Ui {
         }
         if self.view == View::Settings {
             scope.push_str(&format!("/{}", self.settings_tab));
+            if self.panel.hd_quality.is_some() {
+                scope.push_str("/hd-quality");
+            }
             if self.controller_swap_pending() {
                 scope.push_str("/controller-conflict");
             }
@@ -5073,6 +5154,10 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::SetHd(high) => format!(
+                "{name}，{}",
+                if self.settings.hd_art == *high { "已选中" } else { "未选中" }
+            ),
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {

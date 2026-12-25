@@ -34,6 +34,7 @@ mod credits;
 mod diagnostics;
 mod extras;
 mod fonts;
+mod hd_row;
 mod hill;
 mod history;
 mod legacy_import;
@@ -129,6 +130,8 @@ pub enum Action {
     CloseFontColor,
     FontColorPreset([u8; 3]),
     Ignore,
+    OpenHd,
+    SetHd(bool),
     SettingsTab(usize),
     Setting(settings::SettingChange),
     SelectVoice(usize),
@@ -889,6 +892,20 @@ impl Ui {
             }
             return Signal::None;
         }
+        if self.panel.hd_quality.is_some() {
+            let high = match action {
+                Action::SetHd(high) => high,
+                Action::Back | Action::ReturnFromSettings => self.settings.hd_art,
+                _ => return Signal::None,
+            };
+            self.panel.hd_quality = None;
+            self.panel.focus = None;
+            self.buttons.clear();
+            if high != self.settings.hd_art {
+                return self.change_setting(settings::SettingChange::HdArt);
+            }
+            return Signal::None;
+        }
         if self.updates.open() {
             match action {
                 Action::Update(control) => self.update_control(control),
@@ -1277,7 +1294,8 @@ impl Ui {
                     self.save_font_preferences();
                 }
             }
-            Action::Ignore => {}
+            Action::OpenHd => self.open_hd_quality(),
+            Action::Ignore | Action::SetHd(_) => {}
             Action::SettingsTab(tab) => {
                 self.inputs.edit = None;
                 let tab = tab.min(5);

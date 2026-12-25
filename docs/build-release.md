@@ -18,7 +18,7 @@ python packaging/android/build.py --profile android --release-key
 python packaging/android/build.py --profile android --accessibility --release-key
 ```
 
-Linux、macOS、iOS 和 Switch 保留各分支的原生工具链与打包脚本。CI 的 `Accessibility contracts` 工作流会先执行 `cargo fix --bin clannad-remake -p clannad-remake`，再运行共享无障碍测试；原生工作流负责目标平台的窗口、音频、触摸、手柄、震动和签名检查。Switch 的 TTS 无声是已知例外。
+Linux、macOS、iOS 和 Switch 保留各分支的原生工具链与打包脚本。CI 的 `Accessibility contracts` 工作流会执行 `cargo fix --bin clannad-remake -p clannad-remake` 和共享无障碍测试。iOS 主机依赖、Xcode/SDK 检查、与 CI 相同的环境变量、默认 Cargo 输出目录限制和两版打包命令见 [iPad 构建指南](../packaging/ios/README.md)。iOS 原生工作流会实际编译 Rust 并链接 UIKit 宿主，但不签名、不上传缺少媒体的测试 IPA；真实设备的朗读、触摸、原生窗口、音效及震动仍须单独验证。Switch 的 TTS 无声是已知例外。
 
 ## 输入与系统对话框
 
@@ -26,4 +26,4 @@ Linux、macOS、iOS 和 Switch 保留各分支的原生工具链与打包脚本�
 
 ## 发行检查
 
-发布前必须核对：普通版和无障碍版的版本号、application ID/程序名、包内目录和存档路径相同；附件名是唯一的；Windows ZIP 结构、Android v2/v3/v4 签名、CMS、16 KiB 对齐、Tolk 配置字节和原生资源哈希均通过；六分支 CI 和本地全页面回归无失败。草稿发行版只能在这些检查完成后删除，正式标签使用 `v2.2.0`。
+发布前必须核对：普通版和无障碍版的版本号、application ID/程序名、包内目录和存档路径相同；附件名是唯一的；Windows ZIP 结构、Android v2/v3/v4 签名、CMS、16 KiB 对齐、Tolk 配置字节和原生资源哈希均通过；六分支 CI 和本地全页面回归无失败。草稿发行版只能在这些检查完成后删除，正式标签使用 `v` 加六个分支一致的 `Cargo.toml` 版本号。

@@ -379,7 +379,7 @@ impl Ui {
             (None | Some(Pane::Menu), Check)
                 if self.view == View::Settings
                     && self.settings_tab == 4
-                    && self.panel.reset.is_none()
+                    && !self.panel.overlay_open()
                     && self.inputs.edit.is_none()
                     && self.panel.dragging.is_none() =>
             {
