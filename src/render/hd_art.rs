@@ -1,4 +1,5 @@
 //! Optional artwork overrides. The bundled artwork still defines layout and UVs.
+pub(crate) mod patch;
 use anyhow::{Result, ensure};
 use image::{ImageDecoder, RgbaImage, codecs::webp::WebPDecoder};
 use serde::Deserialize;
@@ -18,6 +19,8 @@ static INSTALLED: LazyLock<Option<Pack>> = LazyLock::new(find_pack);
 
 #[derive(Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    release_version: Option<String>,
     format_version: u32,
     pack_id: String,
     scale: u32,
@@ -47,11 +50,26 @@ pub(super) struct Candidates {
 }
 
 pub(super) struct Pack {
+    release_version: Option<String>,
     lower: Option<Box<Pack>>,
+    lower_in_use: bool,
     root: PathBuf,
     scale: u32,
     entries: Vec<Entry>,
     sources: HashMap<String, usize>,
+}
+
+// None means absent. An empty version belongs to an older, undated pack.
+pub(crate) fn installed_version(scale: u32) -> Option<String> {
+    let pack = installed()?;
+    let pack = if pack.scale == scale {
+        &*pack
+    } else if pack.lower_in_use {
+        pack.lower.as_deref().filter(|lower| lower.scale == scale)?
+    } else {
+        return None;
+    };
+    Some(pack.release_version.clone().unwrap_or_default())
 }
 
 pub(crate) fn available() -> bool {
@@ -86,6 +104,14 @@ impl Pack {
         };
         let lower = read(2);
         if let Some(mut pack) = read(4) {
+            // Keep covered 2× files for decode fallback, but don't prompt for
+            // their updates unless at least one is used in normal rendering.
+            pack.lower_in_use = lower.as_ref().is_some_and(|low| {
+                low.sources.iter().any(|(source, &index)| {
+                    low.scale(index) == 2
+                        && pack.sources.get(source).is_none_or(|&i| pack.scale(i) < 2)
+                })
+            });
             pack.lower = lower.map(Box::new);
             Some(pack)
         } else {
@@ -128,7 +154,9 @@ impl Pack {
         );
         Ok(Self {
             lower: None,
+            lower_in_use: false,
             scale: manifest.scale,
+            release_version: manifest.release_version,
             root,
             entries,
             sources,
@@ -317,12 +345,19 @@ mod layered_tests {
         write(2, 2);
         assert_eq!(read("portrait", b"original"), Some((2, 2)));
         write(4, 4);
+        assert!(Pack::layers(root.clone()).unwrap().lower_in_use);
         assert_eq!(read("portrait", b"original"), Some((4, 4)));
         assert_eq!(read("other", b"original"), Some((2, 2)));
+        let path = root.join("2x/manifest.json");
+        let mut lower: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        lower["source_map"].as_object_mut().unwrap().remove("other");
+        fs::write(path, lower.to_string()).unwrap();
+        assert!(!Pack::layers(root.clone()).unwrap().lower_in_use);
         assert_eq!(read("portrait", b"changed"), None);
         fs::write(root.join("4x/portrait.webp"), b"broken").unwrap();
         assert_eq!(read("portrait", b"original"), Some((2, 2)));
         write(4, 1);
+        assert!(Pack::layers(root.clone()).unwrap().lower_in_use);
         assert_eq!(read("portrait", b"original"), Some((2, 2)));
         fs::remove_dir_all(root).unwrap();
     }

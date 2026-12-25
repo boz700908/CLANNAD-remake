@@ -14,19 +14,19 @@
     ],
     "mode": "RGBA",
     "alpha": true,
-    "sha256": "830e6dc58e898bd0b42be11219f1c194c94f0368b410368df596e7bd06d16934",
+    "sha256": "9f3f9c4e9cefcf090b8e6f02da378118d67403885b5d5d5e04b9ae6e7784099b",
     "opaque_bounds": [
-      396,
-      14,
+      390,
+      17,
       1077,
       1086
     ],
-    "revision": "nagisa-school-shoulders-v1",
+    "revision": "nagisa-school-soft-crown-masters-v1",
     "screen_top": 82.0,
     "screen_bottom": 720.0,
     "status": "adopted",
-    "previous_sha256": "8b00f8fef515c7ed65991841754e548950cf028eaa6b045627ff01fca0b12a24",
-    "previous_revision": "nagisa-cgng13z-cgng15z-minimax-recolor-v2",
+    "previous_sha256": "a36e8a70d8b9c99f272834f2f9404f4d6965bf0c139b538a4b85a45a05b17574",
+    "previous_revision": "nagisa-school-13z-minimax-line-v1",
     "generator": "canonical sprite reuse",
     "generated_source": "assets/art/chapter-two/CGNG13Z.png",
     "references": [
@@ -36,7 +36,7 @@
       {
         "role": "同一表情的现用立绘，沿用通用光照",
         "path": "assets/art/chapter-two/CGNG13Z.png",
-        "sha256": "830e6dc58e898bd0b42be11219f1c194c94f0368b410368df596e7bd06d16934"
+        "sha256": "9f3f9c4e9cefcf090b8e6f02da378118d67403885b5d5d5e04b9ae6e7784099b"
       }
     ]
   },
@@ -55,19 +55,19 @@
     ],
     "mode": "RGBA",
     "alpha": true,
-    "sha256": "f7edb9740975cfc8d90c734e3b9dc1d4e0a4b605053d3cec071719531eca25c7",
+    "sha256": "951bf6e5be14aa550aaa3f77e1abb4c8e0265364e4547fcff8cafb874dfefd2e",
     "opaque_bounds": [
-      396,
-      14,
+      390,
+      17,
       1077,
       1086
     ],
-    "revision": "nagisa-school-expressions-v1",
+    "revision": "nagisa-school-soft-crown-expressions-v1",
     "screen_top": 82.0,
     "screen_bottom": 720.0,
     "status": "adopted",
-    "previous_sha256": "cb24a029e45a09995afbccfbb92bf31eb8ca15da24d50ceda16d78360e8a62f0",
-    "previous_revision": "nagisa-cgng16-cgng22-minimax-recolor-v2",
+    "previous_sha256": "a6bb4f05b8756f166d96450c778670218463180a5ac3de8a20aeb3374cf1c7a0",
+    "previous_revision": "nagisa-school-chestnut-expressions-v1",
     "generator": "canonical sprite reuse",
     "generated_source": "assets/art/chapter-two/CGNG16Z.png",
     "references": [
@@ -77,7 +77,7 @@
       {
         "role": "同一表情的现用立绘，沿用通用光照",
         "path": "assets/art/chapter-two/CGNG16Z.png",
-        "sha256": "f7edb9740975cfc8d90c734e3b9dc1d4e0a4b605053d3cec071719531eca25c7"
+        "sha256": "951bf6e5be14aa550aaa3f77e1abb4c8e0265364e4547fcff8cafb874dfefd2e"
       }
     ]
   },
@@ -96,19 +96,19 @@
     ],
     "mode": "RGBA",
     "alpha": true,
-    "sha256": "22a38018aadda56df8b9f160ec882c348f54ae13daee872a3579c9f507ecee4a",
+    "sha256": "4f6ac38d757742c1352e2398fe1fbdb7e9801f4f61ef31395ce306dc5a4c1f9e",
     "opaque_bounds": [
-      400,
-      63,
-      1051,
+      394,
+      62,
+      1055,
       1086
     ],
-    "revision": "nagisa-school-expressions-v1",
+    "revision": "nagisa-school-soft-crown-expressions-v1",
     "screen_top": 84.75,
     "screen_bottom": 720.0,
     "status": "adopted",
-    "previous_sha256": "c2c71afc2e150b2147d6466da777c81c716bff9f85b6f4be655d0826bcb414d1",
-    "previous_revision": "nagisa-cgng16-cgng22-minimax-recolor-v2",
+    "previous_sha256": "d1b8de9e0cb367669b442e8ea716235d0a1a4070bbee47d0e5935eb584531b53",
+    "previous_revision": "nagisa-school-chestnut-front-expressions-v2",
     "generator": "canonical sprite reuse",
     "generated_source": "assets/art/april16-18/CGNG16.png",
     "references": [
@@ -118,7 +118,7 @@
       {
         "role": "同一表情的现用立绘，沿用通用光照",
         "path": "assets/art/april16-18/CGNG16.png",
-        "sha256": "22a38018aadda56df8b9f160ec882c348f54ae13daee872a3579c9f507ecee4a"
+        "sha256": "4f6ac38d757742c1352e2398fe1fbdb7e9801f4f61ef31395ce306dc5a4c1f9e"
       }
     ]
   },
@@ -137,19 +137,19 @@
     ],
     "mode": "RGBA",
     "alpha": true,
-    "sha256": "733aba79e25a67a1290b9fbe59641d4b30a453d8726ebbf60f1226fada19242b",
+    "sha256": "8512d2209b2c868b414652f54eb5112c306c89990370e0b2a6421151dc604311",
     "opaque_bounds": [
-      396,
-      14,
+      390,
+      17,
       1077,
       1086
     ],
-    "revision": "nagisa-school-expressions-v1",
+    "revision": "nagisa-school-soft-crown-expressions-v1",
     "screen_top": 82.0,
     "screen_bottom": 720.0,
     "status": "adopted",
-    "previous_sha256": "9b3c70be45c8336ab4d309979af6d2edd994c175bf5cec16c0455aee7c431188",
-    "previous_revision": "nagisa-cgng16-cgng22-minimax-recolor-v2",
+    "previous_sha256": "f0139afd212081dd0633c3096d00ee25628b3ae8819081268d8aca5fdce5ff60",
+    "previous_revision": "nagisa-school-chestnut-expressions-v1",
     "generator": "canonical sprite reuse",
     "generated_source": "assets/art/chapter-two/CGNG17Z.png",
     "references": [
@@ -159,7 +159,7 @@
       {
         "role": "同一表情的现用立绘，沿用通用光照",
         "path": "assets/art/chapter-two/CGNG17Z.png",
-        "sha256": "733aba79e25a67a1290b9fbe59641d4b30a453d8726ebbf60f1226fada19242b"
+        "sha256": "8512d2209b2c868b414652f54eb5112c306c89990370e0b2a6421151dc604311"
       }
     ]
   },
@@ -178,19 +178,19 @@
     ],
     "mode": "RGBA",
     "alpha": true,
-    "sha256": "7ced7e4819e6e193e5bc525fa3fff1eb7a5b4577b44adcb4c9bbddcbd123dd0d",
+    "sha256": "5be1eee3d0ac55d857b50851f9703c00a4bc39897214e351cfd4fa26a21b7900",
     "opaque_bounds": [
-      138,
-      60,
+      133,
+      59,
       995,
       1491
     ],
-    "revision": "nagisa-school-expressions-v1",
+    "revision": "nagisa-school-soft-crown-expressions-v1",
     "screen_top": 55.0,
     "screen_bottom": 720.0,
     "status": "adopted",
-    "previous_sha256": "aa478d1f404adbc09220bf44cb802362d448e8694f2d7ec293908255d9408f15",
-    "previous_revision": "nagisa-cgng22z-cgng36-minimax-recolor-v2",
+    "previous_sha256": "fdbe4f660dce0f10288e389899273d9a8b569c6915a0254b3a3604e6ae58f52f",
+    "previous_revision": "nagisa-school-chestnut-expressions-v1",
     "generator": "canonical sprite reuse",
     "generated_source": "assets/art/chapter-two/CGNG31.png",
     "references": [
@@ -200,7 +200,7 @@
       {
         "role": "同一表情的现用立绘，沿用通用光照",
         "path": "assets/art/chapter-two/CGNG31.png",
-        "sha256": "7ced7e4819e6e193e5bc525fa3fff1eb7a5b4577b44adcb4c9bbddcbd123dd0d"
+        "sha256": "5be1eee3d0ac55d857b50851f9703c00a4bc39897214e351cfd4fa26a21b7900"
       }
     ]
   },
@@ -219,19 +219,19 @@
     ],
     "mode": "RGBA",
     "alpha": true,
-    "sha256": "5e0dc87c65a50e192882ed0bf88c5b23542c5032dc2280a0fed1402b374c44e9",
+    "sha256": "44eaf4741b9323ffb7c039af654255318a64567fd11951f99627b368ac0e7fa0",
     "opaque_bounds": [
-      138,
-      60,
+      133,
+      59,
       995,
       1491
     ],
-    "revision": "nagisa-school-expressions-v1",
+    "revision": "nagisa-school-soft-crown-expressions-v1",
     "screen_top": 55.0,
     "screen_bottom": 720.0,
     "status": "adopted",
-    "previous_sha256": "9729b77da1f1bb9b409a979f2599503aaf4bf83df6639c704c26fb45397eb888",
-    "previous_revision": "nagisa-cgng22z-cgng36-minimax-recolor-v2",
+    "previous_sha256": "493c7f846ec84a311385beb397756f3b0e369bc909ce7f0fc42604fcde43ed54",
+    "previous_revision": "nagisa-school-chestnut-expressions-v1",
     "generator": "canonical sprite reuse",
     "generated_source": "assets/art/chapter-two/CGNG33.png",
     "references": [
@@ -241,7 +241,7 @@
       {
         "role": "同一表情的现用立绘，沿用通用光照",
         "path": "assets/art/chapter-two/CGNG33.png",
-        "sha256": "5e0dc87c65a50e192882ed0bf88c5b23542c5032dc2280a0fed1402b374c44e9"
+        "sha256": "44eaf4741b9323ffb7c039af654255318a64567fd11951f99627b368ac0e7fa0"
       }
     ]
   }

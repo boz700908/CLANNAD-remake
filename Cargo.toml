@@ -25,6 +25,7 @@ pollster = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 clannad-legacy = { path = "src/legacy" }
 unicode-segmentation = "1"
 winit = "0.30.13"
@@ -51,6 +52,12 @@ rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 arboard = { version = "3.7", default-features = false }
+rfd = { version = "0.18", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects", "Win32_Security"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = { version = "0.18", default-features = false }
+rustix = { version = "1", features = ["fs"] }
 
 [build-dependencies]
 sha2 = "0.10"

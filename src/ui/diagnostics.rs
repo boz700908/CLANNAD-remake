@@ -134,7 +134,16 @@ impl Ui {
     }
 
     pub fn mouse_pressed(&mut self, button: MouseButton) {
+        if self.accessibility_input_blocked() { return; }
         self.accessibility_note_input();
+        if let Some(editor) = &mut self.art_editor {
+            if button == MouseButton::Left { editor.press(self.cursor); }
+            return;
+        }
+        if button == MouseButton::Left && self.press_update_scroll() { return; }
+        if button == MouseButton::Left {
+            self.reading.consumed_press = false;
+        }
         if self.is_fast_forwarding() {
             self.stop_skipping();
             self.inputs.skip_clicks.insert(button);
@@ -142,6 +151,10 @@ impl Ui {
         }
         // A release can be lost when the window loses focus.
         self.inputs.skip_clicks.remove(&button);
+        if button == MouseButton::Left && self.reading_press() {
+            self.reading.consumed_press = true;
+            return;
+        }
         if button == MouseButton::Left && self.view == View::Timeline {
             self.timeline.press(self.cursor);
             return;
@@ -204,6 +217,13 @@ impl Ui {
         report: bool,
         output: impl FnOnce() -> W,
     ) -> Signal {
+        if self.accessibility_input_blocked() { return Signal::None; }
+        if button == MouseButton::Left && self.art_editor.as_mut().is_some_and(|editor| editor.end_drag()) {
+            return Signal::None;
+        }
+        if button == MouseButton::Left && self.updates.end_drag() {
+            return Signal::None;
+        }
         let skip_click = self.inputs.skip_clicks.remove(&button);
         if !skip_click
             && button == MouseButton::Left
@@ -247,6 +267,7 @@ impl Ui {
         let input = crate::bindings::mouse(button);
         let action = match button {
             _ if skip_click => None,
+            MouseButton::Left if std::mem::take(&mut self.reading.consumed_press) => Some(Action::Ignore),
             MouseButton::Left if archive_dragged || music_dragged || gallery_compared => None,
             MouseButton::Left if slider_released => slider_target.map(Action::Slider),
             MouseButton::Left if self.view == View::Title && !self.title.ready() => {
@@ -268,8 +289,15 @@ impl Ui {
                 }
             }
             _ if hit.is_some() => hit,
+            MouseButton::Right if self.updates.open() || self.art_editor.is_some() => Some(Action::Back),
             _ if self.view == View::Play => match input.and_then(|i| self.mapped_action(i)) {
                 Some(Action::ToggleDialogue) => None, // Already handled on press.
+                Some(Action::Advance)
+                    if button == MouseButton::Left && self.settings.clean_reading
+                        && self.automatic && !self.hidden && self.director.choice_options().is_empty() =>
+                {
+                    Some(Action::Auto)
+                }
                 Some(Action::Advance)
                     if button != MouseButton::Left
                         && !self.director.choice_options().is_empty() =>
@@ -498,7 +526,8 @@ impl Ui {
                 out,
                 "  chapter={} date_badge_visible={} flags={:?} choice_count={} review_mode={} shake={:?}",
                 director.state.date,
-                self.settings.show_date && director.state.date_visible(),
+                self.settings.show_date && director.state.date_visible() && !self.hidden
+                    && self.reading.toolbar_amount(self.settings.clean_reading) > 0.,
                 director.state.flags,
                 director.choice_options().len(),
                 self.review_mode,
@@ -705,7 +734,8 @@ impl Ui {
             } else {
                 "unavailable"
             },
-            director.state.music.resource.as_deref().unwrap_or("none"),
+            director.state.music.resource.as_deref()
+                .filter(|_| !director.state.music.stopped(now)).unwrap_or("none"),
             director.state.music.gain(now)
         );
         let tracks = self.audio.diagnostics();
@@ -734,7 +764,7 @@ impl Ui {
                     out,
                     "  audio {channel} id={} asset={} original={} state={} position_ms={} volume={:.3}",
                     track.id,
-                    track.asset,
+                    track.source_path(),
                     logger
                         .audio_sources
                         .get(&track.asset)
@@ -981,22 +1011,21 @@ mod tests {
             .as_deref()
             .or(ui.engine.node().voice.as_deref())
             .unwrap();
-        let asset = ui
+        let track = ui
             .audio
             .diagnostics()
             .into_iter()
             .find(|track| track.channel == "voice" && track.id == clip)
-            .expect("actual current voice track")
-            .asset;
+            .expect("actual current voice track");
         assert!(
-            text.contains("voice_id=041400020") && text.contains(&asset),
+            text.contains("voice_id=041400020") && text.contains(track.source_path()),
             "{text}"
         );
         assert!(text.contains("result=text_revealed"));
         let original = ui
             .diagnostics
             .audio_sources
-            .get(&asset)
+            .get(&track.asset)
             .map(String::as_str)
             .unwrap_or("unknown");
         assert!(text.contains(&format!("original={original} state=unavailable")));

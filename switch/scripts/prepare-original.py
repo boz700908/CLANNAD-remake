@@ -91,8 +91,13 @@ def prepare(game, dest, required):
             shutil.copyfile(path, target)
         exe = game / "SiglusEngine_Steam.exe"
         save_dirs = [game / name for name in ("savedata_zh", "SAVEDATA")]
-        if exe.is_file() and any((folder / "global.sav").is_file() for folder in save_dirs):
+        # A savedata_zh folder from a different device can be added later.
+        if exe.is_file():
             shutil.copyfile(exe, staging / exe.name)
+            # Only the player's local export needs the scene version check.
+            scene = game / "SceneZH.pck"
+            if scene.is_file():
+                shutil.copyfile(scene, staging / scene.name)
             for folder in save_dirs:
                 if not (folder / "global.sav").is_file():
                     continue

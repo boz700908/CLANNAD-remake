@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: ['**']
+    branches-ignore: [switch_platform, 'maintain/switch-pr-*']
     paths-ignore:
       - '**.[mM][dD]'
   workflow_call:

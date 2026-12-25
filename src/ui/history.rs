@@ -846,6 +846,10 @@ mod accessibility_tests {
             ui.history.mode = mode;
             ui.history.layout();
             ui.frame();
+            let language = ui.accessibility.targets().iter()
+                .find(|target| target.id == "history/languages").unwrap();
+            assert_eq!(language.name.matches(mode.label()).count(), 1,
+                "dropdown decoration must not repeat its selected value: {}", language.name);
             for index in [0, 7, 15] {
                 let target_id = format!("history/{index}/test-row-{index}/text");
                 ui.accessibility_select(target_id.clone(), true);

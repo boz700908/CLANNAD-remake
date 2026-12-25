@@ -4,7 +4,7 @@ use super::settings_design::{PORTRAITS, color};
 use super::settings_input::ResetScope;
 use super::{Action, Button, Frame, Rect, Signal, Ui, View, contains};
 use crate::audio::{VOICE_CHARACTERS, actor_group, voice_actor};
-mod paper;
+pub(super) mod paper;
 use clannad_remake::{
     assets::{self, Art},
     story::{Engine, Node},
@@ -176,10 +176,10 @@ struct Dialog {
     danger: bool,
 }
 
-struct Layout {
-    card: Rect,
-    cancel: Rect,
-    accept: Rect,
+pub(super) struct Layout {
+    pub(super) card: Rect,
+    pub(super) cancel: Rect,
+    pub(super) accept: Rect,
 }
 
 impl Dialog {
@@ -453,7 +453,7 @@ impl Ui {
                         "文本与字体",
                         "将恢复中文、日文和界面的默认文字样式，\n并切回仅中文模式。",
                     ),
-                    _ => ("系统", "键盘和鼠标将恢复默认分配。"),
+                    _ => ("系统", "键盘、鼠标和版本更新提醒将恢复默认。"),
                 };
                 (
                     format!("恢复「{name}」默认设置？"),

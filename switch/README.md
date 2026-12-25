@@ -92,6 +92,12 @@
 - **`.nro`**：存档在 `sdmc:/switch/clannad-remake/saves/`。
 - 崩溃信息始终写在 SD 卡 `sdmc:/switch/clannad-remake/fatal.txt` 和 `stderr.txt`。
 
+## 离线检查更新
+
+在电脑上下载[版本清单](https://raw.githubusercontent.com/MuRongxin/CLANNAD-remake/updates/updates.json)，放到 SD 卡的 `/switch/clannad-remake/updates.json`。打开「环境设置 → 系统 → 检查更新」即可读取，也可以在这里关闭启动时检查。刷新清单时需手动替换该文件。
+
+Switch 不联网检查。程序只比较清单中明确列出的 Switch 版本和有版本日期的已安装高清包。清单未列出 Switch 时，游戏版本显示为独立发布。缺少清单不影响游戏启动。
+
 ## 制作 NSP（推荐：用 CI 的 nsp-kit）
 
 CI 不接触任何主机密钥，也不上传原作资源。它产出一个 **`nsp-kit`**：已编译的程序（`exefs/main`、`main.npdm`）、`control/`（NACP 和各语言图标）、生成 data 文件夹所需的清单与脚本（`romfs-src/`）、`make-nsp.sh`、`make-data.sh`，以及从源码编译的 `hacbrewpack`（Linux x86-64 静态程序）。最终 NSP 在**你自己的电脑上**用**你自己的密钥**生成。

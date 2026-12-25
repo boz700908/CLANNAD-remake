@@ -434,7 +434,7 @@
       "output": "assets/art/may08/CGTM10GH.png",
       "reference": "reference/original/images/cgtm10gh/cgtm10gh.png",
       "alpha": true,
-      "prompt": "沿用 CGTM10G 的头部、眼镜及表情，配合 CGTM16H 的校服与抬手姿势。",
+      "prompt": "沿用 CGTM16H 的手势、衣袖和构图，保留 CGTM10GH 的眼镜及表情。",
       "reference_inputs": [
         {
           "path": "reference/original/images/cgtm10gh/cgtm10gh.png",
@@ -442,25 +442,25 @@
           "sha256": "634c3554f4738a2de6781cb98f3d7471fe58b8790f8b1a4363dd3fe0cd124356"
         },
         {
-          "path": "assets/art/may08/CGTM10G.png",
-          "sha256": "61b545999c0357e7916e427f5332ee6327472ec293d5bace49f6fb26c97de5f1",
-          "role": "眼镜与同编号表情"
+          "path": "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM10GH.png",
+          "sha256": "995c0765a588de0c7216d0c7c4e3ddf29941145922a6f9c187c17d67a46d9a82",
+          "role": "调整前的立绘，保留表情和眼镜"
         },
         {
           "path": "assets/art/april16-18/CGTM16H.png",
-          "sha256": "ed5c403deba97e02b4995cb43d6dc16c36581d54003ec6388985f64e377c8259",
-          "role": "校服手放胸前姿势"
+          "sha256": "4d283df4ba2bfb659ce6f4d26665dbe856ddb5edceafac83a0c931f821d105c3",
+          "role": "校服手放胸前标准图"
         }
       ],
-      "generator": "built-in image_gen + expression compositing",
+      "generator": "local expression compositing",
       "generated_source": "assets/art/may08/CGTM10GH.png",
       "size": [
         1448,
         1086
       ],
-      "sha256": "995c0765a588de0c7216d0c7c4e3ddf29941145922a6f9c187c17d67a46d9a82",
+      "sha256": "48484faffcec6fe014c7b2dfb9a6e2ae08152dfddbcb400ba55f065e03e05881",
       "opaque_bounds": [
-        260,
+        297,
         77,
         1236,
         1086
@@ -474,13 +474,14 @@
       "layout_reference": "CGTM10",
       "references": [
         "reference/original/images/cgtm10gh/cgtm10gh.png",
-        "assets/art/may08/CGTM10G.png",
+        "assets/art/style-trials/tomoyo-before-resting-hand-v1/CGTM10GH.png",
         "assets/art/april16-18/CGTM16H.png"
       ],
-      "previous_sha256": "3d2e9fd5f68bd629afff711e8f80406a082b1f6a47e976392561faea1d390308",
+      "previous_sha256": "995c0765a588de0c7216d0c7c4e3ddf29941145922a6f9c187c17d67a46d9a82",
       "mode": "RGBA",
-      "revision": "tomoyo-expression-10GH-v1",
-      "status": "adopted"
+      "revision": "tomoyo-expression-16H-v6",
+      "status": "adopted",
+      "previous_revision": "tomoyo-expression-10GH-v1"
     }
   ],
   "newly_generated_images": 12

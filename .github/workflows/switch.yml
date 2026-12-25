@@ -1,10 +1,6 @@
 name: Nintendo Switch homebrew
 on:
   workflow_dispatch:
-  push:
-    branches: [switch_platform, 'maintain/switch-pr-*']
-    paths-ignore:
-      - '**.[mM][dD]'
 permissions:
   contents: read
 concurrency:
@@ -61,7 +57,9 @@ jobs:
           file "$GITHUB_WORKSPACE/.ci-cache/hacbrewpack"
       - name: Build clannad-remake.nro and the NSP kit in devkitpro/devkita64
         run: |
+          # The runner owns the checkout. Trust only its mount in this container.
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
             -e CARGO_BUILD_JOBS=4 -e CARGO_TERM_COLOR=always \
             -e HACBREWPACK=/work/.ci-cache/hacbrewpack -e ASSET_COMMIT=${{ github.sha }} \
             -e CLANNAD_BUILD_COMMIT=${{ github.sha }} \

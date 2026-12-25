@@ -4,6 +4,18 @@ use std::{fs, io, path::Path};
 
 pub(super) const BRANCH_LIMIT: usize = 10;
 
+pub(super) fn slot_path(dir: &Path, slot: usize) -> PathBuf {
+    if slot == 0 {
+        dir.join("quick.json")
+    } else {
+        dir.join(format!("slot-{slot}.json"))
+    }
+}
+
+pub(super) fn resume_path_in(dir: &Path) -> PathBuf {
+    dir.join("resume.json")
+}
+
 struct Branch {
     serial: u64,
     gate: usize,
@@ -66,7 +78,7 @@ pub(super) fn branch_paths_in(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 impl Ui {
     pub(super) fn resume_path(&self) -> PathBuf {
-        self.save_dir.join("resume.json")
+        resume_path_in(&self.save_dir)
     }
 
     #[cfg(test)]

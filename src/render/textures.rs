@@ -3,7 +3,7 @@ use super::{
     PresentedArtwork, Quad, hd_art,
     ArtKey, original_art::Pack,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use image::RgbaImage;
 use std::{
     borrow::Cow,
@@ -80,7 +80,8 @@ impl HdCache {
     }
 
     fn key(&self, quad: &Quad) -> Option<HdKey> {
-        if self.edge == 0 || quad.original.is_some() || quad.standard_art || quad.thumbnail {
+        if self.edge == 0 || quad.original.is_some() || quad.standard_art || quad.thumbnail
+            || hd_art::patch::custom::changed(quad.texture) {
             return None;
         }
         Some(HdKey {
@@ -110,6 +111,7 @@ impl HdCache {
 }
 
 pub(super) struct TextureCache {
+    edit_preview: std::sync::Weak<RgbaImage>,
     picture_source: std::sync::Weak<crate::audio::sources::Sources>,
     movie: Option<crate::movie_stream::Playback>,
     movie_frame: Option<wgpu::BindGroup>,
@@ -122,6 +124,7 @@ pub(super) struct TextureCache {
     last_used: Vec<u64>,
     frame: u64,
     hd: Option<HdCache>,
+    patch: Option<Arc<hd_art::patch::Layer>>,
     thumbnails: thumbnails::Cache,
     scene: scene::Cache,
     /// The Switch: an ending-film texture uploaded black because its picture was not decoded
@@ -131,6 +134,10 @@ pub(super) struct TextureCache {
 }
 
 impl TextureCache {
+    pub(super) fn bind_snapshot(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> wgpu::BindGroup {
+        bind_texture(device, &self.layout, &self.sampler, texture)
+    }
+
     pub fn new(
         layout: wgpu::BindGroupLayout,
         sampler: wgpu::Sampler,
@@ -139,6 +146,7 @@ impl TextureCache {
     ) -> Result<Self> {
         let count = bytes.len();
         Ok(Self {
+            edit_preview: Default::default(),
             picture_source: Default::default(),
             movie: None,
             movie_frame: None,
@@ -151,6 +159,7 @@ impl TextureCache {
             groups: (0..count).map(|_| None).collect(),
             last_used: vec![0; count],
             frame: 0,
+            patch: hd_art::patch::active(),
             thumbnails: thumbnails::Cache::new()?,
             scene: scene::Cache::new(48 << 20)?,
             #[cfg(target_os = "horizon")]
@@ -161,6 +170,7 @@ impl TextureCache {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        edit_preview: &Option<Arc<RgbaImage>>,
         quads: &[Quad],
         dialog_portrait: Option<usize>,
         upcoming: &[ArtKey],
@@ -171,9 +181,21 @@ impl TextureCache {
         scale: f32,
     ) -> Result<bool> {
         self.frame += 1;
+        let preview = edit_preview.as_ref().map(Arc::downgrade).unwrap_or_default();
+        if !self.edit_preview.ptr_eq(&preview) {
+            self.groups[super::EDIT_PREVIEW_TEXTURE] = None;
+            self.edit_preview = preview;
+        }
         #[cfg(target_os = "horizon")]
         if let Some(index) = self.tv_placeholder.take() {
             self.groups[index] = None;
+        }
+        let patch = hd_art::patch::active();
+        if self.patch.as_ref().map(Arc::as_ptr) != patch.as_ref().map(Arc::as_ptr) {
+            self.thumbnails = thumbnails::Cache::new()?;
+            self.scene = scene::Cache::new(48 << 20)?;
+            self.groups.fill(None);
+            self.patch = patch;
         }
         self.thumbnails.prepare(device, queue, &self.layout, &self.sampler, quads, &self.bytes, self.frame);
         if let Some(hd) = &mut self.hd {
@@ -367,7 +389,9 @@ impl TextureCache {
                 self.groups[index] = Some(upload(device, queue, &self.layout, &self.sampler, &image));
                 continue;
             }
-            let image = if index == super::TITLE_LETTERS_TEXTURE {
+            let image = if index == super::EDIT_PREVIEW_TEXTURE {
+                Cow::Borrowed(edit_preview.as_deref().context("缺少美术预览")?)
+            } else if index == super::TITLE_LETTERS_TEXTURE {
                 Cow::Borrowed(&crate::title_lettering::ATLAS.image)
             } else if (super::TIMELINE_NAV_TEXTURE..super::TIMELINE_NAV_TEXTURE+3).contains(&index) {
                 Cow::Owned(crate::ui::timeline_navigation_texture(index-super::TIMELINE_NAV_TEXTURE))
@@ -513,6 +537,15 @@ fn upload(
         wgpu::util::TextureDataOrder::LayerMajor,
         image.as_raw(),
     );
+    bind_texture(device, layout, sampler, &texture)
+}
+
+fn bind_texture(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    texture: &wgpu::Texture,
+) -> wgpu::BindGroup {
     let view = texture.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("cached artwork"),

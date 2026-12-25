@@ -52,7 +52,7 @@ impl Ui {
     }
 
     pub(crate) fn type_font_size(&mut self, text: &str) {
-        if self.native_input.active() {return;}
+        if self.native_window_active() {return;}
         let digits: String = text.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
             return;

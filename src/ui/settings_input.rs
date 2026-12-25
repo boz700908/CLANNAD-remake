@@ -8,6 +8,7 @@ pub(super) const SLIDER_END_INSET: f32 = 8.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SliderTarget {
+    ArtComparison,
     FontSize(crate::fonts::FontTarget),
     FontColor(crate::fonts::FontTarget, crate::fonts::FontColor, usize),
     TextSpeed,
@@ -34,7 +35,7 @@ pub(super) struct PanelState {
     pub sliders: Vec<SliderHit>,
     pub dragging: Option<SliderHit>,
     pub reset: Option<ResetScope>,
-    shift: bool,
+    pub(super) shift: bool,
     ctrl: bool,
 }
 fn same_rect(a: Rect, b: Rect) -> bool {
@@ -54,6 +55,7 @@ impl Ui {
     }
     pub(super) fn slider_value(&self, target: SliderTarget) -> f32 {
         match target {
+            SliderTarget::ArtComparison => self.art_comparison(),
             SliderTarget::FontSize(target) => self.font_preferences.size(target),
             SliderTarget::FontColor(target, kind, channel) => {
                 self.font_preferences.color(target, kind)[channel] as f32
@@ -67,6 +69,7 @@ impl Ui {
     }
     pub(super) fn slider_change(target: SliderTarget, delta: f32) -> SettingChange {
         match target {
+            SliderTarget::ArtComparison => SettingChange::ArtComparison(delta),
             SliderTarget::FontSize(target) => SettingChange::FontSize(target, delta),
             SliderTarget::FontColor(target, kind, channel) => {
                 SettingChange::FontColor(target, kind, channel, delta)
@@ -355,6 +358,8 @@ impl Ui {
                 self.settings.mark_choices = d.mark_choices;
                 self.settings.wheel_advance = d.wheel_advance;
                 self.settings.show_date = d.show_date;
+                self.settings.accessibility_wait_for_voice = d.accessibility_wait_for_voice;
+                self.settings.clean_reading = d.clean_reading;
                 self.settings.audio.continue_voice = d.audio.continue_voice;
             }
             ResetScope::Page(2) => {

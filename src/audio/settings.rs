@@ -308,9 +308,13 @@ mod tests {
         assert_eq!(settings.voice_gain(6, true), 0.9);
         settings.character_volumes[6] = 0.5;
         assert_eq!(settings.voice_gain(6, true), 0.45);
-        assert!(voice_preview_id(6).is_some());
-        assert!(voice_preview_id(1).is_some());
-        assert_eq!(voice_preview_id(17).map(voice_actor), Some(17));
+        // Metadata is embedded; availability requires the player's installed
+        // resources and is checked by check_original_audio instead.
+        for (group, sample) in voice_metadata().samples.iter().enumerate() {
+            let id=sample.as_deref().expect("every character group needs a retained sample");
+            assert!(super::super::voice_bound(id));
+            assert_eq!(actor_group(voice_actor(id)),group);
+        }
         assert!(voice_preview_id(usize::MAX).is_none());
     }
 

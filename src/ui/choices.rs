@@ -172,6 +172,9 @@ impl Ui {
     }
 
     pub(super) fn choice_key(&mut self, key: &Key) -> Option<Signal> {
+        if self.hidden && self.settings.clean_reading {
+            return Some(self.perform(Action::Advance));
+        }
         let count = self.director.choice_options().len();
         if count == 0 {
             return None;

@@ -5,7 +5,7 @@
 //! build.rs turns every asset into a slot in banks written by `switch/scripts/pack_assets.py`,
 //! read on demand from the NSP's RomFS (`romfs:/`) or from the SD card
 //! (`sdmc:/switch/clannad-remake/data/`). A few files the program reads whole at start-up
-//! (fonts, the opening's artwork, large JSON) sit next to the banks under `text/`, named by
+//! (fonts, large JSON) sit next to the banks under `text/`, named by
 //! their repository path, so the program itself stays small.
 //!
 //! The approach follows the android_platform branch's packed APK banks; the Switch has no

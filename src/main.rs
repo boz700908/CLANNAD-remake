@@ -9,11 +9,12 @@ mod fonts;
 mod movie_stream;
 mod render;
 mod settings;
+mod updates;
+mod ui;
+mod title_lettering;
+mod window_size;
 #[cfg(target_os = "horizon")]
 mod switch_input;
-mod title_lettering;
-mod ui;
-mod window_size;
 use anyhow::{Context, Result};
 use clannad_remake::story::{OPENING_SHOTS, Scene};
 use std::{
@@ -555,6 +556,7 @@ impl ApplicationHandler for App {
                 let signal = self.ui.mouse_released(button, artwork);
                 self.signal(signal, events);
             }
+            WindowEvent::DroppedFile(path) => self.ui.art_drop(path),
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -735,7 +737,7 @@ impl ApplicationHandler for App {
                     renderer
                         .window
                         .set_cursor_visible(self.audio_setup.is_some() || self.ui.cursor_visible());
-                    match renderer.draw(&frame) {
+                    match renderer.draw(frame) {
                         Ok(true) => {}
                         Ok(false) => return,
                         Err(error) => {
@@ -952,12 +954,9 @@ fn main() -> Result<()> {
     {
         ui.legacy_import_source(root);
         #[cfg(target_os = "horizon")]
-        if root.join(clannad_legacy::ENGINE_EXE).is_file()
-            && std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(save_dir.join(".legacy-import-offered"))
-                .is_ok()
+        if ui.has_sd_import()
+            && std::fs::OpenOptions::new().write(true).create_new(true)
+                .open(save_dir.join(".legacy-import-offered")).is_ok()
         {
             ui.offer_legacy_import();
         }
