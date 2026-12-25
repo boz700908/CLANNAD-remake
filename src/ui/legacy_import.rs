@@ -1250,6 +1250,8 @@ mod tests {
                 }
             }
             ui.perform(Action::Back);
+            assert_eq!(ui.view, View::LegacyImport, "Back keeps the save manager open");
+            ui.perform(Action::LegacyImport(Control::Close));
             assert_eq!(
                 ui.view,
                 if from_extras {
