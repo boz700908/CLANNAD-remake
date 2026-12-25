@@ -101,6 +101,21 @@ impl Logger {
 }
 
 impl Ui {
+    pub(crate) fn cancel_pointer_input(&mut self) {
+        self.clear_held_inputs();
+        self.reading.consumed_press = false;
+        self.inputs.skip_clicks.remove(&MouseButton::Left);
+        self.finish_slider();
+        self.timeline.release();
+        self.end_archive_drag();
+        self.cancel_music_drag();
+        self.cg_gallery.release_mouse();
+        self.updates.end_drag();
+        if let Some(editor) = &mut self.art_editor {
+            editor.end_drag();
+        }
+    }
+
     pub fn enable_verbose_audio_diagnostics(&mut self) {
         self.diagnostics.verbose_audio = true;
     }

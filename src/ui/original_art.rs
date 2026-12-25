@@ -33,7 +33,7 @@ impl Selection {
 
 impl Ui {
     pub(crate) fn artwork_directory(&mut self, directory: Option<&Path>) {
-        if let Some(root) = directory.filter(|p| !p.ends_with("assets/audio/imported/current")) {
+        if let Some(root) = directory.filter(|p| !setup::is_imported_audio_directory(p)) {
             self.artwork.candidate = Some(root.to_owned());
         }
     }

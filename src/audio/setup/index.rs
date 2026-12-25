@@ -78,7 +78,11 @@ pub(super) fn write_atomic(path: &Path, value: &impl Serialize) -> io::Result<()
         serde_json::to_writer(&mut output, value)?;
         output.flush()?;
         output.get_ref().sync_all()?;
-        fs::rename(&tmp, path)
+        drop(output);
+        #[cfg(windows)]
+        { super::windows::rename(&tmp, path) }
+        #[cfg(not(windows))]
+        { fs::rename(&tmp, path) }
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);

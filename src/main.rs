@@ -4,13 +4,14 @@
 )]
 mod audio;
 mod bindings;
+mod desktop_touch;
 mod fonts;
 mod movie_stream;
 mod render;
 mod settings;
-mod updates;
-mod ui;
 mod title_lettering;
+mod ui;
+mod updates;
 mod window_size;
 use anyhow::{Context, Result};
 use clannad_remake::gamepad;
@@ -90,6 +91,9 @@ struct App {
     focused: bool,
     renderer: Option<render::Renderer>,
     ui: Ui,
+    touch_contacts: desktop_touch::Contacts,
+    pointer_touch: Option<u64>,
+    touch_window: desktop_touch::NativeWindow,
     next_frame: Instant,
     smoke: bool,
     stage: usize,
@@ -114,6 +118,144 @@ struct App {
     smoke_started: Instant,
 }
 impl App {
+    fn detach_desktop_touch(&mut self) -> Signal {
+        self.touch_contacts.clear();
+        if self.pointer_touch.take().is_some() {
+            if let Some(setup) = &mut self.audio_setup {
+                setup.cancel_pointer_input();
+            } else {
+                self.ui.cancel_pointer_input();
+            }
+        }
+        if !cfg!(feature = "accessibility") {
+            return Signal::None;
+        }
+        use clannad_remake::accessibility::gesture::Phase as P;
+        if let Some(setup) = &mut self.audio_setup {
+            let _ = setup.accessibility_touch(0, P::Cancel, 0., 0.);
+            Signal::None
+        } else {
+            self.ui.accessibility_touch(0, P::Cancel, 0., 0.)
+        }
+    }
+    fn cancel_desktop_touch(&mut self, events: &ActiveEventLoop) {
+        let signal = self.detach_desktop_touch();
+        self.signal(signal, events);
+    }
+    fn desktop_touch_event(&mut self, event: &WindowEvent, events: &ActiveEventLoop) -> bool {
+        let WindowEvent::Touch(touch) = event else {
+            return false;
+        };
+        // Preserve Windows pen compatibility mouse buttons. A native pen must
+        // neither synthesize a second left click nor cancel an active finger.
+        if self.touch_window.is_pen_touch(touch) {
+            return true;
+        }
+        if !self.focused || self.occluded || self.awaiting_startup_title {
+            self.cancel_desktop_touch(events);
+            return true;
+        }
+        let blocked = self.audio_setup.as_ref().map_or_else(
+            || self.ui.accessibility_input_blocked(),
+            ui::audio_setup::State::native_window_open,
+        );
+        if blocked {
+            self.cancel_desktop_touch(events);
+            return true;
+        }
+        let Some(renderer) = self.renderer.as_ref() else {
+            self.cancel_desktop_touch(events);
+            return true;
+        };
+        let (x, y) = renderer.logical_pointer(touch.location.x as f32, touch.location.y as f32);
+        let Some(id) = self.touch_contacts.track(touch) else {
+            return true;
+        };
+        use winit::event::TouchPhase as T;
+        if !cfg!(feature = "accessibility") {
+            if matches!(touch.phase, T::Cancelled) {
+                self.cancel_desktop_touch(events);
+                return true;
+            }
+            if matches!(touch.phase, T::Started) && self.pointer_touch.is_none() {
+                self.pointer_touch = Some(id);
+                if let Some(setup) = &mut self.audio_setup {
+                    setup.pointer((x, y));
+                    setup.mouse_down();
+                } else {
+                    self.ui.mouse_activity();
+                    self.ui.pointer_moved((x, y));
+                    self.ui.mouse_pressed(MouseButton::Left);
+                }
+            } else if self.pointer_touch == Some(id) {
+                if let Some(setup) = &mut self.audio_setup {
+                    setup.pointer((x, y));
+                    if matches!(touch.phase, T::Ended) && setup.mouse_up() {
+                        events.exit();
+                    }
+                } else {
+                    self.ui.pointer_moved((x, y));
+                    if matches!(touch.phase, T::Ended) {
+                        let artwork = self
+                            .renderer
+                            .as_ref()
+                            .map_or(&[][..], render::Renderer::presented_artwork);
+                        let signal = self.ui.mouse_released(MouseButton::Left, artwork);
+                        self.signal(signal, events);
+                    }
+                }
+                if matches!(touch.phase, T::Ended) {
+                    self.pointer_touch = None;
+                }
+            }
+        } else {
+            if self.ui.accessibility_input_blocked() && self.audio_setup.is_none() {
+                self.cancel_desktop_touch(events);
+                return true;
+            }
+            use clannad_remake::accessibility::gesture::Phase as P;
+            let phase = match touch.phase {
+                T::Started => P::Start,
+                T::Moved => P::Move,
+                T::Ended => P::End,
+                T::Cancelled => P::Cancel,
+            };
+            if let Some(setup) = &mut self.audio_setup {
+                if setup.accessibility_touch(id, phase, x, y) {
+                    events.exit();
+                }
+                if let Some(kind) = setup.take_accessibility_feedback() {
+                    self.ui.accessibility_setup_feedback(kind, false);
+                }
+            } else {
+                let signal = self.ui.accessibility_touch(id, phase, x, y);
+                self.signal(signal, events);
+            }
+        }
+        self.next_frame = Instant::now();
+        if let Some(renderer) = &self.renderer {
+            renderer.window.request_redraw();
+        }
+        true
+    }
+    fn poll_desktop_setup_touch(&mut self, events: &ActiveEventLoop) {
+        if !cfg!(feature = "accessibility")
+            || self.awaiting_startup_title
+            || !self.focused
+            || self.occluded
+        {
+            return;
+        }
+        if let Some(setup) = &mut self.audio_setup {
+            if setup.accessibility_touch_tick() {
+                events.exit();
+            }
+            if let Some(kind) = setup.take_accessibility_feedback() {
+                self.ui.accessibility_setup_feedback(kind, false);
+            }
+        }
+    }
+
     fn poll_gamepads(&mut self, events: &ActiveEventLoop) {
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         if let Some(gamepads) = &mut self.gamepads {
@@ -231,9 +373,13 @@ impl App {
             WindowEvent::ModifiersChanged(modifiers) => setup.modifiers(modifiers.state()),
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state == ElementState::Pressed
-                    && (!event.repeat || matches!(&event.logical_key,
-                        Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Tab)))
-                    && setup.key(&event.logical_key) {
+                    && (!event.repeat
+                        || matches!(
+                            &event.logical_key,
+                            Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Tab)
+                        ))
+                    && setup.key(&event.logical_key)
+                {
                     events.exit();
                 }
             }
@@ -452,6 +598,7 @@ impl ApplicationHandler for App {
                 self.ui.reset_frame_clock();
                 renderer.window.set_visible(true);
                 renderer.window.request_redraw();
+                self.touch_window.attach(&renderer.window);
                 self.renderer = Some(renderer);
             }
             Err(error) => {
@@ -461,6 +608,26 @@ impl ApplicationHandler for App {
         }
     }
     fn window_event(&mut self, events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if matches!(&event, WindowEvent::Focused(false)) {
+            self.touch_window.clear_pointer_types();
+        }
+        if matches!(
+            &event,
+            WindowEvent::Focused(false)
+                | WindowEvent::Occluded(true)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+        ) {
+            self.cancel_desktop_touch(events);
+        }
+        if self.desktop_touch_event(&event, events) {
+            return;
+        }
+
+        if matches!(&event, WindowEvent::Destroyed) {
+            self.touch_window.clear();
+        }
+
         if self.setup_event(&event, events) {
             return;
         }
@@ -637,6 +804,7 @@ impl ApplicationHandler for App {
                     if let Some(root) = &audio::sources::current().original_path {
                         audio::setup::invalidate(&self.audio_config, root);
                     }
+                    self.cancel_desktop_touch(events);
                     self.background_import = Default::default();
                     self.ui.clear_held_inputs();
                     self.ui.audio = audio::Audio::inactive();
@@ -649,9 +817,11 @@ impl ApplicationHandler for App {
                         setup.set_window(Arc::clone(&renderer.window));
                     }
                 }
-                if let Some(setup) = &mut self.audio_setup
-                    && let Some(mut verified) = setup.poll()
-                {
+                if let Some(mut verified) = self.audio_setup.as_mut().and_then(|setup| setup.poll()) {
+                    // Finish the old owner's contact session before either
+                    // replacing a failed setup or exposing the game below it.
+                    self.cancel_desktop_touch(events);
+                    let setup = self.audio_setup.as_mut().expect("verified setup still owns the page");
                     if self.setup_smoke.is_some() {
                         assert_eq!(self.setup_smoke_stage, 2);
                         assert_eq!(
@@ -819,6 +989,7 @@ impl ApplicationHandler for App {
         }
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.poll_desktop_setup_touch(events);
         self.ui.poll_native_input();
         if let Some(signal) = self.ui.take_accessibility_signal() {
             self.signal(signal, events);
@@ -985,6 +1156,7 @@ fn main() -> Result<()> {
         use winit::platform::wayland::EventLoopBuilderExtWayland;
         builder.with_wayland();
     }
+    let touch_window = desktop_touch::install(&mut builder);
     let event_loop = builder.build().context("无法创建桌面窗口事件循环")?;
     let mut app = App {
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -992,6 +1164,9 @@ fn main() -> Result<()> {
         focused: true,
         renderer: None,
         ui,
+        touch_contacts: Default::default(),
+        pointer_touch: None,
+        touch_window,
         next_frame: Instant::now(),
         smoke,
         stage: 0,
@@ -1025,4 +1200,87 @@ fn main() -> Result<()> {
         anyhow::bail!(error)
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod desktop_touch_owner_tests {
+    use super::*;
+    use winit::event::{DeviceId, Touch, TouchPhase};
+
+    fn fixture(handoff: u8) -> (App, std::path::PathBuf) {
+        let path = std::env::temp_dir().join(format!(
+            "clannad-touch-owner-{}-{handoff}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let ui = Ui::new(path.clone()).unwrap();
+        let audio_config = path.join("audio-sources.json");
+        let app = App {
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            gamepads: None,
+            focused: true, renderer: None, ui,
+            touch_contacts: Default::default(), pointer_touch: None,
+            touch_window: Default::default(), next_frame: Instant::now(),
+            smoke: false, stage: 0, stage_started: Instant::now(), smoke_position: String::new(),
+            error: None, occluded: false, font_ime: None, window_grip: WindowGrip::Content,
+            resize_direction: None, native_aspect: false, consumed_window_press: false,
+            audio_setup: None, background_import: Default::default(), offer_legacy_import: false,
+            awaiting_startup_title: false, audio_config, force_original: false,
+            launch_actions: Vec::new(), setup_smoke: None, setup_smoke_stage: 0,
+            smoke_started: Instant::now(),
+        };
+        (app, path)
+    }
+
+    #[test]
+    fn desktop_touch_owner_handoff_discards_old_phases_and_accepts_a_new_contact() {
+        use clannad_remake::accessibility::gesture::Phase as P;
+        // Cover verified setup -> game, failed game -> setup, and replacing
+        // setup after binding fails. No window or audio device is opened.
+        for handoff in 0..3 {
+            let (mut app, path) = fixture(handoff);
+            let old_is_setup = handoff != 1;
+            if old_is_setup {
+                app.audio_setup = Some(ui::audio_setup::State::new(
+                    app.audio_config.clone(), None, false, true));
+            }
+            let mut touch = Touch { device_id: DeviceId::dummy(), phase: TouchPhase::Started,
+                location: (400., 240.).into(), force: None, id: 17 };
+            let old = app.touch_contacts.track(&touch).unwrap();
+            if cfg!(feature = "accessibility") {
+                if let Some(setup) = &mut app.audio_setup {
+                    setup.accessibility_touch(old, P::Start, 400., 240.);
+                } else {
+                    app.ui.accessibility_touch(old, P::Start, 400., 240.);
+                }
+            } else {
+                app.pointer_touch = Some(old);
+                if let Some(setup) = &mut app.audio_setup {
+                    setup.frame(false, None);
+                    setup.pointer((400., 240.));
+                    setup.mouse_down();
+                } else {
+                    app.ui.pointer_moved((400., 240.));
+                    app.ui.mouse_pressed(MouseButton::Left);
+                }
+            }
+            assert!(matches!(app.detach_desktop_touch(), Signal::None));
+            assert!(app.pointer_touch.is_none());
+            app.audio_setup = if handoff == 0 { None } else {
+                Some(ui::audio_setup::State::new(app.audio_config.clone(), None, false, true))
+            };
+            let node = app.ui.engine.node().id.clone();
+            touch.phase = TouchPhase::Moved;
+            assert!(app.touch_contacts.track(&touch).is_none());
+            touch.phase = TouchPhase::Ended;
+            assert!(app.touch_contacts.track(&touch).is_none(),
+                "the old owner's release could be delivered to the new page");
+            assert_eq!(app.ui.engine.node().id, node);
+            touch.phase = TouchPhase::Started;
+            let fresh = app.touch_contacts.track(&touch).unwrap();
+            assert_ne!(fresh, old);
+            touch.phase = TouchPhase::Ended;
+            assert_eq!(app.touch_contacts.track(&touch), Some(fresh));
+            drop(app);
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
 }

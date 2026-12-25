@@ -29,6 +29,9 @@ concurrency:
   group: game-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
+env:
+  RELEASE_PROTOCOL: dual-v1
+
 jobs:
   plan:
     runs-on: ubuntu-24.04
@@ -91,7 +94,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+    timeout-minutes: 300
     permissions:
       contents: write
     env:
@@ -103,6 +106,7 @@ jobs:
       RELEASE_TAG: ${{ needs.plan.outputs.tag }}
       RELEASE_SOURCES: ${{ needs.plan.outputs.sources }}
       RELEASE_PLATFORM: ${{ matrix.platform }}
+      RELEASE_EDITION: ${{ matrix.edition }}
       RELEASE_ID: ${{ needs.draft.outputs.id }}
     steps:
       - name: Free Linux build space
@@ -141,7 +145,26 @@ jobs:
           sudo apt-get update
           packages=(ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev p7zip-full webp)
           if [ "$RELEASE_PLATFORM" = windows-x64 ]; then packages+=(osslsigncode mingw-w64); fi
+          if [ "$RELEASE_PLATFORM" = switch-arm64 ]; then packages+=(libmbedtls-dev); fi
           sudo apt-get install -y "${packages[@]}"
+      - name: Install native Apple build tools
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          brew install sevenzip openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          bash coordinator/.github/ci/macos-ffmpeg.sh
+          if [ "$RELEASE_PLATFORM" = ios-arm64 ]; then rustup target add aarch64-apple-ios; fi
+      - name: Build the pinned homebrew NSP helper
+        if: matrix.platform == 'switch-arm64'
+        run: |
+          git clone -q https://github.com/rlaphoenix/hacBrewPack "$RUNNER_TEMP/hacbrewpack"
+          cd "$RUNNER_TEMP/hacbrewpack"
+          git checkout -q 745b16ecfc9ce055743067d200572204cb2aac6c
+          cp config.mk.template config.mk
+          make -j4 LDFLAGS="-static -lmbedtls -lmbedx509 -lmbedcrypto"
+          mkdir -p "$GITHUB_WORKSPACE/game/.ci-cache"
+          cp hacbrewpack "$GITHUB_WORKSPACE/game/.ci-cache/hacbrewpack"
       - name: Install Windows cross target
         if: matrix.platform == 'windows-x64'
         run: rustup target add x86_64-pc-windows-gnu

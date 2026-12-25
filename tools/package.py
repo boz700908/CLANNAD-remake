@@ -22,6 +22,7 @@ system=platform.system().lower()
 arch=platform.machine().lower()
 name=f'clannad-remake-v{release.version}-{system}-{arch}'
 if args.accessibility:name+='-accessibility'
+archive_root = name.replace('-accessibility', '', 1) if args.accessibility else name
 output=base/'dist'/name
 output.mkdir(parents=True,exist_ok=True)
 package_files=[]
@@ -99,13 +100,13 @@ if system=='linux':
     # Most of the embedded PNG/OGG data is already compressed.
     with tarfile.open(archive,'w:gz',compresslevel=1) as f:
         for p in package_files:
-            f.add(p,arcname=p.relative_to(output.parent),recursive=False)
+            f.add(p,arcname=Path(archive_root)/p.relative_to(output),recursive=False)
 else:
     check_package(output)
     archive=output.with_name(output.name+'.zip')
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as f:
         for p in package_files:
-            f.write(p,p.relative_to(output.parent))
+            f.write(p,Path(archive_root)/p.relative_to(output))
 print('Native package:',output)
 print('Archive:',archive)
 if identity is not None:

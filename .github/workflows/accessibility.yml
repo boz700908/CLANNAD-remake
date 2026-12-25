@@ -42,6 +42,15 @@ jobs:
       - name: Run speech, gesture and all accessibility UI contracts
         run: |
           bash tools/build.sh test --locked --lib --bin clannad-remake --features accessibility accessibility -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
+      - name: Test desktop touch ownership in both editions
+        if: contains(fromJSON('["main","windows_platform"]'), github.ref_name)
+        run: |
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility desktop_touch -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_touch -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features desktop_touch -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --no-default-features native_touch -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)
         run: |
@@ -65,9 +74,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install media build tools
         run: if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
+      - name: Test the actual Windows standard text dialog
+        run: python tools/check_native_input_windows.py
       - name: Test native resource setup accessibility
         run: |
           cargo test --locked --bin clannad-remake --features accessibility ui::audio_setup:: -- --test-threads=1
+      - name: Test native Windows touch and pen ownership
+        run: |
+          cargo test --locked --bin clannad-remake --features accessibility desktop_touch -- --test-threads=1
+          cargo test --locked --bin clannad-remake --features accessibility native_touch -- --test-threads=1
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64

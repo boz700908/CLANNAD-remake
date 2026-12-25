@@ -26,6 +26,29 @@ pub(super) fn store() -> io::Result<PathBuf> {
     Ok(project.unwrap_or(parent).join(FOLDER))
 }
 
+pub(super) fn active(store: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        super::windows::active(store)
+            .ok()
+            .map(|p| p.canonicalize().unwrap_or(p))
+    }
+    #[cfg(not(windows))]
+    {
+        Some(store.join("current"))
+    }
+}
+pub(crate) fn is_managed(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        super::windows::is_managed(path)
+    }
+    #[cfg(not(windows))]
+    {
+        path.ends_with(Path::new(FOLDER).join("current"))
+    }
+}
+
 fn lock(store: &Path) -> io::Result<File> {
     fs::create_dir_all(store)?;
     let file = OpenOptions::new()
@@ -50,36 +73,69 @@ fn discard_pending(store: &Path) -> io::Result<()> {
     }
 }
 
+pub(super) fn needs_cleanup(store: &Path) -> bool {
+    #[cfg(windows)]
+    if super::windows::stale_slot(store).is_some() {
+        return true;
+    }
+    store.join(STAGING).exists()
+}
 pub(super) fn cleanup(store: &Path) {
-    // Do not create anything on ordinary launches, or touch another live writer's work.
-    if store.join(STAGING).exists()
+    if needs_cleanup(store)
         && let Ok(_lock) = lock(store)
-        && let Err(e) = discard_pending(store)
     {
-        eprintln!("未完成的资源导入暂未清理：{e}");
+        if let Err(e) = discard_pending(store) {
+            eprintln!("未完成的资源导入暂未清理：{e}");
+        }
+        #[cfg(windows)]
+        if let Some(old) = super::windows::stale_slot(store) {
+            let _ = super::windows::remove_unused(&old);
+        }
     }
 }
 
 pub(super) struct Staging {
     store: PathBuf,
     _lock: File,
+    #[cfg(windows)]
+    destination: PathBuf,
 }
 impl Staging {
     pub(super) fn new(store: &Path) -> io::Result<Self> {
         let lock = lock(store)?;
+        #[cfg(windows)]
+        let canonical = store.canonicalize()?;
+        #[cfg(windows)]
+        let store = canonical.as_path();
         discard_pending(store)?;
+        #[cfg(windows)]
+        let destination = {
+            let dir = super::windows::inactive(store)?;
+            super::windows::remove_unused(&dir)?;
+            dir
+        };
         fs::create_dir(store.join(STAGING))?;
         Ok(Self {
             store: store.to_owned(),
             _lock: lock,
+            #[cfg(windows)]
+            destination,
         })
     }
     pub(super) fn path(&self) -> PathBuf {
         self.store.join(STAGING)
     }
     pub(super) fn destination(&self) -> PathBuf {
-        self.store.join("current")
+        #[cfg(windows)]
+        {
+            self.destination.clone()
+        }
+        #[cfg(not(windows))]
+        {
+            self.store.join("current")
+        }
     }
+    #[cfg(not(windows))]
     pub(super) fn publish(self) -> io::Result<()> {
         let src = self.path();
         let dst = self.destination();
@@ -106,6 +162,11 @@ impl Staging {
         }
         Ok(())
     }
+    #[cfg(windows)]
+    pub(super) fn publish(self) -> io::Result<()> {
+        super::windows::publish(&self.store, &self.path(), &self.destination)
+    }
+
 }
 impl Drop for Staging {
     fn drop(&mut self) {
@@ -132,12 +193,9 @@ pub(super) struct Input {
 
 pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) -> io::Result<()> {
     let folder = stage.path();
-    let _remaining: u64 = files
-        .iter()
-        .map(|f| f.stamp.bytes)
-        .sum();
     #[cfg(target_os = "linux")]
     {
+        let remaining: u64 = files.iter().map(|f| f.stamp.bytes).sum();
         let space = rustix::fs::statvfs(&folder)?;
         if space.f_bavail.saturating_mul(space.f_frsize) < remaining {
             return Err(io::Error::new(
@@ -147,6 +205,14 @@ pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) 
                     remaining.div_ceil(1 << 20)
                 ),
             ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let remaining: u64 = files.iter().map(|f| f.stamp.bytes).sum();
+        if super::windows::available_space(&folder)? < remaining {
+            return Err(io::Error::new(io::ErrorKind::StorageFull,
+                format!("remake 所在磁盘空间不足，还需要 {} MiB。", remaining.div_ceil(1 << 20))));
         }
     }
     let mut buffer = vec![0u8; 256 * 1024];
@@ -242,7 +308,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
         drop(writer);
         assert!(!store.join(STAGING).exists());
-        assert_eq!(fs::read(store.join("current/track")).unwrap(), b"old");
+        assert_eq!(fs::read(active(&store).unwrap().join("track")).unwrap(), b"old");
         fs::create_dir(store.join(STAGING)).unwrap();
         fs::write(store.join(".partial/track"), b"interrupted").unwrap();
         cleanup(&store);
@@ -250,7 +316,7 @@ mod tests {
         let retry = Staging::new(&store).unwrap();
         fs::write(retry.path().join("track"), b"new").unwrap();
         retry.publish().unwrap();
-        assert_eq!(fs::read(store.join("current/track")).unwrap(), b"new");
+        assert_eq!(fs::read(active(&store).unwrap().join("track")).unwrap(), b"new");
         assert!(!store.join(STAGING).exists());
         fs::remove_dir_all(store).unwrap();
     }

@@ -85,16 +85,15 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "windows_platform"):
                 release.make_sources("v2.0.1")
 
-    def test_release_plan_never_resolves_apple_branches(self):
-        expected = ["linux-x86_64", "windows-x64", "android-arm64"]
+    def test_release_plan_pins_all_six_platforms_and_both_editions_once(self):
+        expected = ["linux-x86_64", "windows-x64", "android-arm64", "macos-arm64", "ios-arm64", "switch-arm64"]
         for test in (False, True):
-            refs = ["main" if test else "v2.2.2", "windows_platform", "android_platform"]
+            refs = ["main" if test else "v2.2.2", "windows_platform", "android_platform", "macos_platform", "ios_platform", "switch_platform"]
             commits = {f"commits/{ref}": {"sha": str(i) * 40} for i, ref in enumerate(refs)}
             with self.subTest(test=test), tempfile.TemporaryDirectory() as temp:
                 output, summary = Path(temp) / "output", Path(temp) / "summary"
                 env = {"RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
-                       "RELEASE_TAG": "v2.2.2", "VALIDATE_ONLY": "true", "INCLUDE_MACOS": "true",
-                       "TEST_BUILD": str(test).lower(), "GITHUB_RUN_ID": "123"}
+                       "RELEASE_TAG": "v2.2.2", "RELEASE_PROTOCOL": "dual-v1", "VALIDATE_ONLY": "true", "TEST_BUILD": str(test).lower(), "GITHUB_RUN_ID": "123"}
                 with patch.dict(os.environ, env, clear=True), patch.object(release, "prepare_signing"), \
                         patch.object(release, "api", side_effect=commits.__getitem__) as api, \
                         patch.object(release, "source_metadata", return_value={"version": "2.2.2", "authors": ["Murongxin"]}):
@@ -102,10 +101,12 @@ class ReleaseTests(unittest.TestCase):
                 values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
                 matrix = json.loads(values["matrix"])["include"]
                 self.assertEqual(matrix, json.loads(values["sources"]))
-                self.assertEqual([row["platform"] for row in matrix], expected)
-                self.assertEqual({row["runner"] for row in matrix}, {"ubuntu-24.04"})
-                self.assertNotIn("ios_sha", values)
-                self.assertEqual(api.call_count, 3)
+                self.assertEqual([(row["platform"], row["edition"]) for row in matrix],
+                                 [(platform, edition) for platform in expected for edition in release.EDITIONS])
+                for platform in expected:
+                    self.assertEqual(len({row["sha"] for row in matrix if row["platform"] == platform}), 1)
+                self.assertEqual({row["runner"] for row in matrix}, {"ubuntu-24.04", "macos-15"})
+                self.assertEqual(api.call_count, 6)
 
     def test_rejects_unsafe_tag(self):
         with self.assertRaises(ValueError):
@@ -332,7 +333,7 @@ class ReleaseTests(unittest.TestCase):
         for tag in ("v2.2.2", "build-test-v2.2.2-123"):
             for platform in release.RELEASE_PLATFORMS:
                 name = release.volume_stem(tag, platform) + ".001"
-                self.assertEqual(name, f"clannad-remake-{tag}-{platform}.7z.001")
+                self.assertEqual(name, f"clannad-remake-{tag}-{platform}" + ("-resources" if platform == "ios-arm64" else "") + ".7z.001")
             self.assertEqual(release.android_app(tag), f"clannad-remake-{tag}-android-arm64.apk")
 
     def test_parallel_builds_finish_in_platform_order_and_resume_at_interrupted_volume(self):

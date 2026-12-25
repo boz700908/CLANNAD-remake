@@ -1,14 +1,17 @@
 # 自动构建与发布
 
-推送 `v主版本.次版本.修订号` 标签时，**Build game release** 只构建和发布 Linux、Windows、Android 三个平台。手动运行此流程及测试草稿也使用同一范围。日常 push 和 PR 继续运行现有检查。
+推送 `v主版本.次版本.修订号` 标签时，**Build game release** 为 Linux、Windows、Android、macOS、iOS 和 Switch 各构建普通版与无障碍版。手动运行此流程及测试草稿也使用同一范围。日常 push 和 PR 继续运行现有检查。
 
 | 游戏包 | 源码 | 构建环境 |
 | --- | --- | --- |
 | Linux x86_64 | 版本标签指向的提交 | Ubuntu 24.04 |
 | Windows x64 | `windows_platform` | Ubuntu 24.04，MinGW 交叉编译 |
 | Android ARM64 | `android_platform` | Ubuntu 24.04，JDK 17、Android SDK 35、NDK r27 |
+| macOS ARM64 | `macos_platform` | 原生 Apple Silicon macOS 15 |
+| iOS ARM64 | `ios_platform` | macOS 15，Xcode/iOS SDK |
+| Switch ARM64 | `switch_platform` | Ubuntu 24.04，devkitPro 容器 |
 
-构建开始时固定上述三个平台的提交，核对发布者，并将提交写进 Release 说明。三者的 `Cargo.toml` 版本必须与标签一致。发布流程无需读取 Apple 平台分支。
+构建开始时固定六个平台各自的提交，核对发布者，并将提交与两版标识写进 Release 说明。六者的 `Cargo.toml` 版本必须与标签一致；同平台两版必须使用相同 SHA。工作流显式设置 `RELEASE_PROTOCOL=dual-v1` 和矩阵的 `RELEASE_EDITION`，旧标签的过期启动器会在构建前失败，请从当前 main 手动执行重建。
 
 默认构建和公开发行包不得嵌入或携带原版游戏音频。构建前检查源分支的 `packaging/audio-policy.json` 和 Git 跟踪文件，打包前检查可执行文件的外部音频构建标记；Linux CI 还会验证缺少本地音频时必须要求原版目录。尚未迁移此约束的平台分支会被发布流程拦截，须在 Linux 用户验收、同步并验证各平台后再发布。已有旧发行包不会由这次修改自动替换。
 
@@ -16,7 +19,7 @@
 
 本轮 v2.2.1 整合尚未完成。以下平台拆分、更新清单与美术更新说明以最新上游为依据；不能把文档或旧包视作本轮验收通过。
 
-普通版和无障碍版均须由工作流构建并直接上传，不能手动上传本地产物。两版应用身份、版本、程序名、签名、包内目录及存档位置相同，仅构建 feature 与发行附件名区分。上游默认协调器只负责 Linux、Windows、Android；macOS、iOS、Switch 的独立工作流也须提供对应两版并上传到同一正式发行版，才满足本复刻的完整发行条件。独立构建的临时 Artifacts 不等于正式 Release 附件。
+普通版和无障碍版均须由工作流构建并直接上传，不能手动上传本地产物。两版应用身份、版本、程序名、签名、包内目录及存档位置相同，仅构建 feature 与发行附件名区分。本复刻协调器以十二个矩阵任务复用六平台原生构建入口，并直接上传同一个正式发行版。独立 Apple/Switch 工作流仍可用于专项验证，其临时 Artifacts 不等于正式 Release 附件。
 
 清理草稿和正式发布之前，须完成六平台新源码的检查、原生构建及 Windows/Android 本地验证。不得继续沿用旧的 v2.2.0 标签、把任一协调器成功当成六平台通过，或将尚未实现的上传步骤当成可用功能。依赖、主机差异和附加变量见[构建环境](../docs/build-environments.md)，具体门槛见[发行说明](../docs/build-release.md)。
 
@@ -49,10 +52,10 @@ python3 .github/ci/configure_signing.py --repository boz700908/CLANNAD-remake --
    ```
 
 3. 工作流检查版本和签名，创建未公开的 Release 草稿。各平台并行构建，分卷和 APK 以 `ci-pending-` 前缀暂存在同一草稿中。
-4. 三个平台构建成功后，按 Linux、Windows、Android 的顺序逐个上传正式附件。下载表和校验清单沿用这个顺序，GitHub 的 Assets 列表按文件名显示。每卷校验通过后移除对应的暂存文件，最后写入两份校验清单。
+4. 十二个构建任务成功后，按 Linux、Windows、Android、macOS、iOS、Switch 的顺序逐平台列出普通版和无障碍版。每个载荷及签名侧件校验后移除对应暂存文件；最后保留各版本原包清单，并写入全发行的 SHA256 清单。附件读取支持分页。
 5. 全部校验通过后才公开 Release。中途失败会保留草稿，重试时跳过已按顺序上传且校验一致的附件。已发布版本不会被覆盖。
 
-Android 签名 APK 小于 **2 GiB** 时直接提供下载，达到上限时才按 **2000 MiB** 分卷。桌面游戏包按 **2000 MiB** 分卷。下载同平台全部分卷后用 7-Zip 打开 `.7z.001`。最终附带 `SHA256SUMS.txt` 和 `ORIGINAL-SHA256SUMS.txt`，不发布签名旁文件、证书或开发记录。包直接上传 Release 草稿，不另外长期保留整套 Actions artifacts。
+Android 签名 APK 小于 **2 GiB** 时直接提供下载，达到上限时才按 **2000 MiB** 分卷。桌面游戏包按 **2000 MiB** 分卷。下载同平台全部分卷后用 7-Zip 打开 `.7z.001`。最终附带 `SHA256SUMS.txt`、各平台/版本的 `ORIGINAL-SHA256SUMS-*.txt`、CMS 签名侧件与公开证书；私钥、密码、P12/PFX、临时配置和开发记录不会发布。包直接上传 Release 草稿，不另外长期保留整套 Actions artifacts。
 
 ## 单独构建 macOS 或 iPad
 

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 import tomllib
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -31,14 +32,17 @@ DOWNLOAD_ORDER = {
     "android-arm64": "Android ARM64",
     "macos-arm64": "macOS Apple Silicon",
     "ios-arm64": "iPad",
+    "switch-arm64": "Nintendo Switch",
 }
-RELEASE_PLATFORMS = ("linux-x86_64", "windows-x64", "android-arm64")
+RELEASE_PLATFORMS = ("linux-x86_64", "windows-x64", "android-arm64", "macos-arm64", "ios-arm64", "switch-arm64")
+EDITIONS = ("standard", "accessibility")
 PLATFORMS = {
     "linux-x86_64": ("main", "ubuntu-24.04"),
     "windows-x64": ("windows_platform", "ubuntu-24.04"),
     "android-arm64": ("android_platform", "ubuntu-24.04"),
     "ios-arm64": ("ios_platform", "macos-15"),
     "macos-arm64": ("macos_platform", "macos-15"),
+    "switch-arm64": ("switch_platform", "ubuntu-24.04"),
 }
 
 
@@ -85,9 +89,28 @@ def source_metadata(commit):
     return tomllib.loads(base64.b64decode(data["content"]).decode())["package"]
 
 
+def edition_name(edition):
+    if edition not in EDITIONS:
+        raise ValueError("Invalid release edition")
+    return edition
+
+
+def package_key(platform, edition="standard"):
+    edition_name(edition)
+    return platform + ("-accessibility" if edition == "accessibility" else "")
+
+
+def edition_flags(edition):
+    return ["--accessibility"] if edition_name(edition) == "accessibility" else []
+
+
+def source_jobs(sources):
+    return [(row, row.get("edition", "standard"), package_key(row["platform"], row.get("edition", "standard")))
+            for row in sources]
+
+
 def make_sources(tag, test_build=False):
     version = tag_version(tag)
-    # Resolve every branch once; all build jobs subsequently check out these SHAs.
     tag_commit = api("commits/" + ("main" if test_build else quote(tag, safe="")))["sha"]
     sources = []
     for platform in RELEASE_PLATFORMS:
@@ -97,7 +120,8 @@ def make_sources(tag, test_build=False):
         if package["version"] != version or package["authors"][0] != SOURCE_AUTHOR:
             raise ValueError(f"{branch}: expected version {version} and source author {SOURCE_AUTHOR}; "
                              "synchronize platform versions before releasing")
-        sources.append(dict(platform=platform, branch=branch, runner=runner, sha=commit))
+        for edition in EDITIONS:
+            sources.append(dict(platform=platform, branch=branch, runner=runner, sha=commit, edition=edition))
     return sources
 
 
@@ -145,11 +169,23 @@ def read_sources():
     sources = json.loads(os.environ["RELEASE_SOURCES"])
     if not isinstance(sources, list) or not sources:
         raise ValueError("Missing pinned release sources")
-    if len({row["platform"] for row in sources}) != len(sources):
-        raise ValueError("Duplicate release platform")
+    seen, commits, editions = set(), {}, {}
     for row in sources:
-        if row["platform"] not in PLATFORMS or not re.fullmatch(r"[a-f0-9]{40}", row["sha"]):
+        platform, edition = row["platform"], row.get("edition", "standard")
+        key = package_key(platform, edition)
+        if key in seen:
+            raise ValueError("Duplicate release platform/edition")
+        seen.add(key)
+        if platform not in PLATFORMS or not re.fullmatch(r"[a-f0-9]{40}", row["sha"]):
             raise ValueError("Invalid pinned release source")
+        if platform in commits and commits[platform] != row["sha"]:
+            raise ValueError("Editions must use the same pinned source")
+        commits[platform] = row["sha"]
+        if "edition" in row:
+            editions.setdefault(platform, set()).add(edition)
+    for platform, values in editions.items():
+        if values != set(EDITIONS):
+            raise ValueError("Missing release edition for " + platform)
     return sources
 
 
@@ -182,7 +218,7 @@ def release_body(tag, sources):
     lines.extend([
         "**remake 不包含《CLANNAD》原作游戏资源，需自备官方中文版。** "
         "旧版若只缓存了音频，升级后请重新指定完整的原版游戏目录。",
-        "", "### 下载安装", "",
+        "", "普通版与无障碍版仅发行附件名和构建功能不同；应用身份、签名、包内目录及存档位置相同。", "", "### 下载安装", "",
         DOWNLOADS_START, DOWNLOADS_END, "",
         "下载到 APK 可直接安装。下载到分卷时，将同一平台的全部分卷放在一起，用 7-Zip 从 `.7z.001` 解压。",
         "",
@@ -193,6 +229,8 @@ def release_body(tag, sources):
         lines.append("- **macOS**　仅支持 Apple Silicon。解压后打开 `CLANNAD.app`，选择原版游戏目录。实验版未经 Apple 公证。")
     if "ios-arm64" in platforms:
         lines.append("- **iPad**　自行签名安装 IPA。将资源分卷解压出的 `standard.pak` 和原版游戏文件夹放进「我的 iPad / CLANNAD」。")
+    if "switch-arm64" in platforms:
+        lines.append("- **Switch**　提供 homebrew NRO 与 NSP 制作套件。套件使用自己的设备密钥制作安装包；TTS 无声为当前已知例外。")
     # Keep the exact source revisions for safe retries without a visible commit table.
     lines.extend(["", SOURCES_MARKER + json.dumps(sources, separators=(",", ":")) + " -->", ""])
     return "\n".join(lines)
@@ -231,6 +269,8 @@ def validate_draft(tag, sources, release):
 
 
 def plan():
+    if os.environ.get("RELEASE_PROTOCOL") != "dual-v1":
+        raise ValueError("Run the current main release workflow; this launcher does not support six-platform dual editions")
     tag = os.environ["RELEASE_TAG"]
     test_build = os.environ.get("TEST_BUILD") == "true"
     sources = make_sources(tag, test_build=test_build)
@@ -288,7 +328,7 @@ def check_draft():
         raise ValueError("Invalid release platform")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        probe = root / f"ci-access-{platform}.txt"
+        probe = root / f"ci-access-{package_key(platform, os.environ.get("RELEASE_EDITION", "standard"))}.txt"
         probe.write_text("CLANNAD draft upload/download check\n", encoding="utf-8")
         gh("upload", tag, probe, "--clobber")
         try:
@@ -309,53 +349,66 @@ def digest(path):
     return value.hexdigest()
 
 
-def volume_stem(tag, platform):
+def volume_stem(tag, platform, edition="standard"):
     suffix = "-resources" if platform == "ios-arm64" else ""
-    return f"clannad-remake-{tag}-{platform}{suffix}.7z"
+    return f"clannad-remake-{tag}-{package_key(platform, edition)}{suffix}.7z"
 
 
-def ipad_app(tag):
-    return f"clannad-remake-{tag}-ios-arm64-unsigned.ipa"
+def ipad_app(tag, edition="standard"):
+    return f"clannad-remake-{tag}-{package_key('ios-arm64', edition)}-unsigned.ipa"
 
 
-def android_app(tag):
-    return f"clannad-remake-{tag}-android-arm64.apk"
+def android_app(tag, edition="standard"):
+    return f"clannad-remake-{tag}-{package_key('android-arm64', edition)}.apk"
 
 
-def package_archive(archive, output, tag, platform):
+def link_or_copy(source, destination):
+    # Keep large signed packages single-copy when workspace and staging share a
+    # volume; crossing filesystems falls back without changing the signed bytes.
+    try:
+        destination.hardlink_to(source)
+    except OSError:
+        shutil.copyfile(source, destination)
+
+
+def package_archive(archive, output, tag, platform, edition="standard"):
     if platform != "android-arm64" or archive.stat().st_size >= ASSET_SIZE_LIMIT:
-        split_archive(archive, output, tag, platform)
+        if edition == "standard":
+            split_archive(archive, output, tag, platform)
+        else:
+            split_archive(archive, output, tag, platform, edition=edition)
         return
-    if archive.name != expected_original(tag, platform) or not archive.stat().st_size:
+    if archive.name != expected_original(tag, platform, edition) or not archive.stat().st_size:
         raise ValueError("Missing or unexpected signed Android APK")
     if output.exists() and any(output.iterdir()):
         raise ValueError("Package output directory must be empty")
     output.mkdir(parents=True, exist_ok=True)
-    # Preserve the signed bytes. Only test drafts use a distinct download name.
-    app = output / android_app(tag)
-    app.hardlink_to(archive)
+    app = output / android_app(tag, edition)
+    link_or_copy(archive, app)
     checksum = digest(archive)
+    key = package_key(platform, edition)
     for prefix, name in [("SHA256SUMS", app.name), ("ORIGINAL-SHA256SUMS", archive.name)]:
-        (output / f"{prefix}-{platform}.txt").write_text(f"{checksum}  {name}\n", encoding="utf-8")
+        (output / f"{prefix}-{key}.txt").write_text(f"{checksum}  {name}\n", encoding="utf-8")
 
 
-def split_archive(archive, output, tag, platform, volume_mib=VOLUME_MIB):
+def split_archive(archive, output, tag, platform, volume_mib=VOLUME_MIB, edition="standard"):
     if output.exists() and any(output.iterdir()):
         raise ValueError("Package output directory must be empty")
     output.mkdir(parents=True, exist_ok=True)
     sevenzip = shutil.which("7zz") or shutil.which("7z")
     if not sevenzip:
         raise ValueError("7-Zip is required")
-    stem = volume_stem(tag, platform)
+    stem = volume_stem(tag, platform, edition)
     run(sevenzip, "a", "-t7z", "-mx=0", f"-v{volume_mib}m", output / stem,
         archive.name, cwd=archive.parent)
     parts = sorted(output.glob(stem + ".*"))
     if not parts:
         raise ValueError("7-Zip did not produce release volumes")
     run(sevenzip, "t", parts[0])
-    (output / f"SHA256SUMS-{platform}.txt").write_text(
+    key = package_key(platform, edition)
+    (output / f"SHA256SUMS-{key}.txt").write_text(
         "".join(f"{digest(p)}  {p.name}\n" for p in parts), encoding="utf-8")
-    (output / f"ORIGINAL-SHA256SUMS-{platform}.txt").write_text(
+    (output / f"ORIGINAL-SHA256SUMS-{key}.txt").write_text(
         f"{digest(archive)}  {archive.name}\n", encoding="utf-8")
 
 
@@ -381,99 +434,192 @@ def stamp_ipad_version(source, version):
         file.write_text(contents, encoding="utf-8")
 
 
-def build_ipad(source, output, tag):
+def build_ipad(source, output, tag, edition="standard"):
     stamp_ipad_version(source, tag_version(tag))
     run("python3", "packaging/ios/build.py", "--prune-sources", "--build-number",
-        os.environ["GITHUB_RUN_NUMBER"], cwd=source)
+        os.environ["GITHUB_RUN_NUMBER"], *edition_flags(edition), cwd=source)
     dist = source / "dist"
     pack = dist / "standard.pak"
     if parse_checksums((dist / "standard.pak.sha256").read_text(encoding="utf-8")) != {pack.name: digest(pack)}:
         raise ValueError("iPad resource pack differs from the app's build")
-    split_archive(pack, output, tag, "ios-arm64", volume_mib=1800)
-    app = output / ipad_app(tag)
-    shutil.copyfile(dist / ipad_app("v" + tag_version(tag)), app)
-    with (output / "SHA256SUMS-ios-arm64.txt").open("a", encoding="utf-8") as sums:
+    split_archive(pack, output, tag, "ios-arm64", volume_mib=1800, edition=edition)
+    app = output / ipad_app(tag, edition)
+    native_app = ipad_app("v" + tag_version(tag), edition)
+    shutil.copyfile(dist / native_app, app)
+    key = package_key("ios-arm64", edition)
+    with (output / f"SHA256SUMS-{key}.txt").open("a", encoding="utf-8") as sums:
         sums.write(f"{digest(app)}  {app.name}\n")
 
 
 def build(source, output):
-    tag, platform = os.environ["RELEASE_TAG"], os.environ["RELEASE_PLATFORM"]
-    row = next(row for row in read_sources() if row["platform"] == platform)
+    platform = os.environ["RELEASE_PLATFORM"]
+    sources = read_sources()
+    if any("edition" in row for row in sources) and "RELEASE_EDITION" not in os.environ:
+        raise ValueError("The pinned release plan requires an explicit RELEASE_EDITION")
+    edition = edition_name(os.environ.get("RELEASE_EDITION", "standard"))
+    row = next(row for row in sources if row["platform"] == platform
+               and row.get("edition", "standard") == edition)
     commit = run("git", "rev-parse", "HEAD", cwd=source, stdout=subprocess.PIPE,
                  text=True).stdout.strip()
     package = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"]
-    if commit != row["sha"] or (platform != "ios-arm64" and package["version"] != tag_version(tag)):
+    tag = os.environ.get("RELEASE_TAG", "v" + package["version"]) if platform == "macos-arm64" else os.environ["RELEASE_TAG"]
+    if (commit != row["sha"] or package["authors"][0] != SOURCE_AUTHOR
+            or (platform != "ios-arm64" and package["version"] != tag_version(tag))):
         raise ValueError("Checked-out source does not match the release plan")
-    # Refuse older platform sources that still distribute embedded originals.
     checker = Path(__file__).resolve().parents[2] / "tools/verify_audio_policy.py"
     run("python3", checker, "--source", source)
-    if platform == "ios-arm64":
-        build_ipad(source, output, tag)
-        return
     config = prepare_signing()
-    run("python3", "tools/export_timeline.py", "--check", cwd=source)
-    if platform == "windows-x64":
-        run("python3", "-m", "unittest", "discover", "-s", "tools", "-p",
-            "test_sign_windows_release.py", cwd=source)
-        run("python3", "tools/package.py", "--target", "x86_64-pc-windows-gnu",
-            "--signing-config", config, cwd=source)
-    elif platform == "android-arm64":
-        run("python3", "packaging/android/tests/check.py", cwd=source)
-        run("python3", "packaging/android/build.py", "--release-key", "--signing-config",
-            config, cwd=source)
+    if platform == "ios-arm64":
+        build_ipad(source, output, tag, edition)
+    elif platform == "switch-arm64":
+        build_switch(source, output, tag, edition, commit)
     else:
-        if platform == "linux-x86_64":
-            run("bash", "tools/build.sh", "build", "--release", "--locked", cwd=source)
-            binary = source / "target/release/clannad-remake"
-            run(binary, "--version", cwd=source)
-            run("python3", checker, "--binary", binary, "--expect-missing-source")
+        run("python3", "tools/export_timeline.py", "--check", cwd=source)
+        if platform == "windows-x64":
+            run("python3", "-m", "unittest", "discover", "-s", "tools", "-p",
+                "test_sign_windows_release.py", cwd=source)
+            run("python3", "tools/package.py", "--target", "x86_64-pc-windows-gnu",
+                "--signing-config", config, *edition_flags(edition), cwd=source)
+        elif platform == "android-arm64":
+            run("python3", "packaging/android/tests/check.py", cwd=source)
+            run("python3", "packaging/android/build.py", "--release-key", "--signing-config",
+                config, *edition_flags(edition), cwd=source)
         else:
-            run("cargo", "build", "--release", "--locked", cwd=source)
-            binary = source / "target/release/clannad-remake"
-            run("codesign", "--force", "--sign", "-", binary)
-            run("codesign", "--verify", "--strict", binary)
-        run("python3", "tools/package.py", "--profile", "release", "--signing-config",
-            config, cwd=source)
-    archive = source / "dist" / expected_original(tag, platform)
-    if not archive.is_file():
-        raise ValueError("Missing expected release package: " + archive.name)
-    package_archive(archive, output, tag, platform)
+            cargo_features = ["--features", "accessibility"] if edition == "accessibility" else []
+            if platform == "linux-x86_64":
+                run("bash", "tools/build.sh", "build", "--release", "--locked", *cargo_features, cwd=source)
+                binary = source / "target/release/clannad-remake"
+                run(binary, "--version", cwd=source)
+                run("python3", checker, "--binary", binary, "--expect-missing-source")
+            else:
+                run("cargo", "build", "--release", "--locked", *cargo_features, cwd=source)
+                binary = source / "target/release/clannad-remake"
+                run("codesign", "--force", "--sign", "-", binary)
+                run("codesign", "--verify", "--strict", binary)
+            run("python3", "tools/package.py", "--profile", "release", "--signing-config",
+                config, *edition_flags(edition), cwd=source)
+        archive = source / "dist" / expected_original(tag, platform, edition)
+        if not archive.is_file():
+            raise ValueError("Missing expected release package: " + archive.name)
+        if edition == "standard": package_archive(archive, output, tag, platform)
+        else: package_archive(archive, output, tag, platform, edition)
+    if "edition" in row:
+        sign_output(source, output, tag, platform, edition, config)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+            stream.write(f"tag={tag}\n")
+
+
+def build_switch(source, output, tag, edition, commit):
+    environment = dict(os.environ)
+    run("docker", "run", "--rm", "-v", f"{source}:/work", "-w", "/work",
+        "-e", "CARGO_BUILD_JOBS=4", "-e", "CARGO_TERM_COLOR=always",
+        "-e", "HACBREWPACK=/work/.ci-cache/hacbrewpack",
+        "-e", "ASSET_COMMIT=" + commit, "-e", "CLANNAD_BUILD_COMMIT=" + commit,
+        "-e", "ASSET_REPO=https://github.com/" + repository() + ".git",
+        "-e", "CLANNAD_ACCESSIBILITY=" + ("1" if edition == "accessibility" else "0"),
+        "devkitpro/devkita64:latest", "bash", "-lc",
+        "git config --global --add safe.directory /work && bash switch/scripts/ci-container.sh",
+        cwd=source, env=environment)
+    native = source / "switch/build"
+    if not (native / "clannad-remake.nro").is_file() or not (native / "nsp-kit/make-data.sh").is_file():
+        raise ValueError("Native Switch builder did not produce the NRO and NSP kit")
+    archive = source / "dist" / expected_original(tag, "switch-arm64", edition)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    # Both editions retain the same application files, title ID and package root.
+    files = [native / "clannad-remake.nro", native / "assets.txt", native / "files.txt"]
+    files += sorted(path for path in (native / "nsp-kit").rglob("*") if path.is_file())
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for path in files:
+            if path.is_symlink(): raise ValueError("Unexpected Switch package symlink")
+            bundle.write(path, Path("clannad-remake-switch") / path.relative_to(native))
+    package_archive(archive, output, tag, "switch-arm64", edition)
+
+
+def sign_output(source, output, tag, platform, edition, config):
+    key = package_key(platform, edition)
+    sums = output / f"SHA256SUMS-{key}.txt"
+    entries = parse_checksums(sums.read_text(encoding="utf-8"))
+    artifacts = [output / name for name in entries]
+    run("python3", source / "tools/sign_platform_artifacts.py", "--signing-config", config, *artifacts, cwd=source)
+    certificate = output / f"publisher-certificate-{key}.pem"
+    (output / "publisher-certificate.pem").rename(certificate)
+    for artifact in artifacts:
+        for suffix in (".sig", ".sha256"):
+            sidecar = Path(str(artifact) + suffix)
+            if not sidecar.is_file(): raise ValueError("Missing publisher sidecar: " + sidecar.name)
+            entries[sidecar.name] = digest(sidecar)
+    entries[certificate.name] = digest(certificate)
+    sums.write_text("".join(f"{checksum}  {name}\n" for name, checksum in entries.items()), encoding="utf-8")
+
+
+def package_entries(entries, tag, platform, edition="standard", signed=False):
+    key = package_key(platform, edition)
+    prefix = volume_stem(tag, platform, edition) + "."
+    app = {"ios-arm64": ipad_app(tag, edition), "android-arm64": android_app(tag, edition)}.get(platform)
+    parts = sorted(name for name in entries if re.fullmatch(re.escape(prefix) + r"\d{3}", name))
+    direct = platform == "android-arm64" and app in entries
+    if direct:
+        if parts: raise ValueError("Mixed Android formats or APK checksum mismatch")
+        payloads = [app]
+    else:
+        if not parts or [int(name.rsplit(".", 1)[1]) for name in parts] != list(range(1, len(parts) + 1)):
+            raise ValueError("Missing or non-contiguous package volumes for " + key)
+        if platform == "ios-arm64" and app not in entries:
+            raise ValueError("Missing iPad IPA checksum")
+        payloads = ([app] if platform == "ios-arm64" else []) + parts
+    allowed = set(payloads)
+    extras = []
+    if signed:
+        extras = [name + suffix for name in payloads for suffix in (".sig", ".sha256")]
+        extras.append(f"publisher-certificate-{key}.pem")
+        allowed.update(extras)
+        if allowed - entries.keys(): raise ValueError("Missing publisher signatures for " + key)
+    if entries.keys() - allowed: raise ValueError("Unexpected release output: " + str(sorted(entries.keys() - allowed)))
+    return payloads, extras
 
 
 def stage(output):
     tag, sources = os.environ["RELEASE_TAG"], read_sources()
     release = require_draft(tag, sources)
-    if not release:
-        raise ValueError("Release draft disappeared")
-    platform = os.environ["RELEASE_PLATFORM"]
-    if platform not in {row["platform"] for row in sources}:
-        raise ValueError("Platform not in release plan")
-    prefix = volume_stem(tag, platform) + "."
-    files = sorted(output.iterdir())
-    if not files:
-        raise ValueError("No release package files to upload")
-    direct_apk = platform == "android-arm64" and (output / android_app(tag)).is_file()
-    for path in files:
-        package = path.name == android_app(tag) if direct_apk else re.fullmatch(re.escape(prefix) + r"\d{3}", path.name)
-        if path.is_symlink() or not path.is_file() or not (package
-                or (platform == "ios-arm64" and path.name == ipad_app(tag)) or path.name in
-                (f"SHA256SUMS-{platform}.txt", f"ORIGINAL-SHA256SUMS-{platform}.txt")):
-            raise ValueError("Unexpected release output: " + path.name)
-        if not 0 < path.stat().st_size < ASSET_SIZE_LIMIT:
-            raise ValueError("Empty or oversized release asset")
-    if not direct_apk and not any(p.name.startswith(prefix) for p in files):
-        raise ValueError("Missing release volumes for " + platform)
-    # Builders run in parallel. Only the final job creates player-facing assets.
-    # Hard links avoid another copy of a multi-GiB package on the build runner.
-    with tempfile.TemporaryDirectory(dir=output) as temp:
-        staged = []
-        for path in files:
-            if path.suffix != ".txt":
-                link = Path(temp) / (STAGED + path.name)
-                link.hardlink_to(path)
-                path = link
-            staged.append(path)
-        gh("upload", tag, *staged, "--clobber")
+    if not release: raise ValueError("Release draft disappeared")
+    if any("edition" in row for row in sources) and "RELEASE_EDITION" not in os.environ:
+        raise ValueError("The pinned release plan requires an explicit RELEASE_EDITION")
+    platform, edition = os.environ["RELEASE_PLATFORM"], os.environ.get("RELEASE_EDITION", "standard")
+    row = next((row for row in sources if row["platform"] == platform and row.get("edition", "standard") == edition), None)
+    if row is None: raise ValueError("Platform/edition not in release plan")
+    key = package_key(platform, edition)
+    sum_name, original_name = f"SHA256SUMS-{key}.txt", f"ORIGINAL-SHA256SUMS-{key}.txt"
+    names = {path.name for path in output.iterdir()}
+    if not names: raise ValueError("No release package files to upload")
+    # Validate names before opening anything: no keys, directories, symlinks or unplanned files.
+    prefix = volume_stem(tag, platform, edition) + "."
+    app = {"ios-arm64": ipad_app(tag, edition), "android-arm64": android_app(tag, edition)}.get(platform)
+    def is_payload(name): return name == app or bool(re.fullmatch(re.escape(prefix) + r"\d{3}", name))
+    signed = "edition" in row
+    for path in output.iterdir():
+        name = path.name
+        base = name.removesuffix(".sig").removesuffix(".sha256")
+        allowed = name in {sum_name, original_name} or is_payload(name)
+        allowed |= signed and ((name.endswith((".sig", ".sha256")) and is_payload(base)) or name == f"publisher-certificate-{key}.pem")
+        if path.is_symlink() or not path.is_file() or not allowed:
+            raise ValueError("Unexpected release output: " + name)
+        if not 0 < path.stat().st_size < ASSET_SIZE_LIMIT: raise ValueError("Empty or oversized release asset")
+    if not {sum_name, original_name} <= names: raise ValueError("Missing package checksum lists")
+    entries = parse_checksums((output / sum_name).read_text(encoding="utf-8"))
+    package_entries(entries, tag, platform, edition, signed)
+    originals = parse_checksums((output / original_name).read_text(encoding="utf-8"))
+    if set(originals) != {expected_original(tag, platform, edition)}: raise ValueError("Unexpected original package for " + key)
+    if platform == "android-arm64" and app in entries and entries[app] != next(iter(originals.values())):
+        raise ValueError("Mixed Android formats or APK checksum mismatch")
+    if names != set(entries) | {sum_name, original_name}: raise ValueError("Unexpected release output or missing listed package")
+    for name, checksum in entries.items():
+        if digest(output / name) != checksum: raise ValueError("Package checksum mismatch: " + name)
+    with tempfile.TemporaryDirectory() as temp:
+        staged = Path(temp)
+        for name in entries:
+            link_or_copy(output / name, staged / (STAGED + name))
+        gh("upload", tag, *sorted(staged.iterdir()), output / sum_name, output / original_name, "--clobber")
 
 
 def parse_checksums(text):
@@ -488,12 +634,17 @@ def parse_checksums(text):
     return values
 
 
-def expected_original(tag, platform):
+def expected_original(tag, platform, edition="standard"):
     if platform == "ios-arm64":
         return "standard.pak"
     suffix = {"linux-x86_64": "linux-x86_64.tar.gz", "windows-x64": "windows-x64.zip",
-              "android-arm64": "android-arm64.apk", "macos-arm64": "darwin-arm64.zip"}[platform]
-    return f"clannad-remake-v{tag_version(tag)}-{suffix}"
+              "android-arm64": "android-arm64.apk", "macos-arm64": "darwin-arm64.zip",
+              "switch-arm64": "switch-nro.zip"}[platform]
+    name = f"clannad-remake-v{tag_version(tag)}-{suffix}"
+    if edition_name(edition) == "accessibility":
+        extension = ".tar.gz" if name.endswith(".tar.gz") else Path(name).suffix
+        name = name[:-len(extension)] + "-accessibility" + extension
+    return name
 
 
 def download_notes(body, tag, groups):
@@ -511,15 +662,17 @@ def download_notes(body, tag, groups):
                 suffix = name.removeprefix(f"clannad-remake-{tag}-")
                 entries.append(f"`{suffix}`")
                 continue
-            if name == android_app(tag):
+            if name in {android_app(tag), android_app(tag, "accessibility")}:
                 label = "下载 APK"
-            elif name == ipad_app(tag):
+            elif name in {ipad_app(tag), ipad_app(tag, "accessibility")}:
                 label = "未签名 IPA"
             else:
-                prefix = "资源卷" if platform == "ios-arm64" else "分卷"
+                prefix = "资源卷" if platform.removesuffix("-accessibility") == "ios-arm64" else "分卷"
                 label = f"{prefix} {name.rsplit('.', 1)[1]}"
             entries.append(f"[{label}]({base}{name})")
-        lines.append(f"| {DOWNLOAD_ORDER[platform]} | {' · '.join(entries)} |")
+        base_platform = platform.removesuffix("-accessibility")
+        label = DOWNLOAD_ORDER[base_platform] + ("（无障碍版）" if platform.endswith("-accessibility") else "")
+        lines.append(f"| {label} | {' · '.join(entries)} |")
     lines.extend(["", DOWNLOADS_END])
     table = "\n".join(lines)
     if DOWNLOADS_START not in body and DOWNLOADS_END not in body:
@@ -538,8 +691,15 @@ def download_notes(body, tag, groups):
 
 
 def draft_assets(release):
-    assets = api(f"releases/{release['id']}/assets?per_page=100")
-    return {asset["name"]: asset for asset in assets}
+    assets, page = {}, 1
+    while True:
+        suffix = "" if page == 1 else f"&page={page}"
+        batch = api(f"releases/{release['id']}/assets?per_page=100" + suffix)
+        for asset in batch:
+            if asset["name"] in assets: raise ValueError("Duplicate release asset name")
+            assets[asset["name"]] = asset
+        if len(batch) < 100: return assets
+        page += 1
 
 
 def check_asset(asset, name, checksum):
@@ -583,104 +743,103 @@ def upload_in_order(tag, release, assets, parts):
     return draft_assets(release) if pending else assets
 
 
+def parts_for_job(parts, tag, platform, edition):
+    prefix = volume_stem(tag, platform, edition) + "."
+    app = {"ios-arm64": ipad_app(tag, edition), "android-arm64": android_app(tag, edition)}.get(platform)
+    return {name: value for name, value in parts.items()
+            if name.startswith(prefix) or name in {app, (app or "") + ".sig", (app or "") + ".sha256", f"publisher-certificate-{package_key(platform, edition)}.pem"}}
+
+
 def finish():
     tag, sources = os.environ["RELEASE_TAG"], read_sources()
     release = require_draft(tag, sources)
-    if not release:
-        raise ValueError("Missing release draft")
+    if not release: raise ValueError("Missing release draft")
     by_name = draft_assets(release)
+    dual = any("edition" in row for row in sources)
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        gh("download", tag, "--pattern", "SHA256SUMS*.txt", "--pattern",
-           "ORIGINAL-SHA256SUMS*.txt", "--dir", root)
-        parts, originals, groups, temporary = {}, {}, {}, []
+        gh("download", tag, "--pattern", "SHA256SUMS*.txt", "--pattern", "ORIGINAL-SHA256SUMS*.txt", "--dir", root)
         combined = {}
         for prefix in ["SHA256SUMS", "ORIGINAL-SHA256SUMS"]:
             file = root / f"{prefix}.txt"
             combined[prefix] = parse_checksums(file.read_text(encoding="utf-8")) if file.exists() else {}
-        for row in sources:
+        parts, originals, groups, temporary, public_originals = {}, {}, {}, [], {}
+        for row, edition, key in sorted(source_jobs(sources), key=lambda item: (list(DOWNLOAD_ORDER).index(item[0]["platform"]), EDITIONS.index(item[1]))):
             platform = row["platform"]
-            volume_prefix = volume_stem(tag, platform) + "."
-            app = {"ios-arm64": ipad_app(tag), "android-arm64": android_app(tag)}.get(platform)
-            for prefix, target in [("SHA256SUMS", parts), ("ORIGINAL-SHA256SUMS", originals)]:
-                file = root / f"{prefix}-{platform}.txt"
-                # Finalization may be retried after some temporary hash lists were removed.
-                entries = parse_checksums(file.read_text(encoding="utf-8")) if file.exists() else {
-                    name: value for name, value in combined[prefix].items() if
-                    ((name.startswith(volume_prefix) or name == app) if prefix == "SHA256SUMS"
-                     else name == expected_original(tag, platform))}
-                if not entries:
-                    raise ValueError("Missing package checksums for " + platform)
-                if prefix == "ORIGINAL-SHA256SUMS" and set(entries) != {expected_original(tag, platform)}:
-                    raise ValueError("Unexpected original package for " + platform)
-                if prefix == "SHA256SUMS" and platform == "ios-arm64" and app not in entries:
-                    raise ValueError("Missing iPad IPA checksum")
-                if prefix == "SHA256SUMS" and any(name != app and not re.fullmatch(
-                        re.escape(volume_prefix) + r"\d{3}", name) for name in entries):
-                    raise ValueError("Unexpected package volume for " + platform)
-                if set(entries) & set(target):
-                    raise ValueError("Duplicate package across platforms")
-                target.update(entries)
-                if file.name in by_name:
-                    temporary.append(file.name)
-            platform_parts = sorted(name for name in parts if
-                                    name.startswith(volume_prefix))
-            if platform == "android-arm64" and app in parts:
-                if platform_parts or parts[app] != originals[expected_original(tag, platform)]:
-                    raise ValueError("Mixed Android formats or APK checksum mismatch")
-                groups[platform] = [app]
-                continue
-            if not platform_parts or [int(name.rsplit(".", 1)[1]) for name in platform_parts] != list(range(1, len(platform_parts) + 1)):
-                raise ValueError("Missing or non-contiguous package volumes for " + platform)
-            groups[platform] = ([app] if platform == "ios-arm64" else []) + platform_parts
-        groups = {key: groups[key] for key in DOWNLOAD_ORDER if key in groups}
-        ordered = {name: parts[name] for names in groups.values() for name in names}
-        if ordered != parts:
-            raise ValueError("Unrecognized platform in release packages")
+            file = root / f"SHA256SUMS-{key}.txt"
+            prefix = volume_stem(tag, platform, edition) + "."
+            app = {"ios-arm64": ipad_app(tag, edition), "android-arm64": android_app(tag, edition)}.get(platform)
+            entries = parse_checksums(file.read_text(encoding="utf-8")) if file.exists() else {
+                name: value for name, value in combined["SHA256SUMS"].items()
+                if name.startswith(prefix) or name in {app, (app or "") + ".sig", (app or "") + ".sha256", f"publisher-certificate-{key}.pem"}}
+            payloads, extras = package_entries(entries, tag, platform, edition, "edition" in row)
+            original_file = root / f"ORIGINAL-SHA256SUMS-{key}.txt"
+            expected = expected_original(tag, platform, edition)
+            original = parse_checksums(original_file.read_text(encoding="utf-8")) if original_file.exists() else {
+                name: value for name, value in combined["ORIGINAL-SHA256SUMS"].items() if name == expected}
+            if set(original) != {expected}: raise ValueError("Unexpected original package for " + key)
+            if platform == "android-arm64" and app in entries and entries[app] != original[expected]:
+                raise ValueError("Mixed Android formats or APK checksum mismatch")
+            if entries.keys() & parts.keys(): raise ValueError("Duplicate package across platform/edition")
+            parts.update(entries)
+            groups[key] = payloads
+            for candidate in [file, original_file]:
+                if candidate.name in by_name: temporary.append(candidate.name)
+            if dual:
+                # iOS installs both editions' resources as standard.pak. Keep separate
+                # original checksum lists rather than inventing an internal filename.
+                if not original_file.exists(): raise ValueError("Missing original checksum list for " + key)
+                public_originals[original_file.name] = original_file
+                temporary = [name for name in temporary if name != original_file.name]
+            else:
+                if original.keys() & originals.keys(): raise ValueError("Duplicate original package")
+                originals.update(original)
+        ordered = {}
+        for row, edition, key in sorted(source_jobs(sources), key=lambda item: (list(DOWNLOAD_ORDER).index(item[0]["platform"]), EDITIONS.index(item[1]))):
+            payloads, extras = package_entries(parts_for_job(parts, tag, row["platform"], edition), tag, row["platform"], edition, "edition" in row)
+            for name in payloads + extras: ordered[name] = parts[name]
         staged = {STAGED + name for name in ordered}
-        manifests = {"SHA256SUMS.txt", "ORIGINAL-SHA256SUMS.txt"}
+        manifests = {"SHA256SUMS.txt"} | (set(public_originals) if dual else {"ORIGINAL-SHA256SUMS.txt"})
         extra = set(by_name) - set(parts) - set(temporary) - staged - manifests
-        if extra:
-            raise ValueError(f"Unexpected draft assets: {sorted(extra)}")
+        if extra: raise ValueError(f"Unexpected draft assets: {sorted(extra)}")
         by_name = upload_in_order(tag, release, by_name, ordered)
-        # A prior run may have stopped after upload, before deleting its staged copy.
         temporary.extend(staged.intersection(by_name))
         last_id = max(by_name[name]["id"] for name in ordered)
         checksums = {}
-        original_names = [expected_original(tag, platform) for platform in groups]
-        for name, entries, names in [("SHA256SUMS.txt", parts, ordered),
-                                     ("ORIGINAL-SHA256SUMS.txt", originals, original_names)]:
+        if dual:
+            for name, path in public_originals.items():
+                checksums[name] = digest(path)
+                existing = by_name.get(name, {})
+                if existing.get("digest") != "sha256:" + checksums[name] or existing.get("id", 0) < last_id:
+                    gh("upload", tag, path, "--clobber")
+                    by_name = draft_assets(release)
+                last_id = by_name[name]["id"]
+            manifest_values = [("SHA256SUMS.txt", {**ordered, **checksums})]
+        else:
+            manifest_values = [("SHA256SUMS.txt", ordered), ("ORIGINAL-SHA256SUMS.txt", originals)]
+        for name, entries in manifest_values:
             path = root / name
-            path.write_text("".join(f"{entries[file]}  {file}\n" for file in names), encoding="utf-8")
+            path.write_text("".join(f"{value}  {file}\n" for file, value in entries.items()), encoding="utf-8")
             checksums[name] = digest(path)
             existing = by_name.get(name, {})
-            if existing.get("digest") != "sha256:" + checksums[name] or existing["id"] < last_id:
+            if existing.get("digest") != "sha256:" + checksums[name] or existing.get("id", 0) < last_id:
                 gh("upload", tag, path, "--clobber")
                 by_name = draft_assets(release)
             last_id = by_name[name]["id"]
-        uploaded = draft_assets(release)
-        for name, value in checksums.items():
-            check_asset(uploaded.get(name), name, value)
-        for name in temporary:
-            gh("delete-asset", tag, name, "--yes")
+        for name in temporary: gh("delete-asset", tag, name, "--yes")
         current = require_draft(tag, sources)
-        if not current or current["id"] != release["id"]:
-            raise ValueError("Draft changed during finalization")
+        if not current or current["id"] != release["id"]: raise ValueError("Draft changed during finalization")
         final = draft_assets(current)
-        if set(final) != set(parts) | manifests:
-            raise ValueError("Attachment list changed during finalization")
-        for name, value in {**parts, **checksums}.items():
-            check_asset(final[name], name, value)
+        if set(final) != set(parts) | manifests: raise ValueError("Attachment list changed during finalization")
+        for name, value in {**parts, **checksums}.items(): check_asset(final[name], name, value)
         notes = download_notes(current["body"], tag, groups)
         if notes != current["body"]:
-            note_file = root / "release.md"
-            note_file.write_text(notes, encoding="utf-8")
+            note_file = root / "release.md"; note_file.write_text(notes, encoding="utf-8")
             gh("edit", tag, "--notes-file", note_file)
     if os.environ.get("PUBLISH_RELEASE") == "true" and not tag.startswith("build-test-"):
         gh("edit", tag, "--draft=false")
-        print("Published all verified platform packages")
-    else:
-        print("All packages are ready in the unpublished draft")
+        print("Published all verified platform/edition packages")
+    else: print("All packages are ready in the unpublished draft")
 
 
 def main():

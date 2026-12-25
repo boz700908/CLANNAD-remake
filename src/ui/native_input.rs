@@ -29,7 +29,7 @@ pub(super) struct State {
     pending: Option<Pending>,
     synchronous_windows: usize,
     #[cfg(test)]
-    intercept_requests: bool,
+    pub(super) intercept_requests: bool,
 }
 impl State {
     pub fn active(&self) -> bool {
@@ -58,7 +58,28 @@ impl Ui {
         self.accessibility_update_suspension();
         self.reset_frame_clock();
     }
+    fn native_input_context(&self, action: &Action) -> bool {
+        let fonts = (self.view == View::Fonts
+            || (self.view == View::Settings && self.settings_tab == 5))
+            && self.panel.reset.is_none()
+            && self.font_color_picker.is_none();
+        match action {
+            Action::Timeline(super::timeline::Control::Search | super::timeline::Control::SearchIcon) =>
+                self.view == View::Timeline,
+            Action::ReviewSearch => self.view == View::Continue
+                && self.review_group == super::continuation::AFTER_STORY,
+            Action::FontSearch => fonts && self.font_dropdown.is_some(),
+            Action::FontSizeInput => fonts,
+            Action::LegacyImport(super::legacy_import::Control::Focus) =>
+                self.native_legacy_path_editable(),
+            _ => false,
+        }
+    }
     fn native_input_spec(&self, action: &Action) -> Option<(Target, Dialog)> {
+        if !self.native_input_context(action) {
+            return None;
+        }
+
         use super::timeline::Control as Timeline;
         let (target, title, prompt, value, limit) = match action {
             Action::Timeline(Timeline::Search | Timeline::SearchIcon) => (
@@ -119,7 +140,12 @@ impl Ui {
             return false;
         }
         let Some((target, dialog)) = self.native_input_spec(action) else {
-            return false;
+            // A stale text-field action must not fall through into a hidden
+            // inline editor after its page, tab or sheet has been closed.
+            return matches!(action,
+                Action::Timeline(super::timeline::Control::Search | super::timeline::Control::SearchIcon)
+                    | Action::ReviewSearch | Action::FontSearch | Action::FontSizeInput
+                    | Action::LegacyImport(super::legacy_import::Control::Focus));
         };
         self.clear_held_inputs();
         let focus = self.accessibility.navigation_focus().map(str::to_owned);
@@ -795,6 +821,7 @@ mod tests {
         assert!(ui.native_timeline_query().is_empty());
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
         ui.perform(Action::FontSearch);
         let id = ui.native_input.pending.as_ref().unwrap().job.id;
         complete(id, Ok(Some("Noto".into())));
@@ -809,16 +836,9 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Jump("hill.question".into()));
         ui.automatic = true;
-        let (target, dialog) = ui.native_input_spec(&Action::FontSearch).unwrap();
-        let job = enqueue(dialog);
-        let id = job.id;
-        ui.native_input.pending = Some(Pending {
-            job,
-            target,
-            view: ui.view,
-            focus: None,
-        });
-        ui.accessibility_update_suspension();
+        // Exercise the shared ownership lifecycle while gameplay is active;
+        // real text fields are tested through their own visible page below.
+        ui.begin_native_dialog();
         let before = ui.director.snapshot();
         let skip = ui.settings.bindings.get(crate::bindings::Shortcut::Skip)[0].clone();
         let held = super::super::HeldInput::Key(winit::keyboard::PhysicalKey::Code(
@@ -830,8 +850,7 @@ mod tests {
         ui.update();
         assert_eq!(ui.director.snapshot(), before);
         ui.accessibility_suspend(true);
-        complete(id, Ok(None));
-        ui.poll_native_input();
+        ui.end_native_dialog();
         assert_eq!(
             ui.accessibility.is_suspended(),
             cfg!(feature = "accessibility")
@@ -960,17 +979,20 @@ mod tests {
                 );
             }
         }
-        for action in [
-            Action::ReviewSearch,
-            Action::FontSearch,
-            Action::Timeline(super::super::timeline::Control::Search),
-            Action::LegacyImport(super::super::legacy_import::Control::Focus),
-        ] {
-            let (_, spec) = ui
-                .native_input_spec(&action)
-                .expect("every editable entry has a standard dialog");
-            assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
-        }
+        ui.open_font_browser(FontTarget::Game);
+        let (_, spec) = ui.native_input_spec(&Action::FontSearch).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
+        ui.perform(Action::Open(View::Continue));
+        ui.perform(Action::ReviewGroup(super::super::continuation::AFTER_STORY));
+        let (_, spec) = ui.native_input_spec(&Action::ReviewSearch).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
+        ui.perform(Action::Open(View::Timeline));
+        let (_, spec) = ui.native_input_spec(&Action::Timeline(super::super::timeline::Control::Search)).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(super::super::legacy_import::Control::Template));
+        let (_, spec) = ui.native_input_spec(&Action::LegacyImport(super::super::legacy_import::Control::Focus)).unwrap();
+        assert!(!spec.title.is_empty() && !spec.prompt.is_empty() && !spec.confirm.is_empty());
         std::fs::remove_dir_all(path).ok();
     }
     #[test]
@@ -979,6 +1001,7 @@ mod tests {
         ui.settings.no_window_animation = true;
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
         ui.frame();
         let story = ui.director.snapshot();
         let query = ui.native_font_query();
@@ -1001,4 +1024,73 @@ mod tests {
         assert_eq!(ui.director.snapshot(), story);
         std::fs::remove_dir_all(path).ok();
     }
+    #[test]
+    fn native_input_rejects_old_actions_after_page_tab_and_field_changes() {
+        use super::super::timeline::Control as Timeline;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-stale-context");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
+        for action in [Action::FontSearch, Action::FontSizeInput, Action::ReviewSearch,
+                       Action::Timeline(Timeline::Search), Action::Timeline(Timeline::SearchIcon)] {
+            match &action {
+                Action::FontSearch | Action::FontSizeInput => {
+                    ui.perform(Action::Open(View::Settings));
+                    ui.perform(Action::SettingsTab(5));
+                    ui.open_font_browser(FontTarget::Game);
+                }
+                Action::ReviewSearch => {
+                    ui.perform(Action::Open(View::Continue));
+                    ui.perform(Action::ReviewGroup(super::super::continuation::AFTER_STORY));
+                }
+                _ => { ui.perform(Action::Open(View::Timeline)); }
+            }
+            assert!(ui.native_input_spec(&action).is_some(), "entry was not reachable: {action:?}");
+            ui.perform(Action::Open(View::Extras));
+            let queries = (ui.native_font_query(), ui.native_review_query(), ui.native_timeline_query());
+            ui.perform(action);
+            assert!(!ui.native_input.active());
+            assert!(!ui.text_search_active());
+            assert!(ui.font_size_editor.is_none());
+            assert_eq!(queries, (ui.native_font_query(), ui.native_review_query(), ui.native_timeline_query()));
+        }
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
+        assert!(ui.native_input_spec(&Action::FontSearch).is_some());
+        ui.toggle_font_dropdown(FontTarget::Game);
+        ui.perform(Action::FontSearch);
+        assert!(!ui.native_input.active());
+        assert!(!ui.font_search_active());
+        ui.open_font_browser(FontTarget::Game);
+        ui.perform(Action::SettingsTab(0));
+        for action in [Action::FontSearch, Action::FontSizeInput] {
+            ui.perform(action);
+            assert!(!ui.native_input.active());
+            assert!(!ui.text_search_active());
+            assert!(ui.font_size_editor.is_none());
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn native_input_does_not_reopen_a_closing_legacy_sheet() {
+        use super::super::legacy_import::Control;
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-closing-sheet");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
+        ui.perform(Action::Open(View::LegacyImport));
+        ui.perform(Action::LegacyImport(Control::Template));
+        let stale_focus = Action::LegacyImport(Control::Focus);
+        assert!(ui.native_input_spec(&stale_focus).is_some());
+        let root = ui.native_legacy_path();
+        ui.settings.no_window_animation = false;
+        ui.perform(Action::LegacyImport(Control::Close));
+        assert!(!ui.native_legacy_path_editable());
+        ui.perform(stale_focus);
+        assert!(!ui.native_input.active());
+        assert_eq!(ui.native_legacy_path(), root);
+        assert!(!ui.accessibility_legacy_editing());
+        assert!(!ui.text_search_active());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
 }
