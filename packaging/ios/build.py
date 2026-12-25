@@ -69,7 +69,7 @@ def rust_library(target, profile, accessibility=False):
     if not native:
         sys.stderr.write(result.stderr)
         raise SystemExit("cargo did not report the archive's link dependencies")
-    directory = ROOT / "target" / target / ("release" if profile == "release" else profile)
+    directory = ROOT / "target" / target / {"dev": "debug", "test": "debug"}.get(profile, profile)
     library = directory / "libclannad_remake.a"
     if not library.is_file():
         sys.stderr.write(result.stderr[-4000:])

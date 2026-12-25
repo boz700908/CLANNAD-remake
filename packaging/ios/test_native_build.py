@@ -67,5 +67,27 @@ class NativeBuildTests(unittest.TestCase):
         self.assertEqual(identifiers[0], identifiers[1])
 
 
+    def test_builtin_cargo_profiles_resolve_the_actual_debug_output_directory(self):
+        for profile, directory in (("dev", "debug"), ("test", "debug"), ("ios", "ios"), ("release", "release")):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                target = root / "target" / build.DEVICE / directory
+                target.mkdir(parents=True)
+                library = target / "libclannad_remake.a"
+                library.write_bytes(b"synthetic static library fixture")
+                plan = target / "build/fixture/out/ios-pack-plan.json"
+                plan.parent.mkdir(parents=True)
+                plan.write_text("{}", encoding="utf-8")
+                result = types.SimpleNamespace(returncode=0, stdout="note: native-static-libs: -framework UIKit -lSystem", stderr="")
+                with patch.object(build, "ROOT", root), patch.object(build.subprocess, "run", return_value=result) as cargo:
+                    actual_library, actual_plan, native = build.rust_library(build.DEVICE, profile, accessibility=True)
+                self.assertEqual(actual_library, library)
+                self.assertEqual(actual_plan, plan)
+                self.assertEqual(native, "-framework UIKit -lSystem")
+                command = cargo.call_args.args[0]
+                self.assertEqual(command[command.index("--profile") + 1], profile)
+                self.assertIn("accessibility", command)
+
+
 if __name__ == "__main__":
     unittest.main()

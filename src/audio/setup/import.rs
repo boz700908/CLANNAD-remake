@@ -132,9 +132,9 @@ pub(super) struct Input {
 
 pub(super) fn copy_files(stage: &Staging, files: &[Input], cancel: &AtomicBool) -> io::Result<()> {
     let folder = stage.path();
-    let remaining: u64 = files.iter().map(|f| f.stamp.bytes).sum();
     #[cfg(target_os = "linux")]
     {
+        let remaining: u64 = files.iter().map(|f| f.stamp.bytes).sum();
         let space = rustix::fs::statvfs(&folder)?;
         if space.f_bavail.saturating_mul(space.f_frsize) < remaining {
             return Err(io::Error::new(
