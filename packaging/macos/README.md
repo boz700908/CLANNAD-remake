@@ -43,9 +43,9 @@ macOS 构建将大型美术资源保留为本地读取的描述符，以避免�
 如选择可选的「游戏资源加速」，macOS 将核验后的导入存放在
 `~/Library/Application Support/org.springhill.clannad-remake/assets/audio/imported/current`，不写入应用包或可执行文件目录。已有旧位置的导入仍可只读使用，不会自动迁移或删除。再次导入在独立暂存目录完成核验后原子替换；取消、核验失败或文件系统不支持原子交换时保留原导入。
 
-**自动导入**可在 Config → 显示与画面 → 高清素材中选择一个或多个 2× 或 4× ZIP。游戏校验后自动解压到 `~/Library/Application Support/org.springhill.clannad-remake/assets/art-upscaled/imported/`，无需重启。缺图时可查看涉及章节并补包，2× 齐全后可分批升级至 4×。每张图依次尝试 4×、2×、标准图。
+**自动导入**可在 Config → 显示与画面中点击「素材清晰度」右侧的当前画质，选择「导入高清素材」后选取一个或多个 2× 或 4× ZIP。游戏校验后自动解压到 `~/Library/Application Support/org.springhill.clannad-remake/assets/art-upscaled/imported/`，无需重启。缺图时可查看涉及章节并补包，2× 齐全后可分批升级至 4×。每张图依次尝试 4×、2×、标准图。
 
-**macOS 直读模式**可直接读取同版本的 4× ZIP。点击「直接读取 4× ZIP」，按需追加、更换或取消直读。问号按钮可打开教程。直读需要保留所选 ZIP，重启后会恢复选择。取消直读会保留原 ZIP 和已解压导入的图片。仍可从选定的外部资源根或 `~/Library/Application Support/org.springhill.clannad-remake/assets/` 读取手动安装的高清素材，优先使用外部目录。无需修改已签名的 `CLANNAD.app`。 [4× 高清包发行页](https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-4x-20261126)
+**macOS 直读模式**可直接读取同版本的 4× ZIP。点击「直接读取 4× ZIP」，按需追加、更换或取消直读。点击「说明」可打开教程。直读需要保留所选 ZIP，重启后会恢复选择。取消直读会保留原 ZIP 和已解压导入的图片。仍可从选定的外部资源根或 `~/Library/Application Support/org.springhill.clannad-remake/assets/` 读取手动安装的高清素材，优先使用外部目录。无需修改已签名的 `CLANNAD.app`。 [4× 高清包发行页](https://github.com/MuRongxin/CLANNAD-remake/releases/tag/art-4x-20261126)
 
 ## 应用包结构检查
 

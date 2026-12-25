@@ -25,7 +25,6 @@ pub enum SettingChange {
     WheelAdvance,
     ClickSkipTransitions,
     ReduceCpu,
-    HdArt,
     OriginalArt(bool),
     Fullscreen(bool),
     NoWindowAnimation,
@@ -300,11 +299,8 @@ impl Ui {
             );
         }
         if !original {
-            Self::settings_label(f, "hd_art_label", "高清素材", row_y(2));
+            Self::settings_label(f, "hd_art_label", "素材清晰度", row_y(2));
             self.draw_hd_controls(f, row_y(2));
-            if self.hd_import.direct_panel_visible() {
-                self.draw_hd_import_controls(f, 463.);
-            }
         }
         Self::settings_label(f, "transition_speed_label", "场景转场", row_y(3));
         let selected = if self.settings.no_transition_animation {

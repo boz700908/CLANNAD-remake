@@ -60,6 +60,9 @@ impl Ui {
         self.reset_frame_clock();
     }
     fn native_input_context(&self, action: &Action) -> bool {
+        if self.hd_import.help || self.hd_import.prompt.is_some() || self.hd_import.busy() {
+            return false;
+        }
         let fonts = (self.view == View::Fonts
             || (self.view == View::Settings && self.settings_tab == 5))
             && self.panel.reset.is_none()
@@ -597,6 +600,30 @@ fn platform_open(id: u64, dialog: Dialog) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hd_overlay_rejects_previously_valid_font_field_requests() {
+        let (mut ui, path) = super::super::tests::temporary_ui("native-input-hd-owner");
+        ui.settings.no_window_animation = true;
+        ui.native_input.intercept_requests = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::SettingsTab(5));
+        ui.open_font_browser(FontTarget::Game);
+        ui.frame();
+        assert!(ui.native_input_spec(&Action::FontSizeInput).is_some());
+        assert!(ui.native_input_spec(&Action::FontSearch).is_some());
+        ui.hd_import.prompt = Some(super::super::hd_import::Prompt {
+            status: super::super::hd_import::Status::Complete(super::super::hd_import::Tier::Double),
+            detail: String::new(), sections: vec![], page: 0,
+        });
+        for action in [Action::FontSizeInput, Action::FontSearch] {
+            assert!(ui.native_input_spec(&action).is_none());
+            ui.perform(action);
+            assert!(!ui.native_window_active());
+        }
+        assert!(ui.hd_import.prompt.is_some());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
     use super::*;
     #[test]
     fn native_input_errors_stay_visible_and_are_read_after_the_restored_focus() {

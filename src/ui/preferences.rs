@@ -51,16 +51,6 @@ impl Ui {
                 return Signal::None;
             }
             OriginalArt(false) => self.cancel_artwork_selection(),
-            HdArt => {
-                if self.settings.original_art || self.hd_import.busy() {
-                    return Signal::None;
-                }
-                if !crate::render::hd_art::available() {
-                    self.open_hd_import();
-                    return Signal::None;
-                }
-                self.settings.hd_art = !self.settings.hd_art;
-            }
             NoWindowAnimation => {
                 self.settings.no_window_animation = !self.settings.no_window_animation
             }

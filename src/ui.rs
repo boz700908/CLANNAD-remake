@@ -880,9 +880,16 @@ impl Ui {
         if self.hd_import.prompt.is_some() {
             match action {
                 Action::Hd(control) => self.hd_control(control),
-                Action::Back | Action::ReturnFromSettings => {
-                    self.hd_control(hd_import::Control::Cancel)
+                Action::HdHelp => self.open_hd_help(),
+                Action::HdChoose(append) => {
+                    self.hd_control(hd_import::Control::Cancel);
+                    self.choose_hd_zips(append);
                 }
+                Action::HdRemove => {
+                    self.hd_control(hd_import::Control::Cancel);
+                    self.remove_hd_zips();
+                }
+                Action::Back | Action::ReturnFromSettings => self.hd_control(hd_import::Control::Cancel),
                 _ => {}
             }
             return Signal::None;
@@ -1264,9 +1271,7 @@ impl Ui {
             }
             Action::Ignore => {}
             Action::Hd(control) => self.hd_control(control),
-            Action::HdHelp => self.open_hd_help(),
-            Action::HdChoose(append) => self.choose_hd_zips(append),
-            Action::HdRemove => self.remove_hd_zips(),
+            Action::HdHelp | Action::HdChoose(_) | Action::HdRemove => {}
             Action::SettingsTab(tab) => {
                 self.inputs.edit = None;
                 let tab = tab.min(5);

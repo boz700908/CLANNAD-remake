@@ -120,6 +120,7 @@ pub(super) fn action_semantic(action: &Action) -> Option<(String, String)> {
                 H::Open => ("hd/open".into(), "管理高清素材".into()),
                 H::Pick => ("hd/pick".into(), "选择高清素材包".into()),
                 H::Cancel => ("hd/cancel".into(), "取消导入".into()),
+                H::Quality(high) => (format!("hd/quality/{high}"), String::new()),
                 H::Page(delta) => (
                     format!("hd/page/{delta}"),
                     if *delta < 0 {
@@ -627,6 +628,83 @@ mod tests {
         std::fs::remove_dir_all(path).unwrap();
     }
     use super::super::tests::temporary_ui;
+
+    #[test]
+    fn accessibility_hd_quality_uses_visible_state_and_owns_the_modal() {
+        use hd_import::{Control as H, Prompt, Status, Tier};
+        for (case, status) in [Status::Empty, Status::Partial(Tier::Mixed),
+                               Status::Complete(Tier::Quad)].into_iter().enumerate() {
+            for enabled in [false, true] {
+                let (mut ui, path) = temporary_ui(&format!("a11y-hd-quality-{case}-{enabled}"));
+                ui.settings.no_window_animation = true;
+                ui.perform(Action::Open(View::Settings));
+                ui.perform(Action::SettingsTab(0));
+                ui.settings.original_art = false;
+                ui.settings.hd_art = enabled;
+                ui.frame();
+                ui.hd_import.prompt = Some(Prompt {
+                    status, detail: status.select().into(),
+                    sections: if matches!(status, Status::Partial(_)) {
+                        vec![ui.engine.story.id.clone()]
+                    } else { vec![] }, page: 0,
+                });
+                let frame = ui.frame();
+                assert!(frame.accessible_modal_start.is_some());
+                assert!(ui.accessibility.scope.ends_with("/hd-quality/confirm"));
+                assert_visible_words_reachable(&ui, &frame);
+                assert!(!ui.accessibility.targets.iter().any(|target|
+                    target.id.starts_with("settings/") || matches!(target.action,
+                        Action::SettingsTab(_) | Action::Slider(_))));
+                assert_eq!(ui.accessibility.navigation_focus(), Some("confirm/false"));
+                let quality: Vec<_> = ui.accessibility.targets.iter()
+                    .filter(|target| matches!(target.action, Action::Hd(H::Quality(_))))
+                    .cloned().collect();
+                assert_eq!(quality.len(), if status == Status::Empty { 0 } else { 2 });
+                for target in &quality {
+                    let Action::Hd(H::Quality(high)) = target.action else { unreachable!() };
+                    let caption = frame.text.iter().find(|text|
+                        text.id == if high { "hd_high" } else { "hd_standard" }).unwrap();
+                    assert_eq!(caption.accessible_owner.as_deref(), Some(target.id.as_str()));
+                    assert!(target.name.starts_with(&caption.value));
+                    assert!(target.name.ends_with(if high == enabled { "已选中" } else { "未选中" }));
+                }
+                // A hidden settings input must never open behind this modal.
+                ui.native_input.intercept_requests = true;
+                ui.perform(Action::FontSizeInput);
+                assert!(!ui.native_window_active());
+                assert!(ui.hd_import.prompt.is_some());
+                ui.accessibility.output.take_recorded();
+                if status != Status::Empty {
+                    ui.perform(Action::Hd(H::Quality(!enabled)));
+                    ui.frame();
+                    let changed = ui.accessibility.targets.iter().find(|target|
+                        target.id == format!("hd/quality/{}", !enabled)).unwrap().name.clone();
+                    assert_eq!(ui.accessibility.navigation_focus(), Some("confirm/false"));
+                    assert_eq!(spoken(&mut ui), vec![clannad_remake::accessibility::speech::clean(&changed)]);
+                    ui.perform(Action::Hd(H::Quality(!enabled)));
+                    ui.frame();
+                    assert!(spoken(&mut ui).is_empty(), "reselecting the current quality repeated speech");
+                    let id = format!("hd/quality/{enabled}");
+                    ui.accessibility_select(id, true);
+                    ui.accessibility.output.take_recorded();
+                    ui.key_pressed(&Key::Named(NamedKey::Enter));
+                    ui.frame();
+                    assert_eq!(ui.settings.hd_art, enabled);
+                    assert!(ui.hd_import.prompt.is_some());
+                    let output = spoken(&mut ui);
+                    assert_eq!(output.len(), 1, "keyboard quality change must announce once: {output:?}");
+                    assert!(output[0].ends_with("已选中"));
+                }
+                ui.perform(Action::Hd(H::Cancel));
+                ui.frame();
+                assert!(ui.hd_import.prompt.is_none());
+                assert!(ui.accessibility.targets.iter().any(|target|
+                    matches!(target.action, Action::SettingsTab(_))));
+                std::fs::remove_dir_all(path).unwrap();
+            }
+        }
+    }
+
     use super::*;
     fn assert_visible_words_reachable(ui: &Ui, frame: &Frame) {
         let words = |value: &str| {
@@ -3284,7 +3362,6 @@ impl Ui {
             S::WheelAdvance => "滚轮推进",
             S::ClickSkipTransitions => "点击跳过转场",
             S::ReduceCpu => "降低处理器使用",
-            S::HdArt => "高清画面",
             #[cfg(target_os = "android")]
             S::ImportHdArt => "导入高清素材",
             #[cfg(target_os = "android")]
@@ -3887,7 +3964,9 @@ impl Ui {
             scope.push_str(&format!("/modal/{id}"));
         }
         if scope.ends_with("/confirm") {
-            targets.retain(|t| t.id.starts_with("confirm/"));
+            targets.retain(|t| t.id.starts_with("confirm/")
+                || (self.hd_import.prompt.is_some() && matches!(t.action,
+                    Action::Hd(_) | Action::HdChoose(_) | Action::HdHelp | Action::HdRemove)));
             targets.sort_by_key(|t| t.id != "confirm/false");
         }
         if !scope.ends_with("/confirm") {
@@ -4376,6 +4455,8 @@ impl Ui {
         }
         if self.hd_import.help {
             scope.push_str("/hd-help");
+        } else if self.hd_import.prompt.is_some() {
+            scope.push_str("/hd-quality");
         }
         if let Some(editor) = &self.art_editor {
             scope.push_str(&editor.accessibility_scope());
@@ -5282,6 +5363,9 @@ impl Ui {
 impl Ui {
     fn accessibility_state_name(&self, id: &str, action: &Action, name: String) -> String {
         match action {
+            Action::Hd(hd_import::Control::Quality(high)) => format!(
+                "{name}，{}", if self.settings.hd_art == *high { "已选中" } else { "未选中" },
+            ),
             Action::SelectVoice(index) => format!(
                 "{name}，{}",
                 if self.settings_design.character == *index {

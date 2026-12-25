@@ -1,6 +1,8 @@
 //! macOS's optional ZIP picker and a modal, original installation guide.
 //! No game resources are read, copied, or extracted by this UI layer.
-use super::{Action, Button, Frame, MUTED, Rect, Ui, View, contains};
+use super::confirm::paper::{Paper, label_at};
+use super::settings_design::{color, rounded_all_corners};
+use super::{Action, Button, Frame, Rect, Ui, View, contains};
 use crate::render::{HD_HELP_TEXTURE, hd_art};
 use std::sync::mpsc;
 
@@ -101,62 +103,44 @@ impl Ui {
     }
 
     // Retain the space-saving 4× ZIP reader, separate from automatic installation.
-    pub(super) fn draw_hd_import_controls(&mut self, f: &mut Frame, y: f32) {
+    pub(super) fn draw_hd_import_controls(
+        &mut self,
+        f: &mut Frame,
+        y: f32,
+        paper: &Paper,
+        focus: Rect,
+        hover: Option<(f32, f32)>,
+    ) {
         let status = hd_art::zip_status();
-        let busy = self.hd_import.busy();
         let has_zips = !status.selected.is_empty();
-        self.settings_button(
-            f,
+        let mut controls = vec![(
             "hd_choose_zip",
-            if has_zips {
-                "更换直读包"
-            } else {
-                "直接读取 4× ZIP"
-            },
-            [835., y, 185., 38.],
+            if has_zips { "更换直读包" } else { "直接读取 4× ZIP" },
+            148.,
             Action::HdChoose(false),
-            !busy,
-            false,
-        );
-        self.settings_button(
-            f,
-            "hd_help",
-            "?",
-            [1028., y, 40., 38.],
-            Action::HdHelp,
-            true,
-            false,
-        );
-        if let Some(button) = self.buttons.last_mut() {
-            *button = Button::named("hd/help", "高清素材安装指南", button.rect, Action::HdHelp);
-        }
+        )];
         if has_zips {
-            self.settings_button(
-                f,
-                "hd_append_zip",
-                "追加",
-                [835., y + 48., 82., 36.],
-                Action::HdChoose(true),
-                !busy,
-                false,
-            );
+            controls.push(("hd_append_zip", "追加", 66., Action::HdChoose(true)));
         }
         if has_zips || status.incomplete {
-            self.settings_button(
-                f,
-                "hd_remove_zip",
-                "取消直读",
-                [924., y + 48., 123., 36.],
-                Action::HdRemove,
-                !busy,
-                false,
-            );
+            controls.push(("hd_remove_zip", "取消直读", 100., Action::HdRemove));
         }
-        let summary = if hd_art::restoring() {
-            "正在恢复素材…".into()
-        } else if busy {
-            "正在校验…".into()
-        } else if has_zips {
+        controls.push(("hd_help", "说明", 66., Action::HdHelp));
+        let width: f32 = controls.iter().map(|(_, _, w, _)| w + 6.).sum();
+        let mut left = 640. - (width - 6.) / 2.;
+        for (id, label, width, action) in controls {
+            let rect = [left, y, width, 36.];
+            if focus == rect || hover.is_some_and(|pt| contains(rect, pt)) {
+                rounded_all_corners(f, rect, color(paper.accent, 0.12), 8., 0.);
+                rounded_all_corners(f, rect, color(paper.accent, 0.60), 8., 1.);
+            }
+            label_at(f, id, label, [left, y + 5., width, 27.], 16., paper.accent, false);
+            self.buttons.push(Button::captioned(
+                format!("hd/{id}"), rect, action, f.text.last_mut().unwrap(),
+            ));
+            left += width + 6.;
+        }
+        let summary = if has_zips {
             format!(
                 "直读 {}/{} 包 · {} 张{}",
                 status.accessible,
@@ -169,17 +153,14 @@ impl Ui {
         } else {
             "直读无需解压，请保留原 ZIP。".into()
         };
-        let offset = if has_zips || status.incomplete {
-            92.
-        } else {
-            49.
-        };
-        f.text(
+        label_at(
+            f,
             "hd_zip_status",
             summary,
-            [835., y + offset, 310., 30.],
-            16.,
-            MUTED,
+            [423., y + 39., 434., 26.],
+            15.,
+            paper.muted,
+            false,
         );
     }
 
@@ -329,8 +310,12 @@ mod tests {
         ui.perform(Action::SettingsTab(0));
         ui.settings.no_window_animation = true;
         let prior_tab = ui.settings_tab;
-        let mut controls = Frame::default();
-        ui.draw_hd_import_controls(&mut controls, 463.);
+        ui.settings.original_art = false;
+        ui.menu.tick(1000, false);
+        ui.frame();
+        assert!(!ui.buttons.iter().any(|b| matches!(b.action, Action::HdChoose(_) | Action::HdHelp)));
+        ui.perform(Action::Hd(crate::ui::hd_import::Control::Open));
+        ui.frame();
         assert!(
             ui.buttons
                 .iter()
@@ -339,7 +324,7 @@ mod tests {
         assert!(
             ui.buttons
                 .iter()
-                .any(|b| matches!(b.action, Action::HdHelp) && b.rect == [1028., 463., 40., 38.])
+                .any(|b| matches!(b.action, Action::HdHelp))
         );
 
         ui.perform(Action::HdHelp);
