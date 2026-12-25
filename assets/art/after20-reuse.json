@@ -32,19 +32,19 @@
     {
       "resource": "CGNG10",
       "output": "assets/art/chapter-two/CGNG10.png",
-      "sha256": "fecc932422e625a02c29f89d75957f340b69500bf41cbb1e7106c174d27986f3",
+      "sha256": "67450a761f49b9a9117f2caca6a288a90839ae25cce2741b442ed4abd7990837",
       "new": false
     },
     {
       "resource": "CGNG14",
       "output": "assets/art/april16-18/CGNG14.png",
-      "sha256": "4d8c6c1b32a3113b5c34cb32e084437a1dbb54fe1c2171b60ea0daeeed476e2d",
+      "sha256": "ccc165870651e09205f60bdd0523069c29192f3c4dfb012edbd70d79db730313",
       "new": false
     },
     {
       "resource": "CGNG23",
       "output": "assets/art/april16-18/CGNG23.png",
-      "sha256": "6953ed09e195d52d9917c89c778a4b192f5f69d63e74b43b0c71d9eda7e53944",
+      "sha256": "e5eee5fde83099fa5040813b9e5580c1f48140f64bb65dea50b38ec2b0762301",
       "new": false
     },
     {

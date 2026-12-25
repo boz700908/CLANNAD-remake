@@ -1,0 +1,57 @@
+name: Build macOS package
+
+on:
+  workflow_call:
+    secrets:
+      CLANNAD_RELEASE_P12_BASE64:
+        required: true
+      CLANNAD_RELEASE_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_NET_OFFLINE: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # github.sha belongs to the launcher, not this platform workflow.
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/assets/direction/opening-*-v5.json
+            !/assets/story/opening-*-v5.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Apple Silicon packaging tools
+        run: |
+          test "$(uname -m)" = arm64
+          brew install sevenzip openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          bash .github/ci/macos-ffmpeg.sh
+      - name: Build and verify the signed archive
+        id: package
+        env:
+          RELEASE_PLATFORM: macos-arm64
+          RELEASE_SOURCES: '[{"platform":"macos-arm64","sha":"${{ job.workflow_sha }}"}]'
+          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
+          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
+        run: python3 .github/ci/release.py build
+      - name: Remove temporary signing files
+        if: always()
+        run: python3 .github/ci/release.py clean-signing
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clannad-remake-${{ steps.package.outputs.tag }}-macos-arm64
+          path: packages/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

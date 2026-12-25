@@ -100,8 +100,8 @@ pub fn decode_tv_frame(bytes: &[u8]) -> anyhow::Result<image::RgbaImage> {
 }
 
 pub static TV_FILM: std::sync::LazyLock<TvEnding> = std::sync::LazyLock::new(|| {
-    let sizes = crate::assets::TV_ENDING_SIZES;
-    let banks = crate::assets::TV_ENDING_BANKS.iter().copied();
+    let sizes = crate::assets::TV_ENDING_SIZES.get();
+    let banks = crate::assets::TV_ENDING_BANKS.iter().map(|bytes|bytes.get());
     TvEnding::parse(sizes, banks).unwrap_or_else(|| {
         eprintln!("TV ending frame index is invalid; preserving soundtrack and captions");
         TvEnding {

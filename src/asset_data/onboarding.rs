@@ -74,7 +74,7 @@ impl ValidatedRoot {
         let store = Store::new(root, MAX_RESOURCE_BYTES).map_err(io::Error::other)?;
         let descriptors = data.into_iter().filter_map(|data| match data {
             AssetData::External { relative, length } => Some(Descriptor::new(relative, length)),
-            AssetData::Embedded(_) => None,
+            _ => None,
         }).collect::<Result<Vec<_>, _>>().map_err(io::Error::other)?;
         store.validate_many(&descriptors).map_err(io::Error::other)?;
         Ok(Self(store))

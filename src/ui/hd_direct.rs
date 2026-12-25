@@ -1,11 +1,23 @@
 //! macOS's optional ZIP picker and a modal, original installation guide.
 //! No game resources are read, copied, or extracted by this UI layer.
-use super::{Action, Frame, MUTED, Rect, Ui, View, contains};
+use super::{Action, Button, Frame, MUTED, Rect, Ui, View, contains};
 use crate::render::{HD_HELP_TEXTURE, hd_art};
 use std::sync::mpsc;
 
 const HELP_RECT: Rect = [80., 45., 1120., 630.];
 const CLOSE_RECT: Rect = [1144., 56., 42., 42.];
+
+// Text alternatives transcribed from the bundled infographic, in its visual
+// reading order. Rectangles are image pixels, scaled with HELP_RECT below.
+const HELP_TEXT: &[(&str, Rect)] = &[
+    ("4×高清素材安装指南", [90., 70., 1100., 110.]),
+    ("01，下载高清素材。从上游官方发行页下载 ZIP。11 个分包，按需下载。", [29., 214., 797., 287.]),
+    ("02，保留原始 ZIP。无需解压，无需合并。", [847., 214., 797., 287.]),
+    ("03，选择资源包。在 Config → 显示与画面中点击「选择资源包」，可多选 ZIP。", [29., 521., 797., 274.]),
+    ("04，启用高清素材。校验完成后，即可启用高清素材。", [847., 521., 797., 274.]),
+    ("支持部分安装，缺少高清图时自动使用标准画质。", [279., 830., 600., 60.]),
+    ("请保留已选择的 ZIP 文件，不要移动或删除。", [950., 830., 650., 60.]),
+];
 
 pub(super) enum Outcome {
     #[cfg(target_os = "macos")]
@@ -23,6 +35,7 @@ impl Ui {
         self.panel.focus = None;
         self.buttons.clear();
         self.hd_import.help = true;
+        self.accessibility_request_focus("hd/help/0".into());
     }
 
     pub(super) fn close_hd_help(&mut self) {
@@ -45,12 +58,22 @@ impl Ui {
         // share the viewport, irrespective of menu animation or window scale.
         self.buttons.clear();
         self.panel.sliders.clear();
-        f.begin_overlay();
+        f.begin_modal();
         f.rect(
             [0., 0., crate::render::W, crate::render::H],
             [0.04, 0.08, 0.13, 0.75],
         );
         f.image(HELP_RECT, HD_HELP_TEXTURE, 1.);
+        for (index, &(text, [x, y, w, h])) in HELP_TEXT.iter().enumerate() {
+            let sx = HELP_RECT[2] / 1672.;
+            let sy = HELP_RECT[3] / 941.;
+            self.buttons.push(Button::named(
+                format!("hd/help/{index}"), text,
+                [HELP_RECT[0] + x * sx, HELP_RECT[1] + y * sy, w * sx, h * sy],
+                Action::Ignore,
+            ));
+        }
+        self.buttons.push(Button::named("hd/help/close", "关闭安装指南", CLOSE_RECT, Action::Back));
         let hovered = contains(CLOSE_RECT, self.cursor);
         f.rect(
             CLOSE_RECT,
@@ -104,6 +127,9 @@ impl Ui {
             true,
             false,
         );
+        if let Some(button) = self.buttons.last_mut() {
+            *button = Button::named("hd/help", "高清素材安装指南", button.rect, Action::HdHelp);
+        }
         if has_zips {
             self.settings_button(
                 f,
@@ -176,15 +202,20 @@ impl Ui {
                 }
             }
             let (tx, rx) = mpsc::channel();
+            let picker_open = self.hd_import.picker_open.clone();
+            picker_open.store(true, std::sync::atomic::Ordering::Release);
+            self.accessibility_update_suspension();
+            self.clear_held_inputs();
             // As with the original-resource picker, rfd marshals the AppKit
             // panel to the main thread; archive validation runs on this worker.
             let result = std::thread::Builder::new()
                 .name("hd-zip-picker".into())
                 .spawn(move || {
-                    let outcome =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            dialog.pick_files()
-                        })) {
+                    let selected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        dialog.pick_files()
+                    }));
+                    picker_open.store(false, std::sync::atomic::Ordering::Release);
+                    let outcome = match selected {
                             Ok(Some(paths)) if !paths.is_empty() => {
                                 Outcome::Selected(hd_art::select_zips(paths, append))
                             }
@@ -197,7 +228,11 @@ impl Ui {
                 });
             match result {
                 Ok(_) => self.hd_import.direct = Some(rx),
-                Err(error) => self.notify(format!("无法启动高清素材选择：{error}")),
+                Err(error) => {
+                    self.hd_import.picker_open.store(false, std::sync::atomic::Ordering::Release);
+                    self.accessibility_update_suspension();
+                    self.notify(format!("无法启动高清素材选择：{error}"));
+                }
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -317,7 +352,12 @@ mod tests {
                 .iter()
                 .any(|q| q.texture == HD_HELP_TEXTURE && q.rect == HELP_RECT)
         );
-        assert!(ui.buttons.is_empty());
+        assert!(frame.accessible_modal_start.is_some());
+        assert_eq!(ui.buttons.len(), HELP_TEXT.len() + 1);
+        for &(text, _) in HELP_TEXT {
+            assert!(ui.buttons.iter().any(|button| button.semantic.as_ref().is_some_and(|(_, name)| name == text)));
+        }
+        assert!(ui.buttons.iter().all(|button| button.semantic.as_ref().is_some_and(|(id, _)| id.starts_with("hd/help/"))));
         assert!(ui.panel.sliders.is_empty());
 
         // Underlying controls and clicks on the infographic cannot activate.

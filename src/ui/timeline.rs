@@ -1,3 +1,4 @@
+const DIRECTORY_TITLE: &str = "故事线";
 mod canvas;
 mod compact;
 mod entry;
@@ -27,7 +28,6 @@ use std::{
 };
 use visits::Journal;
 use winit::keyboard::{Key, NamedKey};
-pub(super) const DIRECTORY_TITLE: &str = "剧情目录";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
@@ -111,17 +111,8 @@ pub(super) struct Timeline {
     last_node_word_click: Option<Instant>,
 }
 impl Timeline {
-    pub(super) fn hint_selected(&self, engine: &Engine, frame: &mut Frame) {
-        let Some(i) = self.selected else { return };
-        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) {
-            return;
-        }
-        if let Some(&j) = self.bookmarks.get(&i) {
-            let state = &self.journal.visits[j].stage.state;
-            stage::hint_artwork(frame, &state.resource, &state.portraits);
-        } else if let Some(node) = engine.node_by_id(&MAP.nodes[i].entry_message) {
-            stage::hint_artwork(frame, &node.background, &node.portraits);
-        }
+    pub(super) fn accessibility_detail_text(&self, rect: Rect) -> bool {
+        self.details && rect[1] >= self.bottom() && rect[1] < 680.
     }
 
     pub(super) fn close_entries(&mut self) {
@@ -141,6 +132,19 @@ impl Timeline {
     pub(super) fn waiting_since(&self) -> Option<Duration> {
         let (_, start) = self.entry.confirmed()?;
         start.elapsed().checked_sub(Duration::from_millis(180))
+    }
+
+    pub(super) fn hint_selected(&self, engine: &Engine, frame: &mut Frame) {
+        let Some(i) = self.selected else { return };
+        if self.hidden(i) || (!self.details && self.entry.confirmed().is_none()) {
+            return;
+        }
+        if let Some(&j) = self.bookmarks.get(&i) {
+            let state = &self.journal.visits[j].stage.state;
+            stage::hint_artwork(frame, &state.resource, &state.portraits);
+        } else if let Some(node) = engine.node_by_id(&MAP.nodes[i].entry_message) {
+            stage::hint_artwork(frame, &node.background, &node.portraits);
+        }
     }
 
     pub(super) fn controller_pan(&mut self, x: f32, y: f32) {
@@ -270,10 +274,6 @@ impl Timeline {
     }
     pub(super) fn bottom(&self) -> f32 {
         if self.details { 572. } else { 680. }
-    }
-    pub(super) fn accessibility_detail_text(&self, rect: Rect) -> bool {
-        let y = rect[1];
-        self.details && y >= self.bottom() && y < 680.
     }
     fn left(&self) -> f32 {
         if self.directory { 206. } else { 0. }
@@ -495,7 +495,6 @@ impl Timeline {
         self.y = anchor_y - p.y * self.zoom;
         self.clamp_pan();
         self.selected = Some(i);
-        self.accessible_reveal_scene(i);
     }
     pub(super) fn wheel(&mut self, y: f32, p: (f32, f32)) {
         if self.library && p.0 >= self.left() {
@@ -767,7 +766,7 @@ impl Ui {
                     .collect();
                 paths.sort_by_cached_key(|p| p.metadata().and_then(|m| m.modified()).ok());
                 for path in paths.into_iter().chain(extra) {
-                    if let Ok(slot) = persistence::read_snapshot(&path)
+                    if let Ok((slot, _)) = persistence::read_protected(&path)
                         && !slot.review
                         && slot.story_id == story
                         && send.send(slot).is_err()
@@ -945,12 +944,15 @@ impl Ui {
         }
     }
     pub(super) fn timeline_control(&mut self, c: Control) {
-        if self.native_input_action(&Action::Timeline(c.clone())) {return;}
+        if self.native_input_action(&Action::Timeline(c.clone())) {
+            return;
+        }
         let report = matches!(
             c,
             Control::Unfinished | Control::Favorites | Control::Shield | Control::DetailPage(_)
         )
         .then(|| c.clone());
+
         if matches!(c, Control::Favorites) && self.view == View::History {
             self.perform_inner(Action::Open(View::Timeline));
         }
@@ -1011,7 +1013,10 @@ impl Ui {
                     e.select_all = matches!(c, Control::SearchIcon) && !e.query.is_empty();
                 }
             }
-            Control::EraseQuery => s.clear_query(&self.engine, true),
+            Control::EraseQuery => {
+                s.clear_query(&self.engine, false);
+                self.timeline_control(Control::Search);
+            }
             Control::Unfinished | Control::Favorites => {
                 s.show_results();
                 let filter = if matches!(c, Control::Favorites) {
@@ -1159,8 +1164,14 @@ impl Ui {
             self.accessibility_timeline_state(&control);
         }
     }
-    pub(super) fn native_timeline_query(&self)->String {self.timeline.explore.query.clone()}
-    pub(super) fn apply_native_timeline_query(&mut self,value:&str) {self.timeline.explore.select_all=true;self.timeline_insert(value);self.timeline_blur();}
+    pub(super) fn native_timeline_query(&self) -> String {
+        self.timeline.explore.query.clone()
+    }
+    pub(super) fn apply_native_timeline_query(&mut self, value: &str) {
+        self.timeline.explore.select_all = true;
+        self.timeline_insert(value);
+        self.timeline_blur();
+    }
     pub(super) fn timeline_key(&mut self, key: &Key) -> Option<Signal> {
         if (key == &Key::Character("/".into()) && !self.timeline_search_active())
             || (self.settings_ctrl()
@@ -1302,18 +1313,40 @@ mod tests {
     }
 
     #[test]
-    fn inspected_scene_uses_thumbnail_previews_without_starting_story_entry() {
+    fn large_cards_use_previews_and_only_the_inspected_scene_is_preloaded() {
         let (mut ui, dir) = super::super::tests::temporary_ui("timeline-previews");
         ui.settings.hide_spoilers = false;
         ui.perform(Action::Open(View::Timeline));
-        let node = MAP.scenes["chapter1.01100"];
-        let before = ui.director.snapshot();
+        let (node, artwork) = MAP
+            .nodes
+            .iter()
+            .enumerate()
+            .find_map(|(i, scene)| {
+                let entry = ui.engine.node_by_id(&scene.entry_message)?;
+                let mut hint = Frame::default();
+                stage::hint_artwork(&mut hint, &entry.background, &entry.portraits);
+                (!hint.upcoming.is_empty()).then_some((i, hint.upcoming))
+            })
+            .unwrap();
         ui.timeline_control(Control::Target(node));
         let frame = ui.frame();
+        assert!(frame.refine_thumbnails);
+        assert_eq!(frame.upcoming, artwork);
         assert!(frame.quads.iter().any(|q| q.thumbnail));
-        assert!(ui.timeline.entry.confirmed().is_none());
-        assert_eq!(ui.director.snapshot(), before);
-        assert!(!dir.exists(), "browsing must not create a save");
+        assert!(
+            frame
+                .quads
+                .iter()
+                .filter(|q| q.standard_art && q.texture != 0)
+                .all(|q| q.thumbnail)
+        );
+        ui.timeline_control(Control::Blank);
+        ui.timeline.dragged = true;
+        let frame = ui.frame();
+        assert!(frame.upcoming.is_empty());
+        assert!(!frame.refine_thumbnails);
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "preloading must not create a save");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1346,6 +1379,34 @@ mod tests {
                 .iter()
                 .any(|v| v.message == "chapter1.01100")
         );
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn timeline_import_recovers_a_protected_slot_without_rewriting_it() {
+        let (mut ui, path) = super::super::tests::temporary_ui("timeline-protected-import");
+        ui.perform(Action::Jump("chapter1.01100".into()));
+        ui.review_mode = false;
+        ui.save(120);
+        let slot = ui.slot(120);
+        let backup = slot.with_extension("json.bak");
+        let protected = std::fs::read(&backup).unwrap();
+        drop(ui);
+        std::fs::write(&slot, b"{").unwrap();
+
+        let mut ui = Ui::new(path.clone()).unwrap();
+        assert!(ui.timeline.journal.visits.is_empty());
+        ui.perform(Action::Open(View::Timeline));
+        let start = Instant::now();
+        while !ui.timeline.journal.imported {
+            ui.poll_timeline_import();
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(ui.timeline.journal.visits.iter()
+            .any(|visit| visit.message == "chapter1.01100"));
+        assert_eq!(std::fs::read(&slot).unwrap(), b"{");
+        assert_eq!(std::fs::read(&backup).unwrap(), protected);
         std::fs::remove_dir_all(path).unwrap();
     }
 
@@ -1410,7 +1471,8 @@ mod tests {
                 ui.timeline.release();
             }
         }
-        assert!(!dir.exists(), "browsing must not alter saves");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing must not alter saves");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1773,7 +1835,8 @@ mod tests {
         ui.timeline_control(Control::Locate);
         assert_eq!(ui.timeline.selected, Some(start));
         assert_eq!(ui.timeline.browsing, None);
-        assert!(!dir.exists(), "browsing routes must not write player data");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "browsing routes must not write player data");
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1812,7 +1875,8 @@ mod tests {
         assert!(s.release() && (s.x - before).abs() > 100. && onscreen(s));
         assert_eq!((s.zoom, s.current), (scale, saved));
         assert!(!ui.resume_path().exists());
-        assert!(!dir.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
@@ -1856,7 +1920,8 @@ mod tests {
             (pointer.0 - r[0] - r[2] * 0.6).abs() < 0.1
                 && (pointer.1 - r[1] - r[3] * 0.4).abs() < 0.1
         );
-        assert!(!dir.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

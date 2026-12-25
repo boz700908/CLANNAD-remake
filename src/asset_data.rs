@@ -15,6 +15,8 @@ static RESOURCE_ROOT: OnceLock<Store> = OnceLock::new();
 #[derive(Clone, Copy, Debug)]
 pub enum AssetData {
     Embedded(&'static [u8]),
+    #[cfg(windows)]
+    Packed { start: usize, end: usize },
     External { relative: &'static str, length: u64 },
 }
 
@@ -56,6 +58,8 @@ impl AssetData {
     pub fn load(self) -> io::Result<Cow<'static, [u8]>> {
         match self {
             Self::Embedded(bytes) => Ok(Cow::Borrowed(bytes)),
+            #[cfg(windows)]
+            Self::Packed { start, end } => Ok(Cow::Borrowed(&crate::windows_pack::bytes()[start..end])),
             Self::External { .. } => self.load_from(configured_root()?),
         }
     }
@@ -63,6 +67,8 @@ impl AssetData {
     fn load_from(self, root: &Store) -> io::Result<Cow<'static, [u8]>> {
         match self {
             Self::Embedded(bytes) => Ok(Cow::Borrowed(bytes)),
+            #[cfg(windows)]
+            Self::Packed { start, end } => Ok(Cow::Borrowed(&crate::windows_pack::bytes()[start..end])),
             Self::External { relative, length } => {
                 let descriptor = Descriptor::new(relative, length).map_err(io::Error::other)?;
                 root.read(&descriptor).map(Cow::Owned).map_err(io::Error::other)

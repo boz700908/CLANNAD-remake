@@ -16,12 +16,17 @@
       "output": "assets/art/after17/CGAK18.png",
       "reference": "reference/original/images/cgak18/cgak18.png",
       "alpha": true,
-      "prompt": "沿用同组试画的完整头型、细呆毛、分层红棕发束和服装，按原版核对表情以及道具有无。",
+      "prompt": "保留秋生原有服装、姿势和表情。拉直烟身与滤嘴，清除残白，按嘴型修正嘴角与滤嘴的遮挡。",
       "reference_inputs": [
         {
-          "path": "assets/art/april16-18/CGAK10.png",
-          "role": "本轮获准采用的形象或服装基准",
-          "sha256": "31e5065cdd2cda082bb2463bca0dbaaa049440ae078e7cae6803a245ca53e2f1"
+          "path": "assets/art/after17/CGAK18.png",
+          "role": "修正前的立绘，保留原有表情、姿势和服装",
+          "sha256": "f317e2cc6a52eefaf34f69135a77366786a75bf3bdc1702e9c9c770953de976b"
+        },
+        {
+          "path": "assets/art/april16-18/CGAK13.png",
+          "role": "烟身与嘴角衔接标准图",
+          "sha256": "246d40a7923c8a24a0a38856a8af9122a53ac271ccfd89e0d69a7a27e13f6c1d"
         },
         {
           "path": "reference/original/images/cgak18/cgak18.png",
@@ -29,18 +34,19 @@
           "sha256": "d4de31d3fcea97b9ac22e70a9893cc1906ec166236f9c3a1b3ba70c82bbc917b"
         }
       ],
-      "generator": "built-in image_gen, approved review PNG",
-      "generated_source": "output/imagegen/akio-pullover-expression-v1/CGAK18.png",
+      "generator": "built-in image_gen + local compositing",
+      "generated_source": "assets/art/after17/CGAK18.png",
       "size": [
         1448,
         1086
       ],
-      "sha256": "f317e2cc6a52eefaf34f69135a77366786a75bf3bdc1702e9c9c770953de976b",
+      "sha256": "21d2826a40e1d90d9732bae6c639f73bb4ea0d7d573695abd7fcebd35e86ea48",
       "references": [
-        "assets/art/april16-18/CGAK10.png",
+        "assets/art/after17/CGAK18.png",
+        "assets/art/april16-18/CGAK13.png",
         "reference/original/images/cgak18/cgak18.png"
       ],
-      "generation_reference": "assets/art/april16-18/CGAK10.png",
+      "generation_reference": "assets/art/after17/CGAK18.png",
       "layout_reference": "CGAK19",
       "opaque_bounds": [
         297,
@@ -48,13 +54,14 @@
         1171,
         1086
       ],
-      "previous_sha256": "c06d35d55b23cfa6b3cc34e4f0f9610b02b2629e2f0a6f2d9cd3fe897bba8962",
-      "generation_reference_sha256": "31e5065cdd2cda082bb2463bca0dbaaa049440ae078e7cae6803a245ca53e2f1",
+      "previous_sha256": "f317e2cc6a52eefaf34f69135a77366786a75bf3bdc1702e9c9c770953de976b",
+      "generation_reference_sha256": "f317e2cc6a52eefaf34f69135a77366786a75bf3bdc1702e9c9c770953de976b",
       "mode": "RGBA",
       "screen_top": 20.5525,
       "screen_bottom": 720.0,
-      "revision": "akio-pullover-expression-v1",
-      "status": "adopted"
+      "revision": "akio-cigarette-v2",
+      "status": "adopted",
+      "previous_revision": "akio-pullover-expression-v1"
     },
     {
       "resource": "CGAK21E",

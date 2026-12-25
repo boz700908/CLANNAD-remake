@@ -10,10 +10,7 @@ fn default_true() -> bool {
     true
 }
 mod effects;
-pub use effects::{
-    BackgroundOverlay, Botan, Combo, Composition, FantasyTitle, Flash, Movie, PortraitPlacement,
-    StageEffects,
-};
+pub use effects::{Botan, Combo, FantasyTitle, Flash, Movie, StageEffects, Composition, PortraitPlacement, BackgroundOverlay};
 
 const SCENE_RESOURCES: &[&str] = &[
     "SIRO", "KURO", "AKA", "BG300", "BG031", "BG033", "FGNG01A", "FGNG01B", "FGNG01C", "FGNG01D",
@@ -81,9 +78,7 @@ fn calendar_day(id: &str) -> Option<usize> {
 
 fn after_calendar_date(id: &str) -> Option<(u32, u32)> {
     let date = id.strip_prefix('B')?;
-    if date.len() != 4 || !date.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
+    if date.len() != 4 || !date.bytes().all(|c| c.is_ascii_digit()) { return None; }
     let month = date[..2].parse().ok()?;
     let day = date[2..].parse().ok()?;
     chrono::NaiveDate::from_ymd_opt(2004, month, day)?;
@@ -109,13 +104,8 @@ fn valid_resource(resource: &str) -> bool {
         || crate::assets::art(resource).is_some()
 }
 fn valid_composition(c: &Composition) -> bool {
-    c.portraits.len() <= 4
-        && c.portraits
-            .iter()
-            .all(|p| valid_portrait(&p.resource) && p.x.unsigned_abs() <= 2560)
-        && c.background_overlay
-            .as_ref()
-            .is_none_or(|p| valid_resource(&p.resource))
+    c.portraits.len() <= 4 && c.portraits.iter().all(|p| valid_portrait(&p.resource) && p.x.unsigned_abs() <= 2560)
+        && c.background_overlay.as_ref().is_none_or(|p| valid_resource(&p.resource))
 }
 
 // The two authored BC00 bust-up cues have no image resource; they clear the actor.
@@ -125,19 +115,11 @@ fn valid_scheduled_portrait(resource: &str) -> bool {
 
 fn valid_filter(mode: &str) -> bool {
     ["", "none", "sepia", "negative"].contains(&mode)
-        || mode
-            .strip_prefix("dark:")
-            .and_then(|s| s.parse::<u8>().ok())
-            .is_some()
+        || mode.strip_prefix("dark:").and_then(|s|s.parse::<u8>().ok()).is_some()
 }
 
 fn valid_portrait(resource: &str) -> bool {
-    crate::assets::art(resource).is_some()
-        || crate::captions::get(resource).is_some()
-        || [
-            "KURO", "SIRO", "AKA", "FGMS23", "FGMS32", "FGMS33", "FGMS34",
-        ]
-        .contains(&resource)
+    crate::assets::art(resource).is_some() || crate::captions::get(resource).is_some() || ["KURO", "SIRO", "AKA", "FGMS23", "FGMS32", "FGMS33", "FGMS34"].contains(&resource)
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -202,45 +184,15 @@ pub enum Step {
         wait_for_input: bool,
     },
     MessageGate,
-    ClockStart {
-        index: usize,
-    },
-    ClockWait {
-        index: usize,
-        target_ms: u64,
-    },
-    ClockBranch {
-        index: usize,
-        before_ms: u64,
-        target: usize,
-    },
-    ClockReset {
-        index: usize,
-    },
-    MovieFadeToWhite {
-        duration_ms: u64,
-    },
-    GraphicCaption {
-        index: usize,
-        resource: String,
-        x: f32,
-        y: f32,
-        duration_ms: u64,
-        replace: bool,
-    },
-    CaptionClear {
-        duration_ms: u64,
-        #[serde(default)]
-        index: Option<usize>,
-    },
-    MusicVolume {
-        volume: u8,
-        duration_ms: u64,
-    },
-    AmbientVolume {
-        channel: usize,
-        volume: u8,
-    },
+    ClockStart { index: usize },
+    ClockWait { index: usize, target_ms: u64 },
+    ClockBranch { index: usize, before_ms: u64, target: usize },
+    ClockReset { index: usize },
+    MovieFadeToWhite { duration_ms: u64 },
+    GraphicCaption { index: usize, resource: String, x: f32, y: f32, duration_ms: u64, replace: bool },
+    CaptionClear { duration_ms: u64, #[serde(default)] index: Option<usize> },
+    MusicVolume { volume: u8, duration_ms: u64 },
+    AmbientVolume { channel: usize, volume: u8 },
     ClearMessage,
     Movie {
         show: bool,
@@ -250,12 +202,8 @@ pub enum Step {
     Cursor {
         visible: bool,
     },
-    TrueCredits {
-        show: bool,
-    },
-    TrueCreditsSkipFade {
-        duration_ms: u64,
-    },
+    TrueCredits { show: bool },
+    TrueCreditsSkipFade { duration_ms: u64 },
     RouteCredits {
         show: bool,
     },
@@ -541,11 +489,7 @@ struct CompatibleRevision {
 }
 
 #[derive(Debug, Deserialize)]
-struct ConditionalFinished {
-    cursor: usize,
-    variable: String,
-    equals: i32,
-}
+struct ConditionalFinished { cursor: usize, variable: String, equals: i32 }
 
 impl CompatibleRevision {
     fn map_cursor(&self, cursor: usize) -> Option<usize> {
@@ -753,28 +697,15 @@ pub struct VolumeState {
     pub to: f32,
 }
 impl Default for VolumeState {
-    fn default() -> Self {
-        Self {
-            started_ms: 0,
-            duration_ms: 0,
-            from: 1.,
-            to: 1.,
-        }
-    }
+    fn default() -> Self { Self { started_ms: 0, duration_ms: 0, from: 1., to: 1. } }
 }
 impl VolumeState {
     pub fn gain(&self, now: u64) -> f32 {
-        self.from
-            + (self.to - self.from)
-                * fraction(now.saturating_sub(self.started_ms), self.duration_ms)
+        self.from + (self.to - self.from) * fraction(now.saturating_sub(self.started_ms), self.duration_ms)
     }
     fn valid(&self, now: u64) -> bool {
-        self.started_ms <= now
-            && self.duration_ms <= 60000
-            && self.from.is_finite()
-            && self.to.is_finite()
-            && (0. ..=1.).contains(&self.from)
-            && (0. ..=1.).contains(&self.to)
+        self.started_ms <= now && self.duration_ms <= 60000 && self.from.is_finite() && self.to.is_finite()
+            && (0. ..=1.).contains(&self.from) && (0. ..=1.).contains(&self.to)
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -805,8 +736,13 @@ impl Default for MusicState {
     }
 }
 impl MusicState {
-    pub fn gain(&self, now: u64) -> f32 {
-        self.fade_gain(now) * self.volume.gain(now)
+    pub fn gain(&self, now: u64) -> f32 { self.fade_gain(now) * self.volume.gain(now) }
+    /// A completed bgm.stop is final. A zero channel volume or the first
+    /// frame of a fade-in is still a live, advancing track.
+    pub fn stopped(&self, now: u64) -> bool {
+        self.resource.is_some()
+            && self.fade_to == 0.
+            && (self.fade_from == 0. || now.saturating_sub(self.fade_started_ms) >= self.fade_duration_ms)
     }
     fn fade_gain(&self, now: u64) -> f32 {
         self.fade_from
@@ -1042,6 +978,7 @@ pub enum Cue {
     Voice(String),
     Sound { resource: String, channel: usize },
     Achievement(u8),
+    TrueCreditsEnded { watched_ms: u64 },
     End,
 }
 
@@ -1064,38 +1001,16 @@ impl Director {
     pub fn parse(json: &str) -> Result<Self> {
         let mut score: Score = serde_json::from_str(json).context("演出时间轴格式无效")?;
         ensure!(!score.steps.is_empty(), "演出时间轴为空");
-        ensure!(
-            score
-                .review_routes
-                .values()
-                .chain(score.dated_review_routes.values())
-                .all(|r| r.start_cursor < score.steps.len()),
-            "篇章检查起点无效"
-        );
-        ensure!(
-            score
-                .entry_points
-                .values()
-                .all(|e| e.cursor < score.steps.len()
-                    && score.steps.iter().any(
-                        |s| matches!(s,Step::Message{node_id,..} if node_id==&e.first_message)
-                    )),
-            "篇章入口无效"
-        );
+        ensure!(score.review_routes.values().chain(score.dated_review_routes.values()).all(|r|r.start_cursor<score.steps.len()),"篇章检查起点无效");
+        ensure!(score.entry_points.values().all(|e|e.cursor<score.steps.len() && score.steps.iter().any(|s|matches!(s,Step::Message{node_id,..} if node_id==&e.first_message))),"篇章入口无效");
         // Published scores retain the paired wipe switches as metadata. Their
         // straight-line sequences can be bound to the affected scenes without
         // changing event cursors or adding transient preferences to old saves.
         let mut scoped_wipe = None;
         for step in &mut score.steps {
             match step {
-                Step::Unsupported {
-                    classification,
-                    command,
-                } => {
-                    ensure!(
-                        classification == "nonvisual_metadata",
-                        "仍有未解析的视觉指令：{classification}"
-                    );
+                Step::Unsupported { classification, command } => {
+                    ensure!(classification == "nonvisual_metadata", "仍有未解析的视觉指令：{classification}");
                     match command.as_deref() {
                         Some("@WAIP_ANM_SO_SET(@ON)") => scoped_wipe = Some(true),
                         Some("@WAIP_ANM_SO_SET(@OFF)") => scoped_wipe = Some(false),
@@ -1121,21 +1036,10 @@ impl Director {
                     );
                 }
                 Step::Goto { target } => ensure!(*target <= score.steps.len(), "跳转超出范围"),
-                Step::ClockBranch {
-                    index,
-                    before_ms,
-                    target,
-                } => ensure!(
-                    *index < 16 && *before_ms <= 300000 && *target < score.steps.len(),
-                    "影片跳过条件无效"
-                ),
+                Step::ClockBranch { index, before_ms, target } => ensure!(*index < 16 && *before_ms <= 300000 && *target < score.steps.len(), "影片跳过条件无效"),
                 Step::ClockReset { index } => ensure!(*index < 16, "影片时钟编号无效"),
-                Step::TrueCreditsSkipFade { duration_ms } => {
-                    ensure!(*duration_ms == 2500, "真结局字幕淡出时长无效")
-                }
-                Step::MovieFadeToWhite { duration_ms } => {
-                    ensure!(*duration_ms <= 10000, "影片淡出时长无效")
-                }
+                Step::TrueCreditsSkipFade { duration_ms } => ensure!(*duration_ms == 2500, "真结局字幕淡出时长无效"),
+                Step::MovieFadeToWhite { duration_ms } => ensure!(*duration_ms <= 10000, "影片淡出时长无效"),
                 Step::Call { target } => {
                     ensure!(target.is_none_or(|t| t < score.steps.len()), "调用超出范围")
                 }
@@ -1147,7 +1051,7 @@ impl Director {
                         "reset",
                         "sway",
                         "tremble0",
-                        "tremble1",
+                "tremble1",
                         "tremble2",
                         "facial_ready",
                         "facial2",
@@ -1164,15 +1068,10 @@ impl Director {
                         && *duration_ms <= 3000,
                     "人物移动指令无效"
                 ),
-                Step::BackgroundOverlay { resource, .. } => {
-                    ensure!(valid_resource(resource), "背景叠加资源无效")
-                }
-                Step::Scene {
-                    filter_mode,
-                    composition,
-                    ..
-                } => ensure!(
-                    valid_composition(composition) && valid_filter(filter_mode),
+                Step::BackgroundOverlay {resource,..} => ensure!(valid_resource(resource), "背景叠加资源无效"),
+                Step::Scene { filter_mode, composition, .. } => ensure!(
+                    valid_composition(composition) &&
+                    valid_filter(filter_mode),
                     "画面滤镜或构图无效：{filter_mode} {composition:?}"
                 ),
                 Step::DiagonalBeam {
@@ -1233,38 +1132,25 @@ impl Director {
                     "日期演出阶段无效"
                 ),
                 Step::Sound { channel, .. } => ensure!(*channel < 8, "声音通道无效"),
-                Step::Ambient {
-                    channel, resource, ..
-                } => {
-                    ensure!(
-                        *channel < 8 || (*channel == 15 && resource == "DANGO"),
-                        "环境声音通道无效"
-                    );
+                Step::Ambient { channel, resource, .. } => {
+                    ensure!(*channel < 8 || (*channel == 15 && resource == "DANGO"), "环境声音通道无效");
                 }
                 Step::AmbientFade { channel, .. } | Step::AmbientVolume { channel, .. } => {
                     ensure!(*channel < 8 || *channel == 15, "环境声音通道无效");
                 }
-                Step::MusicVolume { duration_ms, .. } => {
-                    ensure!(*duration_ms <= 60000, "音量包络时长无效")
-                }
-                Step::CaptionClear { index, .. } => {
-                    ensure!(index.is_none_or(|i| i < 16), "图形文字索引无效")
-                }
+                Step::MusicVolume { duration_ms, .. } => ensure!(*duration_ms <= 60000, "音量包络时长无效"),
+                Step::CaptionClear { index, .. } => ensure!(index.is_none_or(|i| i < 16), "图形文字索引无效"),
                 _ => {}
             }
         }
         let steps = &score.steps;
-        score.message_steps = steps
-            .iter()
-            .enumerate()
+        score.message_steps = steps.iter().enumerate()
             .filter_map(|(i, step)| matches!(step, Step::Message { .. }).then_some(i))
             .collect();
-        score
-            .message_steps
-            .sort_unstable_by_key(|&i| match &steps[i] {
-                Step::Message { node_id, .. } => node_id.as_str(),
-                _ => unreachable!(),
-            });
+        score.message_steps.sort_unstable_by_key(|&i| match &steps[i] {
+            Step::Message { node_id, .. } => node_id.as_str(),
+            _ => unreachable!(),
+        });
         let hash = json.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
             (h ^ b as u64).wrapping_mul(0x100000001b3)
         });
@@ -1287,34 +1173,25 @@ impl Director {
         Self::parse(include_str!("../assets/direction/opening.json"))
     }
 
-    pub fn bind_text(
-        &mut self,
-        db: &crate::legacy::local_text::Catalogue,
-        engine: &mut crate::story::Engine,
-    ) -> Result<()> {
+    pub fn bind_text(&mut self, db: &crate::legacy::local_text::Catalogue, engine: &mut crate::story::Engine) -> Result<()> {
         let score = Arc::get_mut(&mut self.score).context("请在进入剧情前载入原版文本")?;
         for step in &mut score.steps {
             match step {
-                Step::Choice { options, .. } => {
-                    for option in options {
-                        if let Some(id) = option.text_id {
-                            if option.text.starts_with("@db:") {
-                                engine.bind_choice(id, db.resolve(&option.text, true)?);
-                                option.text = db.resolve(&option.text, false)?;
-                            } else if let Some(label) = match id {
-                                99005141 => Some("学園編のプレイデータを保存する"),
-                                99005142 => Some("今回のプレイデータを保存しない"),
-                                _ => None,
-                            } {
-                                engine.bind_choice(id, label.into());
-                            }
-                        }
+                Step::Choice { options, .. } => for option in options {
+                    if let Some(id) = option.text_id {
+                        if option.text.starts_with("@db:") {
+                            engine.bind_choice(id,db.resolve(&option.text, true)?);
+                            option.text = db.resolve(&option.text, false)?;
+                        } else if let Some(label) = match id {
+                            99005141 => Some("学園編のプレイデータを保存する"),
+                            99005142 => Some("今回のプレイデータを保存しない"),
+                            _ => None,
+                        } { engine.bind_choice(id,label.into()); }
                     }
-                }
-                Step::SkillMaster { text, japanese, .. }
-                | Step::FukoTeaser { text, japanese, .. } => {
-                    *text = db.resolve(text, false)?;
-                    *japanese = db.resolve(japanese, true)?;
+                },
+                Step::SkillMaster { text, japanese, .. } | Step::FukoTeaser { text, japanese, .. } => {
+                    *text=db.resolve(text,false)?;
+                    *japanese=db.resolve(japanese,true)?;
                 }
                 _ => {}
             }
@@ -1355,22 +1232,18 @@ impl Director {
                     "未绑定的真结局片尾资源"
                 ),
                 Step::RouteCredits { .. } => ensure!(
-                    crate::credits::SCHOOL_ROLLS
-                        .iter()
-                        .flat_map(|roll| roll.sheets)
-                        .all(|id| crate::assets::art(id).is_some())
-                        && crate::assets::art("BG043B").is_some()
-                        && crate::captions::get("FGMS15").is_some(),
+                    crate::credits::SCHOOL_ROLLS.iter().flat_map(|roll| roll.sheets).all(|id| crate::assets::art(id).is_some())
+                        && crate::assets::art("BG043B").is_some() && crate::captions::get("FGMS15").is_some(),
                     "未绑定的片尾名单"
                 ),
                 Step::LightGain { resource, .. } => {
-                    ensure!(
-                        crate::assets::art(resource.as_deref().unwrap_or("SHGET00")).is_some(),
-                        "未绑定的光玉演出"
-                    )
+                    ensure!(crate::assets::art(resource.as_deref().unwrap_or("SHGET00")).is_some(), "未绑定的光玉演出")
                 }
                 Step::Music { resource, .. } => {
-                    ensure!(crate::assets::has_music(resource), "未绑定的配乐")
+                    ensure!(
+                        crate::assets::has_music(resource),
+                        "未绑定的配乐"
+                    )
                 }
                 Step::Scene {
                     resource,
@@ -1411,52 +1284,28 @@ impl Director {
         Ok(())
     }
 
-    pub fn reset(&mut self) -> Vec<Cue> {
-        self.reset_with_flags(HashMap::new())
-    }
+    pub fn reset(&mut self) -> Vec<Cue> { self.reset_with_flags(HashMap::new()) }
 
-    pub fn persistent_flags(&self) -> &[String] {
-        &self.score.persistent_flags
-    }
+    pub fn persistent_flags(&self) -> &[String] { &self.score.persistent_flags }
 
     pub fn entry_first_message(&self, name: &str) -> Option<&str> {
-        self.score
-            .entry_points
-            .get(name)
-            .map(|e| e.first_message.as_str())
+        self.score.entry_points.get(name).map(|e|e.first_message.as_str())
     }
 
-    pub fn reset_with_flags(&mut self, flags: HashMap<String, i32>) -> Vec<Cue> {
+    pub fn reset_with_flags(&mut self, flags: HashMap<String,i32>) -> Vec<Cue> {
         self.begin_at(0, flags, None)
     }
 
-    pub fn reset_entry(&mut self, name: &str, flags: HashMap<String, i32>) -> Result<Vec<Cue>> {
-        let entry = self
-            .score
-            .entry_points
-            .get(name)
-            .context("当前尚未制作这一篇章")?
-            .clone();
+    pub fn reset_entry(&mut self, name: &str, flags: HashMap<String,i32>) -> Result<Vec<Cue>> {
+        let entry=self.score.entry_points.get(name).context("当前尚未制作这一篇章")?.clone();
         Ok(self.begin_at(entry.cursor, flags, Some(entry.title)))
     }
 
-    fn begin_at(
-        &mut self,
-        cursor: usize,
-        flags: HashMap<String, i32>,
-        title: Option<String>,
-    ) -> Vec<Cue> {
-        self.message_snapshots.clear();
-        self.seek_target = None;
-        self.cursor = cursor;
-        self.now_ms = 0;
-        self.state = State::default();
-        self.state.flags = flags;
-        if let Some(title) = title {
-            self.state.date = title;
-        }
-        self.gate = Gate::Ready;
-        self.pump()
+    fn begin_at(&mut self, cursor: usize, flags: HashMap<String,i32>, title: Option<String>) -> Vec<Cue> {
+        self.message_snapshots.clear();self.seek_target=None;
+        self.cursor=cursor;self.now_ms=0;self.state=State::default();self.state.flags=flags;
+        if let Some(title)=title { self.state.date=title; }
+        self.gate=Gate::Ready;self.pump()
     }
 
     /// Global preferences apply when the next transition or window animation
@@ -1543,9 +1392,7 @@ impl Director {
                     filter_mode,
                 } => {
                     self.state.effects.additive_white = None;
-                    self.state.effects.graphic_captions.retain(|c| {
-                        crate::captions::get(&c.resource).is_some_and(|c| c.preserve_on_scene)
-                    });
+                    self.state.effects.graphic_captions.retain(|c| crate::captions::get(&c.resource).is_some_and(|c| c.preserve_on_scene));
                     let pending = resource == "CURRENT" && self.state.effects.background_changed;
                     let resource = if resource == "CURRENT" {
                         self.state
@@ -1610,8 +1457,7 @@ impl Director {
                     self.wait(duration_ms + close_ms, interruptible, Barrier::Transition);
                 }
                 Step::BackgroundOverlay { resource, alpha } => {
-                    self.state.effects.composition.background_overlay =
-                        Some(BackgroundOverlay { resource, alpha });
+                    self.state.effects.composition.background_overlay = Some(BackgroundOverlay {resource, alpha});
                 }
                 Step::Music {
                     resource,
@@ -1624,6 +1470,11 @@ impl Director {
                         && self.state.music.fade_to == 1.
                     {
                         continue;
+                    }
+                    // A single tick can cross the end of a fade and the next
+                    // play command without drawing a silent frame in between.
+                    if self.state.music.stopped(self.now_ms) {
+                        cues.push(Cue::StopMusic);
                     }
                     self.state.music = MusicState {
                         volume: self.state.music.volume.clone(),
@@ -1654,25 +1505,7 @@ impl Director {
                     self.state.effects.ambient.insert(
                         channel,
                         MusicState {
-                            volume: VolumeState {
-                                from: self
-                                    .state
-                                    .effects
-                                    .pcm_volumes
-                                    .get(&channel)
-                                    .copied()
-                                    .unwrap_or(255) as f32
-                                    / 255.,
-                                to: self
-                                    .state
-                                    .effects
-                                    .pcm_volumes
-                                    .get(&channel)
-                                    .copied()
-                                    .unwrap_or(255) as f32
-                                    / 255.,
-                                ..VolumeState::default()
-                            },
+                            volume: VolumeState { from: self.state.effects.pcm_volumes.get(&channel).copied().unwrap_or(255) as f32 / 255., to: self.state.effects.pcm_volumes.get(&channel).copied().unwrap_or(255) as f32 / 255., ..VolumeState::default() },
                             resource: Some(resource),
                             started_ms: self.now_ms,
                             fade_started_ms: self.now_ms,
@@ -1720,8 +1553,7 @@ impl Director {
                     effect_only,
                     caption_voice,
                 } => {
-                    self.state.effects.caption_voice =
-                        caption_voice.then_some((clip_id.clone(), self.now_ms));
+                    self.state.effects.caption_voice = caption_voice.then_some((clip_id.clone(),self.now_ms));
                     self.state.effects.voice_started_ms = self.now_ms;
                     // seen9071's hit vocalization is an effect, rather than
                     // the next narrative message's recorded dialogue voice.
@@ -1744,11 +1576,7 @@ impl Director {
                         format!("After Story · {month}月{day}日")
                     } else {
                         let day = calendar_day(&id).expect("validated calendar date");
-                        format!(
-                            "{} · 第{}章",
-                            date_label(day as i32),
-                            CHAPTER_NUMERALS[day - 14]
-                        )
+                        format!("{} · 第{}章", date_label(day as i32), CHAPTER_NUMERALS[day - 14])
                     };
                     self.show_window(false);
                     self.state.window.duration_ms = 0;
@@ -1775,95 +1603,35 @@ impl Director {
                         calendar.parts_started_ms = Some(self.now_ms);
                     }
                 }
-                Step::ClockStart { index } => {
-                    self.state.effects.real_clocks.insert(index, self.now_ms);
+                Step::ClockStart { index } => { self.state.effects.real_clocks.insert(index,self.now_ms); }
+                Step::ClockBranch { index, before_ms, target } => {
+                    if self.state.effects.real_clocks.get(&index).is_some_and(|start| self.now_ms.saturating_sub(*start) < before_ms) { self.cursor = target; }
                 }
-                Step::ClockBranch {
-                    index,
-                    before_ms,
-                    target,
-                } => {
-                    if self
-                        .state
-                        .effects
-                        .real_clocks
-                        .get(&index)
-                        .is_some_and(|start| self.now_ms.saturating_sub(*start) < before_ms)
-                    {
-                        self.cursor = target;
-                    }
-                }
-                Step::ClockReset { index } => {
-                    self.state.effects.real_clocks.remove(&index);
-                }
-                Step::MovieFadeToWhite { duration_ms } => {
-                    self.state.effects.movie_fade_to_white = Some((self.now_ms, duration_ms));
-                }
+                Step::ClockReset { index } => { self.state.effects.real_clocks.remove(&index); }
+                Step::MovieFadeToWhite { duration_ms } => { self.state.effects.movie_fade_to_white = Some((self.now_ms, duration_ms)); }
                 Step::ClockWait { index, target_ms } => {
-                    let start = *self
-                        .state
-                        .effects
-                        .real_clocks
-                        .get(&index)
-                        .unwrap_or(&self.now_ms);
-                    self.wait(
-                        start.saturating_add(target_ms).saturating_sub(self.now_ms),
-                        false,
-                        Barrier::Wait,
-                    );
+                    let start=*self.state.effects.real_clocks.get(&index).unwrap_or(&self.now_ms);
+                    self.wait(start.saturating_add(target_ms).saturating_sub(self.now_ms),false,Barrier::Wait);
                 }
-                Step::GraphicCaption {
-                    index,
-                    resource,
-                    x,
-                    y,
-                    duration_ms,
-                    replace,
-                } => {
-                    let captions = &mut self.state.effects.graphic_captions;
-                    if replace {
-                        captions.clear();
-                    }
-                    captions.retain(|c| c.index != index);
-                    captions.push(effects::GraphicCaption {
-                        index,
-                        resource,
-                        x,
-                        y,
-                        started_ms: self.now_ms,
-                        duration_ms,
-                        clearing_ms: None,
-                    });
+                Step::GraphicCaption { index,resource,x,y,duration_ms,replace } => {
+                    let captions=&mut self.state.effects.graphic_captions;
+                    if replace { captions.clear(); }
+                    captions.retain(|c| c.index!=index);
+                    captions.push(effects::GraphicCaption {index,resource,x,y,started_ms:self.now_ms,duration_ms,clearing_ms:None});
                 }
                 Step::CaptionClear { duration_ms, index } => {
                     for c in &mut self.state.effects.graphic_captions {
-                        if index.is_none_or(|i| i == c.index) {
-                            c.started_ms = self.now_ms;
-                            c.clearing_ms = Some(duration_ms);
-                        }
+                        if index.is_none_or(|i| i == c.index) { c.started_ms=self.now_ms;c.clearing_ms=Some(duration_ms); }
                     }
                 }
-                Step::MusicVolume {
-                    volume,
-                    duration_ms,
-                } => {
+                Step::MusicVolume { volume, duration_ms } => {
                     let gain = self.state.music.volume.gain(self.now_ms);
-                    self.state.music.volume = VolumeState {
-                        started_ms: self.now_ms,
-                        duration_ms,
-                        from: gain,
-                        to: volume as f32 / 255.,
-                    };
+                    self.state.music.volume = VolumeState { started_ms: self.now_ms, duration_ms, from: gain, to: volume as f32 / 255. };
                 }
                 Step::AmbientVolume { channel, volume } => {
                     self.state.effects.pcm_volumes.insert(channel, volume);
                     if let Some(track) = self.state.effects.ambient.get_mut(&channel) {
-                        track.volume = VolumeState {
-                            started_ms: self.now_ms,
-                            duration_ms: 0,
-                            from: volume as f32 / 255.,
-                            to: volume as f32 / 255.,
-                        };
+                        track.volume = VolumeState { started_ms: self.now_ms, duration_ms: 0, from: volume as f32 / 255., to: volume as f32 / 255. };
                     }
                 }
                 Step::Wait {
@@ -2144,18 +1912,18 @@ impl Director {
                 }
                 Step::Cursor { visible } => self.state.effects.cursor_hidden = !visible,
                 Step::TrueCredits { show } => {
+                    // A single tick can cross the last picture and close the film.
+                    if !show && let Some(watched_ms) = self.true_credits_elapsed() {
+                        cues.push(Cue::TrueCreditsEnded { watched_ms });
+                    }
                     self.state.effects.true_credits = show.then_some(self.now_ms);
                     self.state.effects.true_credits_skip_fade = None;
-                    if !show
-                        && self.state.music.resource.as_deref() == Some(crate::movies::TV_ENDING)
-                    {
+                    if !show && self.state.music.resource.as_deref() == Some(crate::movies::TV_ENDING) {
                         self.state.music = MusicState::default();
                         cues.push(Cue::StopMusic);
                     }
                 }
-                Step::TrueCreditsSkipFade { duration_ms } => {
-                    self.state.effects.true_credits_skip_fade = Some((self.now_ms, duration_ms));
-                }
+                Step::TrueCreditsSkipFade { duration_ms } => { self.state.effects.true_credits_skip_fade = Some((self.now_ms, duration_ms)); }
                 Step::RouteCredits { show } => {
                     self.state.effects.route_credits = show.then_some(self.now_ms)
                 }
@@ -2191,20 +1959,13 @@ impl Director {
                         }
                     }
                 }
-                Step::VoiceWait {
-                    duration_ms,
-                    interruptible,
-                } => {
+                Step::VoiceWait { duration_ms, interruptible } => {
                     let end = self
                         .state
                         .effects
                         .voice_started_ms
                         .saturating_add(duration_ms);
-                    self.wait(
-                        end.saturating_sub(self.now_ms),
-                        interruptible,
-                        Barrier::Wait,
-                    );
+                    self.wait(end.saturating_sub(self.now_ms), interruptible, Barrier::Wait);
                 }
                 Step::Assign { variable, value } => {
                     let v = value.get(&self.state.flags);
@@ -2304,11 +2065,7 @@ impl Director {
             .is_some_and(|c| force || self.now_ms >= c.started_ms + c.duration_ms)
         {
             let change = self.state.portrait_change.take().unwrap();
-            self.state.portraits = if change.resource == "BC00" {
-                Vec::new()
-            } else {
-                vec![change.resource]
-            };
+            self.state.portraits = if change.resource == "BC00" { Vec::new() } else { vec![change.resource] };
         }
     }
 
@@ -2364,14 +2121,19 @@ impl Director {
         Ok(self.pump())
     }
 
+    /// Stop counting at the skip request, even when loading a save during the fade.
+    pub fn true_credits_elapsed(&self) -> Option<u64> {
+        let effects = &self.state.effects;
+        let start = effects.true_credits?;
+        let end = effects.true_credits_skip_fade
+            .map_or(self.now_ms, |(skip, _)| self.now_ms.min(skip));
+        Some(end.saturating_sub(start))
+    }
+
     /// Completed story endings are distinguished from a bounded chapter or subroutine.
     pub fn is_story_ending(&self) -> bool {
-        self.gate == Gate::Finished
-            && self
-                .state
-                .message
-                .as_ref()
-                .is_some_and(|id| self.score.terminal_messages.contains(id))
+        self.gate == Gate::Finished && self.state.message.as_ref()
+            .is_some_and(|id| self.score.terminal_messages.contains(id))
     }
 
     /// Number of consumed events; identifies the source event owning the gate.
@@ -2380,51 +2142,37 @@ impl Director {
     }
 
     /// Inspect a bounded linear stretch without advancing clocks, guessing a
-    /// choice, or running any command. The renderer caps the number of hints.
-    pub fn upcoming_shots(&self) -> impl Iterator<Item = (&str, &[String])> {
+    /// choice, or running any command.
+    fn upcoming_steps(&self) -> impl Iterator<Item = &Step> {
         let linear = !matches!(self.gate, Gate::Choice | Gate::Finished)
-            && self.state.effects.movie.is_none()
-            && self.state.effects.true_credits.is_none();
+            && self.state.effects.movie.is_none() && self.state.effects.true_credits.is_none();
+        self.score.steps.get(self.cursor..).unwrap_or_default().iter()
+            .take(if linear { 64 } else { 0 })
+            .take_while(|step| !matches!(step,
+                Step::Choice { .. } | Step::Branch { .. } | Step::ClockBranch { .. }
+                | Step::Goto { .. } | Step::Call { .. } | Step::Return {}
+                | Step::Movie { .. } | Step::TrueCredits { .. }))
+    }
+
+    pub fn upcoming_music(&self) -> Option<&str> {
+        self.upcoming_steps().take(16).find_map(|step| match step {
+            Step::Music { resource, .. } => Some(resource.as_str()),
+            _ => None,
+        })
+    }
+
+    pub fn upcoming_shots(&self) -> impl Iterator<Item = (&str, &[String])> {
         let mut scene = self.state.resource.as_str();
         let mut prepared = self.state.effects.background_name.as_deref();
-        self.score
-            .steps
-            .get(self.cursor..)
-            .unwrap_or_default()
-            .iter()
-            .take(if linear { 64 } else { 0 })
-            .take_while(|step| {
-                !matches!(
-                    step,
-                    Step::Choice { .. }
-                        | Step::Branch { .. }
-                        | Step::ClockBranch { .. }
-                        | Step::Goto { .. }
-                        | Step::Call { .. }
-                        | Step::Return {}
-                        | Step::Movie { .. }
-                        | Step::TrueCredits { .. }
-                )
-            })
+        self.upcoming_steps()
             .filter_map(move |step| match step {
                 Step::PrepareScene { resource, .. } => {
                     prepared = Some(resource.as_str());
                     None
                 }
-                Step::Scene {
-                    resource,
-                    portraits,
-                    update_background,
-                    ..
-                } => {
-                    scene = if resource == "CURRENT" {
-                        prepared.unwrap_or(scene)
-                    } else {
-                        resource
-                    };
-                    if *update_background {
-                        prepared = Some(scene);
-                    }
+                Step::Scene { resource, portraits, update_background, .. } => {
+                    scene = if resource == "CURRENT" { prepared.unwrap_or(scene) } else { resource };
+                    if *update_background { prepared = Some(scene); }
                     Some((scene, portraits.as_slice()))
                 }
                 Step::PortraitSchedule { resource, .. } => {
@@ -2461,9 +2209,7 @@ impl Director {
 
     pub(crate) fn seek_with_preferred_day(&mut self, id: &str, day: Option<i32>) -> Result<()> {
         let authored_day = day.filter(|day| {
-            self.score
-                .dated_review_routes
-                .contains_key(&format!("{day}:{id}"))
+            self.score.dated_review_routes.contains_key(&format!("{day}:{id}"))
         });
         self.seek_entry(id, None, authored_day)
     }
@@ -2496,6 +2242,7 @@ impl Director {
     fn seek_entry(&mut self, id: &str, calendar: Option<&str>, day: Option<i32>) -> Result<()> {
         self.replay_entry(id, calendar, day, &|| false)
     }
+
     fn replay_entry(
         &mut self,
         id: &str,
@@ -2504,13 +2251,10 @@ impl Director {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<()> {
         ensure!(
-            self.score
-                .message_steps
-                .binary_search_by(|&i| match &self.score.steps[i] {
-                    Step::Message { node_id, .. } => node_id.as_str().cmp(id),
-                    _ => unreachable!(),
-                })
-                .is_ok(),
+            self.score.message_steps.binary_search_by(|&i| match &self.score.steps[i] {
+                Step::Message { node_id, .. } => node_id.as_str().cmp(id),
+                _ => unreachable!(),
+            }).is_ok(),
             "演出时间轴中没有该台词：{id}"
         );
         let route = day
@@ -2519,7 +2263,7 @@ impl Director {
             .cloned();
         self.message_snapshots.clear();
         self.seek_target = Some(id.to_string());
-        self.cursor = route.as_ref().map_or(0, |r| r.start_cursor);
+        self.cursor = route.as_ref().map_or(0, |r|r.start_cursor);
         self.now_ms = 0;
         self.state = State::default();
         self.gate = Gate::Ready;
@@ -2588,11 +2332,7 @@ impl Director {
                 .message
                 .as_ref()
                 .and_then(|id| revision.message_restarts.get(id));
-            let conditional_finished = saved
-                .state
-                .message
-                .as_ref()
-                .and_then(|id| revision.conditional_finished_cursors.get(id));
+            let conditional_finished=saved.state.message.as_ref().and_then(|id| revision.conditional_finished_cursors.get(id));
             saved.cursor = if let Some((id, cursor)) = restart {
                 saved.state.message = Some(id.clone());
                 saved.gate = Gate::Ready;
@@ -2600,29 +2340,15 @@ impl Director {
             // A prior chapter endpoint can still be terminal on one source
             // branch. Resume its explicit continuation first so saved flags
             // select that branch; unrelated endings have no continuation map.
+            } else if saved.gate == Gate::Finished && let Some(continuation)=conditional_finished {
+                if saved.state.flags.get(&continuation.variable).copied().unwrap_or(0)==continuation.equals {continuation.cursor}else{self.score.steps.len()}
             } else if saved.gate == Gate::Finished
-                && let Some(continuation) = conditional_finished
-            {
-                if saved
+                && let Some(cursor) = saved
                     .state
-                    .flags
-                    .get(&continuation.variable)
-                    .copied()
-                    .unwrap_or(0)
-                    == continuation.equals
-                {
-                    continuation.cursor
-                } else {
-                    self.score.steps.len()
-                }
-            } else if saved.gate == Gate::Finished
-                && let Some(cursor) = saved.state.message.as_ref().and_then(|id| {
-                    self.score
-                        .compatible_revisions
-                        .iter()
-                        .rev()
-                        .find_map(|r| r.finished_cursors.get(id))
-                })
+                    .message
+                    .as_ref()
+                    .and_then(|id| self.score.compatible_revisions.iter().rev()
+                        .find_map(|r| r.finished_cursors.get(id)))
             {
                 *cursor
             } else if saved.gate == Gate::Finished
@@ -2657,10 +2383,8 @@ impl Director {
             saved.fingerprint = self.fingerprint.clone();
             if saved.state.effects.true_credits.is_some()
                 && saved.state.music.resource.as_deref() == Some("BGM34")
-                && self.score.steps.iter().any(|step| {
-                    matches!(step,
-                    Step::Music { resource, .. } if resource == crate::movies::TV_ENDING)
-                })
+                && self.score.steps.iter().any(|step| matches!(step,
+                    Step::Music { resource, .. } if resource == crate::movies::TV_ENDING))
             {
                 saved.state.music.resource = Some(crate::movies::TV_ENDING.into());
             }
@@ -2688,33 +2412,20 @@ impl Director {
         let mut pending = vec![(start, Vec::new())];
         let mut visited = std::collections::HashSet::new();
         while let Some((cursor, mut stack)) = pending.pop() {
-            if cursor == target && stack == returns {
-                return true;
-            }
-            if stack.len() > 32 || !visited.insert((cursor, stack.clone())) {
-                continue;
-            }
+            if cursor == target && stack == returns { return true; }
+            if stack.len() > 32 || !visited.insert((cursor, stack.clone())) { continue; }
             match self.score.steps.get(cursor) {
                 None | Some(Step::Message { .. }) => (),
                 Some(Step::Goto { target }) => pending.push((*target, stack)),
-                Some(Step::Branch { false_target, .. })
-                | Some(Step::ClockBranch {
-                    target: false_target,
-                    ..
-                }) => {
+                Some(Step::Branch { false_target, .. }) | Some(Step::ClockBranch { target: false_target, .. }) => {
                     pending.push((*false_target, stack.clone()));
                     pending.push((cursor + 1, stack));
                 }
-                Some(Step::Call {
-                    target: Some(target),
-                }) => {
-                    stack.push(cursor + 1);
-                    pending.push((*target, stack));
+                Some(Step::Call { target: Some(target) }) => {
+                    stack.push(cursor + 1); pending.push((*target, stack));
                 }
                 Some(Step::Return {}) => {
-                    if let Some(next) = stack.pop() {
-                        pending.push((next, stack));
-                    }
+                    if let Some(next) = stack.pop() { pending.push((next, stack)); }
                 }
                 Some(_) => pending.push((cursor + 1, stack)),
             }
@@ -2727,8 +2438,7 @@ impl Director {
             self.validate_calendar(c, saved.now_ms)?;
         }
         ensure!(
-            valid_composition(&saved.state.effects.composition)
-                && valid_resource(&saved.state.resource)
+            valid_composition(&saved.state.effects.composition) && valid_resource(&saved.state.resource)
                 && saved.state.portraits.iter().all(|r| valid_portrait(r)),
             "存档中的场景资源无效"
         );
@@ -2737,9 +2447,7 @@ impl Director {
                 self.validate_calendar(c, saved.now_ms)?;
             }
             ensure!(
-                valid_composition(&t.from_composition)
-                    && valid_composition(&t.to_composition)
-                    && valid_resource(&t.from)
+                valid_composition(&t.from_composition) && valid_composition(&t.to_composition) && valid_resource(&t.from)
                     && valid_resource(&t.to)
                     && t.from_portraits
                         .iter()
@@ -2782,23 +2490,15 @@ impl Director {
             Step::Message { node_id, .. } => Some(node_id.as_str()),
             _ => None,
         });
-        let pending_entry = saved.state.message.is_none()
-            && self.score.entry_points.values().any(|entry| {
-                entry.first_message == node
-                    && self.before_first_message(
-                        entry.cursor,
-                        saved.cursor,
-                        &saved.state.return_stack,
-                    )
-            });
+        let pending_entry = saved.state.message.is_none() && self.score.entry_points.values().any(|entry|
+            entry.first_message == node && self.before_first_message(entry.cursor, saved.cursor, &saved.state.return_stack));
         ensure!(
             saved.state.message.as_deref() == Some(node)
-                || (saved.state.message.is_none()
-                    && (pending_entry
-                        || (initial_node == Some(node)
-                            && self.score.steps[..saved.cursor]
-                                .iter()
-                                .all(|s| !matches!(s, Step::Message { .. }))))),
+                || (saved.state.message.is_none() && (pending_entry ||
+                    (initial_node == Some(node)
+                    && self.score.steps[..saved.cursor]
+                        .iter()
+                        .all(|s| !matches!(s, Step::Message { .. }))))),
             "演出位置和剧情位置不一致"
         );
         if saved.gate == Gate::Message {
@@ -2833,7 +2533,10 @@ impl Director {
                     )),
             "存档调用栈无效"
         );
-        ensure!(valid_filter(&saved.state.filter_mode), "存档滤镜无效");
+        ensure!(
+            valid_filter(&saved.state.filter_mode),
+            "存档滤镜无效"
+        );
         ensure!(
             saved
                 .state
@@ -2899,20 +2602,14 @@ impl Director {
         );
         ensure!(
             saved.state.effects.pcm_volumes.len() <= 16
-                && saved
-                    .state
-                    .effects
-                    .pcm_volumes
-                    .keys()
-                    .all(|channel| *channel < 16)
+                && saved.state.effects.pcm_volumes.keys().all(|channel| *channel < 16)
                 && saved.state.effects.ambient.len() <= 9
                 && saved
                     .state
                     .effects
                     .ambient
                     .iter()
-                    .all(|(channel, track)| (*channel < 8
-                        || (*channel == 15 && track.resource.as_deref() == Some("DANGO")))
+                    .all(|(channel, track)| (*channel < 8 || (*channel == 15 && track.resource.as_deref() == Some("DANGO")))
                         && matches!(
                             track.resource.as_deref(),
                             Some(
@@ -2939,18 +2636,7 @@ impl Director {
                         && (track.looping
                             == matches!(
                                 track.resource.as_deref(),
-                                Some(
-                                    "AME"
-                                        | "NAMI"
-                                        | "RING"
-                                        | "MUSHI"
-                                        | "RAIN_IN"
-                                        | "RAIN_OUT"
-                                        | "HIGURASHI"
-                                        | "ABURA"
-                                        | "DANGO"
-                                        | "SIZEN"
-                                )
+                                Some("AME" | "NAMI" | "RING" | "MUSHI" | "RAIN_IN" | "RAIN_OUT" | "HIGURASHI" | "ABURA" | "DANGO" | "SIZEN")
                             ))
                         && track.volume.valid(saved.now_ms)
                         && track.started_ms <= saved.now_ms
@@ -3030,16 +2716,9 @@ impl Director {
                 .effects
                 .movie
                 .as_ref()
-                .is_none_or(|movie| crate::movies::duration_ms(&movie.resource)
-                    == Some(movie.duration_ms)
+                .is_none_or(|movie| crate::movies::duration_ms(&movie.resource) == Some(movie.duration_ms)
                     && movie.started_ms <= saved.now_ms)
-                && saved
-                    .state
-                    .effects
-                    .movie_fade_to_white
-                    .is_none_or(|(start, duration)| saved.state.effects.movie.is_some()
-                        && start <= saved.now_ms
-                        && duration <= 10000)
+                && saved.state.effects.movie_fade_to_white.is_none_or(|(start, duration)| saved.state.effects.movie.is_some() && start <= saved.now_ms && duration <= 10000)
                 && saved
                     .state
                     .effects
@@ -3052,78 +2731,11 @@ impl Director {
                     .is_none_or(|start| start <= saved.now_ms),
             "影片或结局演出时钟无效"
         );
-        ensure!(
-            saved
-                .state
-                .effects
-                .true_credits
-                .is_none_or(|start| start <= saved.now_ms)
-                && saved
-                    .state
-                    .effects
-                    .true_credits_skip_fade
-                    .is_none_or(
-                        |(start, duration)| saved.state.effects.true_credits.is_some()
-                            && start <= saved.now_ms
-                            && duration == 2500
-                    ),
-            "真结局字幕时钟无效"
-        );
-        ensure!(
-            saved
-                .state
-                .effects
-                .caption_voice
-                .as_ref()
-                .is_none_or(|(id, start)| *start <= saved.now_ms
-                    && self.score.steps.iter().any(
-                        |s| matches!(s,Step::Voice{clip_id,caption_voice:true,..}if clip_id==id)
-                    )),
-            "字幕配音状态无效"
-        );
-        ensure!(
-            saved.state.effects.real_clocks.len() <= 16
-                && saved
-                    .state
-                    .effects
-                    .real_clocks
-                    .iter()
-                    .all(|(i, t)| *i < 16 && *t <= saved.now_ms),
-            "演出绝对时钟无效"
-        );
-        ensure!(
-            saved.state.effects.graphic_captions.len() <= 16
-                && saved
-                    .state
-                    .effects
-                    .graphic_captions
-                    .iter()
-                    .all(|c| c.index < 16
-                        && c.started_ms <= saved.now_ms
-                        && c.duration_ms <= 10000
-                        && c.clearing_ms.is_none_or(|t| t <= 10000)
-                        && c.x.is_finite()
-                        && c.y.is_finite()
-                        && c.x >= 0.
-                        && c.x <= 1600.
-                        && c.y >= 0.
-                        && c.y <= 1200.
-                        && (c.resource == "KOTOMI_CARD"
-                            || crate::captions::get(&c.resource).is_some()
-                            || (crate::assets::art(&format!("{}_ZH", c.resource)).is_some()
-                                && crate::assets::art(&c.resource).is_some()))),
-            "图形文字状态无效"
-        );
-        ensure!(
-            saved
-                .state
-                .effects
-                .light_gain_resource
-                .as_deref()
-                .is_none_or(|r| ["SHGET00", "SHGET01", "SHGET02"].contains(&r)
-                    && crate::assets::art(r).is_some()),
-            "光玉手部资源无效"
-        );
+        ensure!(saved.state.effects.true_credits.is_none_or(|start| start <= saved.now_ms) && saved.state.effects.true_credits_skip_fade.is_none_or(|(start,duration)| saved.state.effects.true_credits.is_some() && start <= saved.now_ms && duration == 2500), "真结局字幕时钟无效");
+        ensure!(saved.state.effects.caption_voice.as_ref().is_none_or(|(id,start)| *start<=saved.now_ms && self.score.steps.iter().any(|s|matches!(s,Step::Voice{clip_id,caption_voice:true,..}if clip_id==id))), "字幕配音状态无效");
+        ensure!(saved.state.effects.real_clocks.len()<=16 && saved.state.effects.real_clocks.iter().all(|(i,t)| *i<16 && *t<=saved.now_ms), "演出绝对时钟无效");
+        ensure!(saved.state.effects.graphic_captions.len()<=16 && saved.state.effects.graphic_captions.iter().all(|c| c.index<16 && c.started_ms<=saved.now_ms && c.duration_ms<=10000 && c.clearing_ms.is_none_or(|t|t<=10000) && c.x.is_finite() && c.y.is_finite() && c.x>=0. && c.x<=1600. && c.y>=0. && c.y<=1200. && (c.resource=="KOTOMI_CARD" || crate::captions::get(&c.resource).is_some() || (crate::assets::art(&format!("{}_ZH",c.resource)).is_some() && crate::assets::art(&c.resource).is_some()))), "图形文字状态无效");
+        ensure!(saved.state.effects.light_gain_resource.as_deref().is_none_or(|r|["SHGET00","SHGET01","SHGET02"].contains(&r) && crate::assets::art(r).is_some()), "光玉手部资源无效");
         Ok(())
     }
 
@@ -3235,17 +2847,14 @@ mod tests {
 
     #[test]
     fn upcoming_art_resolves_pending_scene_without_advancing_or_crossing_a_jump() {
-        let mut d = Director::parse(
-            r#"{"steps":[
+        let mut d = Director::parse(r#"{"steps":[
             {"kind":"message","node_id":"a"},
             {"kind":"prepare_scene","resource":"BG018","filter_mode":""},
             {"kind":"scene","resource":"CURRENT","portraits":["CGNG13Z"],"duration_ms":0},
             {"kind":"message","node_id":"b"},
             {"kind":"goto","target":6},
             {"kind":"scene","resource":"BG011","duration_ms":10},
-            {"kind":"message","node_id":"c"}]}"#,
-        )
-        .unwrap();
+            {"kind":"message","node_id":"c"}]}"#).unwrap();
         d.tick(0);
         let before = d.snapshot();
         let (bg, portraits) = d.upcoming_art().unwrap();
@@ -3258,17 +2867,14 @@ mod tests {
 
     #[test]
     fn lookahead_tracks_prepared_background_and_stops_at_control_flow() {
-        let mut d = Director::parse(
-            r#"{"steps":[
+        let mut d = Director::parse(r#"{"steps":[
             {"kind":"message","node_id":"a"},
             {"kind":"scene","resource":"BG018","update_background":true,"duration_ms":0},
             {"kind":"message","node_id":"b"},
             {"kind":"scene","resource":"CURRENT","portraits":["CGNG13Z"],"duration_ms":0},
             {"kind":"goto","target":6},
             {"kind":"scene","resource":"BG011","duration_ms":0},
-            {"kind":"message","node_id":"c"}]}"#,
-        )
-        .unwrap();
+            {"kind":"message","node_id":"c"}]}"#).unwrap();
         d.tick(0);
         let before = d.snapshot();
         let shots: Vec<_> = d.upcoming_shots().collect();
@@ -3325,10 +2931,7 @@ mod tests {
         director.set_visual_preferences(0, true, true);
         director.reset();
         director.advance();
-        assert_eq!(
-            director.state.transition.as_ref().unwrap().duration_ms,
-            1000
-        );
+        assert_eq!(director.state.transition.as_ref().unwrap().duration_ms, 1000);
         director.tick(400);
         let saved = director.snapshot();
         let mut resumed = Director::parse(score).unwrap();
@@ -3484,6 +3087,51 @@ mod tests {
     }
 
     #[test]
+    fn next_music_hint_respects_control_flow_and_never_starts_a_track() {
+        let mut d = sample();
+        d.reset();
+        let before = d.snapshot();
+        assert_eq!(d.upcoming_music(), Some("BGM02A"));
+        assert_eq!(before, d.snapshot());
+        let mut d = Director::parse(
+            r#"{"steps":[
+              {"kind":"message","node_id":"a"},
+              {"kind":"goto","target":3},
+              {"kind":"music","resource":"BGM01"},
+              {"kind":"message","node_id":"b"}]}"#,
+        ).unwrap();
+        d.reset();
+        assert_eq!(d.upcoming_music(), None);
+    }
+
+    #[test]
+    fn music_stop_at_a_frame_boundary_precedes_the_next_cue() {
+        let mut d = Director::parse(
+            r#"{"steps":[
+              {"kind":"music","resource":"BGM01","fade_ms":200},
+              {"kind":"wait","duration_ms":200},
+              {"kind":"music_volume","volume":0,"duration_ms":0},
+              {"kind":"wait","duration_ms":100},
+              {"kind":"music_fade","duration_ms":2500},
+              {"kind":"wait","duration_ms":2500},
+              {"kind":"music","resource":"BGM02A"},
+              {"kind":"message","node_id":"a"}]}"#,
+        ).unwrap();
+        d.reset();
+        assert_eq!(d.state.music.gain(0), 0.);
+        assert!(!d.state.music.stopped(0));
+        d.tick(200);
+        assert_eq!(d.state.music.gain(200), 0.);
+        assert!(!d.state.music.stopped(200));
+        d.tick(2599);
+        assert!(!d.state.music.stopped(d.now_ms));
+        assert_eq!(
+            d.tick(2),
+            vec![Cue::StopMusic, Cue::Music("BGM02A".into()), Cue::Message("a".into())]
+        );
+    }
+
+    #[test]
     fn repeated_active_bgm_keeps_progress_and_does_not_emit_restart() {
         let mut d = Director::parse(
             r#"{"steps":[
@@ -3580,6 +3228,7 @@ mod tests {
         assert_eq!(before, d.snapshot());
     }
 
+
     #[test]
     fn shared_library_event_returns_to_each_caller_after_save_restore() {
         for (entry, destination) in [
@@ -3666,6 +3315,8 @@ mod tests {
         assert_eq!(d.state.portraits, ["CGSH23"]);
     }
 
+
+
     #[test]
     fn calendars_run_original_phases_and_survive_save_restore_and_exit_wipes() {
         for (id, node, tail) in [
@@ -3741,6 +3392,7 @@ mod tests {
         }
     }
 
+
     #[test]
     fn date_badge_follows_original_flag_and_background_across_save_restore() {
         let mut d = Director::embedded().unwrap();
@@ -3762,10 +3414,114 @@ mod tests {
             assert_eq!(d.state.date_visible(), visible, "restored {node}");
         }
     }
+
 }
 
 #[cfg(test)]
 mod tests_current;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[cfg(test)]
 mod tests_school_ending_completion;

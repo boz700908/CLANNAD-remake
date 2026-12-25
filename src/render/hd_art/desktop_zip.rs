@@ -267,7 +267,12 @@ impl Collector {
             "所选分包版本不一致，请选择同一版本或更换资源包"
         );
         let new_manifest = if self.manifest.is_none() {
-            Some(Manifest::parse(&bytes)?)
+            let mut manifest = Manifest::parse(&bytes)?;
+            if manifest.release_version.is_none() {
+                manifest.release_version = super::super::import::distribution_date(path, 4)
+                    .map(|day| format!("{day:08}"));
+            }
+            Some(manifest)
         } else {
             None
         };

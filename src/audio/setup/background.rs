@@ -21,6 +21,7 @@ pub(super) struct Plan {
     pub source: PathBuf,
     pub roots: Vec<PathBuf>,
     pub force: bool,
+    pub opening_audio: sources::OpeningAudio,
     pub files: Vec<import::Input>,
     pub index: Index,
 }
@@ -56,6 +57,9 @@ impl Plan {
         for file in &self.files {
             import::interrupted(cancel)?;
             let target = staging.join(&file.name);
+            if file.movie && self.opening_audio == sources::OpeningAudio::Silent {
+                continue;
+            }
             if file.movie {
                 check_movie_path(&target, cancel)?;
             }
@@ -67,7 +71,9 @@ impl Plan {
                 ),
             );
         }
-        imported.seal(super::startup::capture(&staging, &self.roots));
+        if self.opening_audio == sources::OpeningAudio::LocalFirst {
+            imported.seal(super::startup::capture(&staging, &self.roots));
+        }
         imported.save(&staging.join(INDEX_FILE))?;
         #[cfg(target_os = "macos")]
         let provider = OriginalAudio::open_for_publish(&staging, &live, cancel)?;
@@ -113,12 +119,14 @@ impl Plan {
         if let Err(error) = remember(config, &live, false) {
             eprintln!("后台资源导入完成，来源记录未能保存：{error}");
         }
-        Ok(sources::Sources::verified(
+        let mut sources = sources::Sources::verified(
             self.roots,
             Some(live),
             self.force,
             Some(provider),
-        ))
+        );
+        sources.opening_audio = self.opening_audio;
+        Ok(sources)
     }
 }
 
@@ -251,6 +259,7 @@ mod tests {
                 source: source.clone(),
                 roots: vec![],
                 force: false,
+                opening_audio: sources::OpeningAudio::LocalFirst,
                 files: vec![import::Input {
                     path: source_file.clone(),
                     name: name.into(),

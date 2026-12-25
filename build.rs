@@ -5,25 +5,10 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     env, fs,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
     process::Command,
 };
-
-// Git for Windows may check a media symlink out as its short target name.
-fn media_path(path: &Path) -> PathBuf {
-    if fs::metadata(path).is_ok_and(|m| m.len() < 260)
-        && let Ok(name) = fs::read_to_string(path)
-        && !name.is_empty()
-        && !name.contains(['\0', '\n', '\r'])
-        && Path::new(&name).is_relative()
-        && Path::new(&name).extension() == path.extension()
-    {
-        let resolved = path.with_file_name(name);
-        println!("cargo:rerun-if-changed={}", resolved.display());
-        return resolved;
-    }
-    path.to_owned()
-}
 
 #[path = "build_support/resource_descriptor.rs"]
 mod resource_descriptor;
@@ -31,6 +16,7 @@ mod resource_descriptor;
 /// Keep native Linux asset bytes out of Rust/LLVM's constant evaluator.
 /// They remain read-only data in the executable, with the same slice API.
 struct EmbeddedBytes {
+    windows: Option<WindowsPack>,
     native: bool,
     assembly: String,
     files: Vec<PathBuf>,
@@ -39,6 +25,8 @@ struct EmbeddedBytes {
 impl EmbeddedBytes {
     fn new() -> Self {
         Self {
+            windows: (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows"))
+                .then(WindowsPack::new),
             native: env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
                 && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
                 && env::var("HOST") == env::var("TARGET"),
@@ -49,18 +37,19 @@ impl EmbeddedBytes {
     }
     fn slice(&mut self, path: &Path) -> String {
         if path.parent().is_some_and(|p| p.ends_with("assets/audio")) {
-            assert_eq!(
-                path.file_name().unwrap(),
-                "menu-hover.wav",
-                "original-game audio must remain external"
-            );
+            assert_eq!(path.file_name().unwrap(), "menu-hover.wav", "original-game audio must remain external");
         }
-        if !self.native {
-            return format!("include_bytes!({path:?})");
+        if !self.native && self.windows.is_none() {
+            return format!("AssetBytes::Embedded(include_bytes!({path:?}))");
         }
         let path = path.canonicalize().expect("asset path");
         if let Some(expression) = self.expressions.get(&path) {
             return expression.clone();
+        }
+        if let Some(pack) = &mut self.windows {
+            let expression = pack.append(&path);
+            self.expressions.insert(path, expression.clone());
+            return expression;
         }
         let symbol = format!("CLANNAD_BYTES_{}", self.files.len());
         let size = fs::metadata(&path).expect("asset metadata").len();
@@ -69,13 +58,17 @@ impl EmbeddedBytes {
             ".section .lrodata.{symbol},\"al\",@progbits\n.global {symbol}\n.hidden {symbol}\n.type {symbol},@object\n{symbol}:\n.incbin {path:?},0,{size}\n.size {symbol},.-{symbol}\n"
         ));
         let expression = format!(
-            "{{ unsafe extern \"C\" {{ static {symbol}: [u8; {size}]; }} unsafe {{ &{symbol} }} }}"
+            "{{ unsafe extern \"C\" {{ static {symbol}: [u8; {size}]; }} AssetBytes::Embedded(unsafe {{ &{symbol} }}) }}"
         );
         self.files.push(path.clone());
         self.expressions.insert(path, expression.clone());
         expression
     }
     fn finish(mut self) {
+        if let Some(pack) = self.windows {
+            pack.finish();
+            return;
+        }
         if !self.native {
             return;
         }
@@ -126,27 +119,57 @@ impl EmbeddedBytes {
         println!("cargo:rustc-link-lib=static=clannad_bytes");
     }
 }
+/// The Windows image holds only offsets. The sibling file keeps the original
+/// media bytes and a build fingerprint, without a 32-bit PE section limit.
+struct WindowsPack {
+    out: PathBuf,
+    file: BufWriter<fs::File>,
+    digest: Sha256,
+    len: u64,
+}
+
+impl WindowsPack {
+    fn new() -> Self {
+        let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+        println!("cargo:rustc-env=CLANNAD_BUILD_DIR={}", out.parent().unwrap().file_name().unwrap().to_str().unwrap());
+        let file = BufWriter::new(fs::File::create(out.join("standard.pak.tmp")).unwrap());
+        Self { out, file, digest: Sha256::new(), len: 0 }
+    }
+
+    fn append(&mut self, path: &Path) -> String {
+        let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let start = self.len;
+        self.file.write_all(&bytes).unwrap();
+        self.digest.update(&bytes);
+        self.len += bytes.len() as u64;
+        format!("AssetBytes::Packed {{ start: {start}, end: {} }}", self.len)
+    }
+
+    fn finish(self) {
+        let Self { out, mut file, digest, len } = self;
+        let id: [u8; 32] = digest.finalize().into();
+        file.write_all(&id).unwrap();
+        file.flush().unwrap();
+        drop(file);
+        fs::rename(out.join("standard.pak.tmp"), out.join("standard.pak")).unwrap();
+        fs::write(out.join("pack_id.rs"), format!(
+            "const PAYLOAD_LEN: usize = {len};\nconst PACK_ID: [u8; 32] = {id:?};\n"
+        )).unwrap();
+    }
+}
+
 #[path = "build_support/q98.rs"]
 mod q98;
 
 fn main() {
     let base = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    for input in [
-        "assets/ui/timeline",
-        "assets/story/timeline.json",
-        "assets/story/opening.json",
-        "assets/direction/opening.json",
-        "tools/build_timeline_layout.mjs",
-    ] {
+    for input in ["assets/ui/timeline", "assets/story/timeline.json", "assets/story/opening.json",
+                  "assets/direction/opening.json", "tools/build_timeline_layout.mjs"] {
         println!("cargo:rerun-if-changed={input}");
     }
     let layout = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("timeline-layout.json");
-    let status = Command::new("node")
-        .arg("tools/build_timeline_layout.mjs")
-        .arg(layout)
-        .current_dir(&base)
-        .status()
-        .expect("Node.js 18+ is required to build the timeline layout");
+    let status = Command::new("node").arg("tools/build_timeline_layout.mjs").arg(layout)
+        .current_dir(&base).status().expect("Node.js 18+ is required to build the timeline layout");
     assert!(status.success(), "timeline layout generation failed");
     let mut embedded = EmbeddedBytes::new();
     // Public builds embed resource identifiers only, never original-game audio bytes.
@@ -318,30 +341,22 @@ fn main() {
     println!("cargo:rerun-if-changed=build_support/resource_descriptor.rs");
     // Match the optional ZIPs to this build, including file aliases.
     let mut hd = String::from("pub static HD_SOURCES: &[(&str, &str, [u32; 2])] = &[\n");
-    let portraits = q98::Portraits::load(&base);
+    let q98 = q98::Artwork::load(&base);
     for (i, file) in arts.iter().enumerate() {
         println!("cargo:rerun-if-changed={}", file.display());
         // The source checkout contains internal symlink aliases. Emit the
         // canonical regular target, not the alias, to match the strict runtime
         // resource store; never resolve a target outside the source root.
         let external = canonical_base.as_ref().map(|root| {
-            let descriptor =
-                resource_descriptor::external_descriptor(root, file).unwrap_or_else(|error| {
-                    panic!("external resource descriptor {}: {error}", file.display())
-                });
+            let descriptor = resource_descriptor::external_descriptor(root, file)
+                .unwrap_or_else(|error| panic!("external resource descriptor {}: {error}", file.display()));
             println!("cargo:rerun-if-changed={}", descriptor.canonical.display());
             descriptor
         });
-        let local_path = media_path(file);
-        let read_path = external
-            .as_ref()
-            .map_or(local_path.as_path(), |d| d.canonical.as_path());
+        let read_path = external.as_ref().map_or(file.as_path(), |d| d.canonical.as_path());
         let mut bytes = [0u8; 24];
         use std::io::Read;
-        fs::File::open(read_path)
-            .unwrap()
-            .read_exact(&mut bytes)
-            .unwrap();
+        fs::File::open(read_path).unwrap().read_exact(&mut bytes).unwrap();
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
         let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
@@ -350,11 +365,7 @@ fn main() {
         let q98_file = if path.starts_with("assets/art/") {
             let hash = format!("{:x}", Sha256::digest(fs::read(read_path).unwrap()));
             hd.push_str(&format!("({path:?}, {hash:?}, [{width}, {height}]),\n"));
-            if resource.starts_with("CG") {
-                portraits.payload(path, [width, height], &hash)
-            } else {
-                None
-            }
+            q98.payload(path, [width, height], &hash)
         } else {
             None
         };
@@ -380,46 +391,33 @@ fn main() {
         };
         let payload = q98_file.as_deref().unwrap_or(file);
         let external = match (&canonical_base, &q98_file) {
-            (Some(root), Some(webp)) => Some(
-                resource_descriptor::external_descriptor(root, webp)
-                    .unwrap_or_else(|e| panic!("external Q98 descriptor {}: {e}", webp.display())),
-            ),
+            (Some(root), Some(webp)) => Some(resource_descriptor::external_descriptor(root, webp)
+                .unwrap_or_else(|e| panic!("external Q98 descriptor {}: {e}", webp.display()))),
             _ => external,
         };
         let data = if let Some(descriptor) = &external {
             let relative = &descriptor.relative;
             let length = descriptor.length;
-            format!(
-                "crate::asset_data::AssetData::External {{ relative: {relative:?}, length: {length} }}"
-            )
+            format!("crate::asset_data::AssetData::External {{ relative: {relative:?}, length: {length} }}")
         } else {
-            format!(
-                "crate::asset_data::AssetData::Embedded({})",
-                embedded.slice(payload)
-            )
+            embedded.slice(payload).replace("AssetBytes::", "crate::asset_data::AssetData::")
         };
         source.push_str(&format!("Art {{resource:{resource:?},texture:{},path:{path:?},bytes:Some({data}),size:[{width}.,{height}.],sprite_rect:{rect:?}}},\n", i+17));
     }
     println!("cargo:rerun-if-changed=src/render/original_art/picture_list.rs");
     for (i, picture) in picture_list::OVERLAYS.iter().enumerate() {
-        let picture_list::Picture {
-            id,
-            path,
-            size: [width, height],
-            layer,
-        } = *picture;
+        let picture_list::Picture { id, path, size: [width, height], layer } = *picture;
         assert!(layer < 3, "unexpected credit layer for {id}");
         source.push_str(&format!(
             "Art {{resource:{id:?},texture:{},path:{path:?},bytes:None,size:[{width}.,{height}.],sprite_rect:[0.,0.,1280.,720.]}},\n",
             17 + arts.len() + i
         ));
     }
+    q98.base_art(&base, &mut hd, |file| {
+        format!("include_bytes!({file:?}).as_slice()")
+    });
     hd.push_str("];\n");
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hd_sources.rs"),
-        hd,
-    )
-    .unwrap();
+    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hd_sources.rs"), hd).unwrap();
     source.push_str(
         r#"];
 pub fn art(resource:&str)->Option<&'static Art>{
@@ -437,35 +435,24 @@ pub fn art(resource:&str)->Option<&'static Art>{
         .map(PathBuf::from)
         .unwrap_or_else(|| base.join(".build-deps").join("tv-ending"));
     let python = if cfg!(windows) { "python" } else { "python3" };
-    let status = Command::new(python)
-        .arg("tools/import_tv_ending.py")
-        .arg(&tv_folder)
-        .current_dir(&base)
-        .status()
-        .expect("Python is required to prepare the ending movie");
-    assert!(
-        status.success(),
-        "could not prepare the two ending clips with FFmpeg"
-    );
-
-    let mut banks: Vec<_> = fs::read_dir(&tv_folder)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "mjpg"))
-        .collect();
+    let status = Command::new(python).arg("tools/import_tv_ending.py").arg(&tv_folder)
+        .current_dir(&base).status().expect("Python is required to prepare the ending movie");
+    assert!(status.success(), "could not prepare the two ending clips with FFmpeg");
+    let mut banks: Vec<_> = fs::read_dir(&tv_folder).unwrap().map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "mjpg")).collect();
     banks.sort();
     assert!(!banks.is_empty(), "missing TV ending frames");
-    source.push_str("pub static TV_ENDING_BANKS: &[&[u8]] = &[\n");
+    source.push_str("pub static TV_ENDING_BANKS: &[AssetBytes] = &[\n");
     for bank in banks {
         source.push_str(&embedded.slice(&bank));
         source.push_str(",\n");
     }
     source.push_str("];\n");
     let sizes = embedded.slice(&tv_folder.join("sizes.le32"));
-    source.push_str(&format!("pub static TV_ENDING_SIZES: &[u8] = {sizes};\n"));
+    source.push_str(&format!("pub static TV_ENDING_SIZES: AssetBytes = {sizes};\n"));
     let soundtrack = embedded.slice(&tv_folder.join("soundtrack.ogg"));
     source.push_str(&format!(
-        "pub static TV_ENDING_AUDIO: &[u8] = {soundtrack};\n"
+        "pub static TV_ENDING_AUDIO: AssetBytes = {soundtrack};\n"
     ));
     let catalog: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(base.join("assets/audio/music-loops.json")).unwrap(),
@@ -482,7 +469,7 @@ pub fn art(resource:&str)->Option<&'static Art>{
     for id in ids {
         source.push_str(&format!("{id:?},\n"));
     }
-    source.push_str("];\npub fn has_music(resource: &str) -> bool { resource == \"TV_ENDING\" || MUSIC_IDS.contains(&resource) }\npub fn music_bytes(resource: &str) -> Option<&'static [u8]> { (resource == \"TV_ENDING\").then_some(TV_ENDING_AUDIO) }\n");
+    source.push_str("];\npub fn has_music(resource: &str) -> bool { resource == \"TV_ENDING\" || MUSIC_IDS.contains(&resource) }\npub fn music_bytes(resource: &str) -> Option<&'static [u8]> { (resource == \"TV_ENDING\").then(|| TV_ENDING_AUDIO.get()) }\n");
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("chapter_assets.rs"),
         source,

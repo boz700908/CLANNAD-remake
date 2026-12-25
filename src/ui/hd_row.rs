@@ -32,8 +32,7 @@ impl Ui {
                 ..Default::default()
             },
         );
-        self.buttons
-            .push(Button::named("hd/import", "导入高清素材", rect, action));
+        self.buttons.push(Button::named("hd/import","导入高清素材",rect,action));
     }
 
     pub(super) fn hd_status_button(
@@ -89,11 +88,6 @@ impl Ui {
         let tint = color([ink[0], ink[1], ink[2]], 1.);
         line(f, [x, middle - 5.], [x + 5., middle], tint);
         line(f, [x + 5., middle], [x, middle + 5.], tint);
-        self.buttons.push(Button::named(
-            "hd/manage",
-            format!("管理高清素材，{label}"),
-            rect,
-            action,
-        ));
+        self.buttons.push(Button::named("hd/manage",format!("管理高清素材，{label}"),rect,action));
     }
 }

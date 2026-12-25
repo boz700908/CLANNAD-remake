@@ -28,7 +28,7 @@ def _verify_signature(path):
     subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", str(path)], check=True)
 
 
-def build_app(app, source, plist, resource_root=None, helper=None, native_signer=None):
+def build_app(app, source, plist, resource_root=None, helper=None):
     """Create a fresh app and seal its explicit contents with ad-hoc signing."""
     app, source = Path(app), Path(source)
     if plist.get("CFBundlePackageType") != "APPL" or plist.get("CFBundleExecutable") != source.name:
@@ -62,7 +62,7 @@ def build_app(app, source, plist, resource_root=None, helper=None, native_signer
         helper_files.append(nested)
     # Seal the bundle only after its executable, plist, resources and modes are final.
     # This is local ad-hoc signing, independent of the publisher archive signature.
-    (native_signer or _sign)(app)
+    _sign(app)
     _verify_signature(app)
     seal = contents / "_CodeSignature" / "CodeResources"
     files = [info, binary, seal, *resources, *helper_files]
@@ -336,7 +336,7 @@ def _publish(staging, output, signed):
     links = []
     if signed:
         links += [(staging / p.name, p) for p in (final_sig, final_sum)]
-        stage_cert = staging / "publisher-certificate.pem"
+        stage_cert = staging / "Murongxin-signing-certificate.pem"
         final_cert = output.parent / stage_cert.name
         if final_cert.exists() or final_cert.is_symlink():
             if final_cert.is_symlink() or not final_cert.is_file() or final_cert.read_bytes() != stage_cert.read_bytes():
@@ -374,7 +374,7 @@ def _publish(staging, output, signed):
 
 def package_macos(output, source, app_name, plist, notices, expected, system_version,
                   package_checker, signer=None, *, resource_root=None,
-                  helper_output=None, helper_recipe=None, native_signer=None):
+                  helper_output=None, helper_recipe=None):
     """Stage an app, verify extracted ZIP, sign if requested, then publish locally.
 
     All packaging work lives in a unique private directory on the destination
@@ -402,7 +402,7 @@ def package_macos(output, source, app_name, plist, notices, expected, system_ver
             plist = dict(plist, LSMinimumSystemVersion=expected.minimum)
             helper = (read_audio_helper(helper_output, helper_recipe, expected, system_version)
                       if helper_output is not None else None)
-            binary, files = build_app(app, source, plist, resource_root, helper, native_signer)
+            binary, files = build_app(app, source, plist, resource_root, helper)
             if helper is not None:
                 nested = app / "Contents/Helpers/ffmpeg"
                 if inspect_macho(nested, "arm64", system_version) != helper.expected:

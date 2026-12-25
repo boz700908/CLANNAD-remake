@@ -63,17 +63,7 @@ pub fn title(label: &str) -> String {
 }
 
 /// Full semantic label, without the visual title's twenty-character shortening.
-pub fn accessible_title(label: &str) -> String {
-    let Some(db) = installed() else {
-        return if label.contains("@db:") {
-            String::new()
-        } else {
-            label.into()
-        };
-    };
-    label
-        .split(" · ")
-        .map(|part| db.resolve(part, false).unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join(" · ")
+pub fn accessible_title(label:&str)->String {
+    let Some(db)=installed()else{return if label.contains("@db:"){String::new()}else{label.into()};};
+    label.split(" · ").map(|part|db.resolve(part,false).unwrap_or_default()).collect::<Vec<_>>().join(" · ")
 }

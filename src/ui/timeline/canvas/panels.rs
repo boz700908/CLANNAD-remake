@@ -14,7 +14,7 @@ pub(super) fn directory(f: &mut Frame, b: &mut Vec<Button>, s: &Timeline, engine
     label(
         f,
         "tl-dir-title",
-        "故事线",
+        super::super::DIRECTORY_TITLE,
         [12., 75., 95., 32.],
         19.,
         ink(TEXT),
@@ -295,31 +295,6 @@ fn detail_button(
     f.text.last_mut().unwrap().color = ink(if enabled { PAPER_INK } else { [108, 117, 110] });
 }
 
-fn detail_text(
-    f: &mut Frame,
-    buttons: &mut Vec<Button>,
-    key: &str,
-    text: &str,
-    rect: Rect,
-    size: f32,
-) {
-    label(
-        f,
-        key,
-        &short(text, rect[2], size),
-        rect,
-        size,
-        ink(PAPER_INK),
-    );
-    if cfg!(feature = "accessibility") {
-        buttons.push(Button::named(
-            format!("timeline/details/text/{key}"),
-            text,
-            rect,
-            Action::Ignore,
-        ));
-    }
-}
 pub(super) fn details(
     f: &mut Frame,
     b: &mut Vec<Button>,
@@ -520,19 +495,21 @@ pub(super) fn details(
         13.,
         ink(PAPER_INK),
     );
-    detail_text(
+    label(
         f,
-        b,
         "tl-detail-title",
-        if hidden_scene {
-            "收藏台词"
-        } else if MAP.nodes[i].accessible_title.is_empty() {
-            &MAP.nodes[i].title
-        } else {
-            &MAP.nodes[i].accessible_title
-        },
+        &short(
+            if hidden_scene {
+                "收藏台词"
+            } else {
+                &MAP.nodes[i].title
+            },
+            680.,
+            21.,
+        ),
         [180., y + 24., 685., 32.],
         21.,
+        ink(PAPER_INK),
     );
     f.text
         .last_mut()
@@ -540,13 +517,13 @@ pub(super) fn details(
         .set_fixed_font(crate::ui::extras::SERIF);
     if let Some(l) = line {
         let (speaker, content) = l.caption(engine);
-        detail_text(
+        label(
             f,
-            b,
             "tl-line-preview",
-            &format!("{speaker}　{content}"),
+            &short(&format!("{speaker}　{content}"), 1040., 16.),
             [180., y + 61., 1060., 32.],
             16.,
+            ink(PAPER_INK),
         );
         return;
     }
@@ -632,13 +609,13 @@ pub(super) fn details(
     if links.is_empty()
         && let Some(node) = entry
     {
-        detail_text(
+        label(
             f,
-            b,
             "tl-scene-preview",
-            &format!("{}　{}", node.speaker, node.text),
+            &short(&format!("{}　{}", node.speaker, node.text), 1040., 16.),
             [180., y + 61., 1060., 32.],
             16.,
+            ink(PAPER_INK),
         );
     }
     let pages = links.len().div_ceil(4).max(1);

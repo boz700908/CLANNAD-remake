@@ -24,13 +24,9 @@ pub struct Desktop {
     pending: Vec<Event>,
 }
 impl Desktop {
-    pub fn vibrate(&mut self, milliseconds: u32) {
-        if !self.focused {
-            return;
-        }
-        for opened in self.pads.values_mut() {
-            let _ = opened.pad.set_rumble(u16::MAX, u16::MAX, milliseconds);
-        }
+    pub fn vibrate(&mut self,milliseconds:u32){
+        if !self.focused{return;}
+        for opened in self.pads.values_mut(){let _=opened.pad.set_rumble(u16::MAX,u16::MAX,milliseconds);}
     }
     pub fn new() -> Result<Self, String> {
         // SDL cannot infer focus from a winit window. The application's focus gate

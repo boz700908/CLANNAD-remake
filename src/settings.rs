@@ -18,6 +18,8 @@ pub struct Settings {
     pub no_window_animation: bool,
     pub window_opacity: f32,
     pub show_date: bool,
+    pub accessibility_wait_for_voice: bool,
+    pub clean_reading: bool,
     pub skip_unread: bool,
     pub mark_choices: bool,
     pub hide_spoilers: bool,
@@ -45,6 +47,8 @@ impl Default for Settings {
             no_window_animation: false,
             window_opacity: 0.86,
             show_date: true,
+            accessibility_wait_for_voice: true,
+            clean_reading: false,
             skip_unread: false,
             mark_choices: true,
             hide_spoilers: true,
@@ -126,6 +130,14 @@ pub struct ReadProgress {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn voice_wait_setting_migrates_and_round_trips_without_losing_opt_out() {
+        let default: Settings = serde_json::from_str("{}").unwrap();
+        assert!(default.accessibility_wait_for_voice);
+        let settings: Settings = serde_json::from_str(r#"{"accessibility_wait_for_voice":false}"#).unwrap();
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(!restored.accessibility_wait_for_voice);
+    }
     use super::*;
     #[test]
     fn spoiler_protection_defaults_on_and_respects_explicit_opt_out() {
@@ -161,10 +173,7 @@ mod tests {
     fn generic_settings_json_keeps_previous_value_on_serialization_failure() {
         struct FailingValue;
         impl Serialize for FailingValue {
-            fn serialize<S: serde::Serializer>(
-                &self,
-                _: S,
-            ) -> std::result::Result<S::Ok, S::Error> {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> std::result::Result<S::Ok, S::Error> {
                 Err(serde::ser::Error::custom("synthetic serialization failure"))
             }
         }
@@ -185,14 +194,8 @@ mod tests {
         let expected = serde_json::json!({"fixture": [1, 2, 3]});
         write_json(&path, &expected).unwrap();
         assert!(write_json(&path, &FailingValue).is_err());
-        assert_eq!(
-            read_json::<serde_json::Value>(&path).unwrap(),
-            Some(expected.clone())
-        );
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            serde_json::to_vec_pretty(&expected).unwrap()
-        );
+        assert_eq!(read_json::<serde_json::Value>(&path).unwrap(), Some(expected.clone()));
+        assert_eq!(fs::read(&path).unwrap(), serde_json::to_vec_pretty(&expected).unwrap());
         assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
     }
 

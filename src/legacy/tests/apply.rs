@@ -37,6 +37,7 @@ fn slot(scene: &str, line: u32) -> Slot {
         scene: scene.to_string(),
         line,
         local,
+        return_stack: vec![],
     }
 }
 
@@ -61,6 +62,7 @@ fn planned(progress: clannad_legacy::plan::PlanProgress) -> ImportPlan {
             line_adjusted: false,
             day: Some(415),
             local_flags: Default::default(),
+            return_stack: vec![],
             target_slot: 1,
             blocked: None,
         }],
@@ -218,6 +220,7 @@ fn legacy33_manifest_lists_slots_progress_and_skips() {
         line_adjusted: false,
         day: None,
         local_flags: Default::default(),
+        return_stack: vec![],
         target_slot: 0,
         blocked: Some("找不到对应节点".into()),
     });
@@ -268,6 +271,7 @@ fn legacy35_large_import_requires_distinct_positions() {
             line_adjusted: false,
             day: None,
             local_flags: Default::default(),
+            return_stack: vec![],
             target_slot: index as usize + 1,
             blocked: None,
         })
@@ -350,5 +354,40 @@ fn failed_cg_write_preserves_all_existing_progress_and_retry_succeeds() {
         serde_json::from_slice(&std::fs::read(dir.join("story-progress.json")).unwrap()).unwrap();
     assert_eq!(stored.flags["@光"], 9);
     assert!(dir.join("seen-cg/FGNG01A").is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn undo_preserves_spent_lights_and_protects_newer_files() {
+    let dir = tempdir("undo");
+    let old = serde_json::to_vec(&ProgressFile {
+        flags: [("@光".into(), 3), ("@風子のために光を使った".into(), 1)].into(),
+    })
+    .unwrap();
+    std::fs::write(dir.join("story-progress.json"), &old).unwrap();
+    let incoming = planned(clannad_legacy::plan::PlanProgress {
+        flags: [("@光".into(), 9), ("@風子の光を取り戻した".into(), 1)].into(),
+        cg: vec!["FGNG01A".into()],
+        ..Default::default()
+    });
+    let mut undo = apply::Undo::capture(&dir, &incoming).unwrap();
+    let mut applied = apply::apply_progress(&incoming, &dir).unwrap();
+    let current: ProgressFile =
+        serde_json::from_slice(&std::fs::read(dir.join("story-progress.json")).unwrap()).unwrap();
+    assert_eq!(current.flags["@光"], 3);
+    assert!(!current.flags.contains_key("@風子の光を取り戻した"));
+    let slot = dir.join("slot-3.json");
+    std::fs::write(&slot, b"imported").unwrap();
+    applied.slots.push(3);
+    undo.finish(&applied).unwrap();
+    std::fs::write(&slot, b"changed").unwrap();
+    assert!(undo.restore().is_err());
+    assert_eq!(std::fs::read(&slot).unwrap(), b"changed");
+    std::fs::write(&slot, b"imported").unwrap();
+    undo.restore().unwrap();
+    assert_eq!(std::fs::read(dir.join("story-progress.json")).unwrap(), old);
+    assert!(!dir.join("seen-cg/FGNG01A").exists());
+    assert!(!dir.join("read-progress.json").exists());
+    assert!(!slot.exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

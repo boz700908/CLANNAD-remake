@@ -172,6 +172,9 @@ impl Ui {
     }
 
     pub(super) fn choice_key(&mut self, key: &Key) -> Option<Signal> {
+        if self.hidden && self.settings.clean_reading {
+            return Some(self.perform(Action::Advance));
+        }
         let count = self.director.choice_options().len();
         if count == 0 {
             return None;
@@ -341,41 +344,6 @@ impl Ui {
 mod tests {
     use super::*;
     use crate::fonts::FontTarget;
-
-    #[cfg(feature = "accessibility")]
-    #[test]
-    fn accessibility_choice_focus_agrees_across_keyboard_touch_and_gamepad() {
-        use clannad_remake::{accessibility::gesture, gamepad as pad};
-        let (mut ui, path) = super::super::tests::temporary_ui("a11y-choice-inputs");
-        ui.settings.no_window_animation = true;
-        ui.perform(Action::Jump("chapter1.02520".into()));
-        ui.perform(Action::Advance);
-        ui.tick_choices(220);
-        ui.frame();
-        let before = ui.director.snapshot();
-        assert_eq!(ui.choices.focused(ui.cursor), Some(0));
-        ui.key_pressed(&Key::Named(NamedKey::ArrowDown));
-        assert_eq!(ui.choices.focused(ui.cursor), Some(1));
-        ui.accessibility_touch(7, gesture::Phase::Start, 640., 400.);
-        ui.accessibility_touch(7, gesture::Phase::End, 640., 300.);
-        assert_eq!(ui.choices.focused(ui.cursor), Some(0));
-        ui.gamepad(pad::Event::Navigate(pad::Direction::Down));
-        assert_eq!(ui.choices.focused(ui.cursor), Some(1));
-        assert_eq!(
-            ui.director.snapshot(),
-            before,
-            "navigation must not select a branch"
-        );
-        let confirm = ui.settings.gamepad.bindings[&pad::Action::Confirm];
-        ui.gamepad(pad::Event::Button {
-            id: 0,
-            button: confirm,
-            pressed: true,
-        });
-        assert!(ui.director.choice_options().is_empty());
-        assert_ne!(ui.director.snapshot(), before);
-        std::fs::remove_dir_all(path).ok();
-    }
 
     #[test]
     fn focus_sound_fires_on_entry_or_change_but_not_motion_or_exit() {

@@ -4,6 +4,26 @@ use super::*;
 use std::{fs::File, io::Write, sync::mpsc::Sender};
 use zip::{ZipArchive, result::ZipError};
 
+#[cfg(windows)]
+fn available_space(root:&Path)->std::io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name="kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(path:*const u16,available:*mut u64,total:*mut u64,free:*mut u64)->i32;
+    }
+    let path:Vec<u16>=root.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut bytes=0;
+    if unsafe{GetDiskFreeSpaceExW(path.as_ptr(),&mut bytes,std::ptr::null_mut(),std::ptr::null_mut())}==0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(bytes)
+}
+#[cfg(not(windows))]
+fn available_space(root:&Path)->std::io::Result<u64> {
+    let stat=rustix::fs::statvfs(root)?;
+    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Progress {
     pub part: usize,
@@ -47,8 +67,23 @@ struct Batch {
     outdated: usize,
 }
 
+// Legacy ZIPs have no release date inside. Use only the exact distribution
+// pattern as a display hint. Filename metadata never authorizes a file or path.
+pub(super) fn distribution_date(path: &Path, scale: u32) -> Option<u32> {
+    let name = path.file_name()?.to_str()?
+        .strip_prefix(&format!("clannad-remake-art-{scale}x-"))?.strip_suffix(".zip")?;
+    let (date, suffix) = name.split_once('-')?;
+    let (part, total) = suffix.split_once("-of-")?;
+    let part: u32 = part.parse().ok()?;
+    let total: u32 = total.parse().ok()?;
+    if !(1..=total).contains(&part) || suffix != format!("{part:02}-of-{total:02}") {
+        return None;
+    }
+    crate::updates::date_number(date)
+}
+
 impl Batch {
-    fn add(&mut self, file: File, catalogue: &Catalogue) -> Result<()> {
+    fn add(&mut self, file: File, path: &Path, catalogue: &Catalogue) -> Result<()> {
         let mut zip = ZipArchive::new(file).context("无法打开 ZIP")?;
         let mut found = false;
         for scale in SCALES {
@@ -61,6 +96,10 @@ impl Batch {
                         ensure!(file.is_file() && file.size() <= MAX_MANIFEST, "清单无效");
                         Manifest::read(file, scale)?
                     }
+                };
+                let date = match manifest.release_version.as_deref() {
+                    Some(version) => crate::updates::date_number(version),
+                    None => distribution_date(path, scale),
                 };
                 let mut checked = std::collections::HashSet::new();
                 for (source, id) in &manifest.source_map {
@@ -97,6 +136,7 @@ impl Batch {
                         continue;
                     }
                     let mut entry = entry.clone();
+                    entry.release_date = date;
                     entry.scale = Some(key.1);
                     entry.path = PathBuf::from(format!("{}.webp", entry.sha256));
                     self.tasks.insert(
@@ -161,7 +201,7 @@ fn install(
         let _ = progress.send(state);
         let file = File::open(path).context("无法读取所选 ZIP")?;
         batch
-            .add(file, catalogue)
+            .add(file, path, catalogue)
             .with_context(|| format!("第 {} 个 ZIP", i + 1))?;
     }
     ensure!(
@@ -172,32 +212,46 @@ fn install(
         outdated: batch.outdated,
         ..Default::default()
     };
+    let mut entries: BTreeMap<_, _> = current
+        .into_iter()
+        .map(|e| ((e.input_sha256.clone(), e.scale), e))
+        .collect();
     let mut tasks = Vec::new();
+    let mut refreshed = false;
     for ((index, scale), task) in batch.tasks {
         check()?;
         // A lower-resolution supplement never displaces a working higher layer.
         // Verify existing files before skipping them so reimport can repair damage.
-        if installed.slots[index].iter().any(|layer| {
-            // A direct ZIP can be removed after importing it. Only skip
-            // images already stored independently of that selection.
+        if let Some(layer) = installed.slots[index].iter().find(|layer| {
+            // ZIP mounts are removable, keep an independent imported copy.
             layer.archive.is_none()
                 && (layer.entry.scale > Some(scale) || layer.entry.sha256 == task.entry.sha256)
                 && layer
                     .bytes()
                     .is_ok_and(|bytes| layer.entry.verify(&bytes).is_ok())
         }) {
+            // An unchanged image can belong to a newer release. Record that
+            // without decoding it twice or changing the manual install.
+            if layer.entry.sha256 == task.entry.sha256
+                && task.entry.release_date > layer.entry.release_date
+                && layer.path.parent() == Some(root.as_path())
+                && let Some(old) = entries.get_mut(&(task.entry.input_sha256.clone(), Some(scale)))
+                && old.sha256 == task.entry.sha256
+            {
+                old.release_date = task.entry.release_date;
+                refreshed = true;
+            }
             report.skipped += 1;
         } else {
             tasks.push(task);
         }
     }
-    if tasks.is_empty() {
+    if tasks.is_empty() && !refreshed {
         return Ok((installed, report));
     }
     tasks.sort_by_key(|t| t.part);
     let required = tasks.iter().map(|t| t.entry.bytes).sum::<u64>();
-    let stat = rustix::fs::statvfs(&root)?;
-    state.free_bytes = stat.f_bavail.saturating_mul(stat.f_frsize);
+    state.free_bytes = available_space(&root)?;
     ensure!(
         state.free_bytes >= required + MAX_MANIFEST,
         "空间不足，至少需要 {:.1} GB，当前可用 {:.1} GB",
@@ -207,10 +261,6 @@ fn install(
     let staging = root.join(format!(".stage-{}", std::process::id()));
     fs::create_dir(&staging).context("无法创建导入临时目录")?;
     let stage = Stage(staging);
-    let mut entries: BTreeMap<_, _> = current
-        .into_iter()
-        .map(|e| ((e.input_sha256.clone(), e.scale), e))
-        .collect();
     state.total = tasks.len();
     let mut writes = std::collections::BTreeSet::new();
     for task in tasks {
@@ -265,7 +315,7 @@ pub(crate) fn import_zips(
     let _ = installed();
     let (pack, report) = install(
         paths,
-        &CATALOGUE,
+        &installed().catalogue,
         &managed_root()?,
         &manual_roots(),
         cancel,
@@ -320,7 +370,7 @@ mod tests {
                 &mpsc::channel().0,
             )
         }
-        // Full manifest, selectable split contents. ZIP names carry no metadata.
+        // Full manifest with selectable split contents.
         fn zip(&self, name: &str, scale: u32, parts: &str, fault: &str) -> PathBuf {
             let path = self.base.join(name);
             let mut writer = ZipWriter::new(File::create(&path).unwrap());
@@ -375,6 +425,29 @@ mod tests {
                 "pack_id":format!("clannad-art-animesharp-{scale}x"), "source_map":sources,"results":entries})).unwrap();
             writer.finish().unwrap();
             path
+        }
+    }
+
+    #[test]
+    fn updates_only_date_verified_layers_and_remember_unchanged_images() {
+        use Installed::*;
+        let f = Fixture::new("release-dates");
+        let (pack, _) = f.import(&[f.zip("renamed.zip", 2, "ab", "")]).unwrap();
+        assert_eq!(pack.releases(), [Undated, Missing]);
+        let low = f.zip("clannad-remake-art-2x-20261214-01-of-03.zip", 2, "ab", "");
+        let (pack, report) = f.import(&[low]).unwrap();
+        assert_eq!((report.added, report.skipped), (0, 2));
+        assert_eq!(pack.releases(), [Dated(20261214), Missing]);
+        let high = f.zip("clannad-remake-art-4x-20261219-01-of-10.zip", 4, "ab", "");
+        f.import(&[high]).unwrap();
+        let reopened = Pack::load(&f.catalogue, &read_index(&f.root()).unwrap(), &f.root(), &[]);
+        assert_eq!(reopened.releases(), [Missing, Dated(20261219)]);
+        for name in [
+            "clannad-remake-art-4x-20261214-01-of-03.zip",
+            "clannad-remake-art-2x-20260229-01-of-03.zip",
+            "clannad-remake-art-2x-20261214-04-of-03.zip",
+        ] {
+            assert_eq!(distribution_date(Path::new(name), 2), None);
         }
     }
 

@@ -1,0 +1,16 @@
+Tolk runtime copied from the user's CPyMO reference repository:
+https://github.com/boz700908/CPyMO
+Reference commit: ee5b466cd8a831300035b44235843a3e580b236a
+Reference directory: third_party/tolk
+
+Tolk copyright (c) 2014-2016 Davy Kager and contributors.
+Tolk is distributed under LGPL v3; see LICENSE.txt.
+NVDA controller client notices are in LICENSE-NVDA.txt.
+The accompanying reader vendor libraries retain their original notices and
+licenses. manifest.json records exact byte sizes, SHA-256 and PE machine types.
+
+CLANNAD loads Tolk dynamically using its public C ABI. The runtime files in
+the per-user cache can be replaced with compatible builds; no static linking
+of Tolk into CLANNAD is used. Source reference and build provenance above must
+accompany redistribution. Vendor library redistribution terms require review
+before publishing a public release.

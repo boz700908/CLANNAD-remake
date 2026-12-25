@@ -3,7 +3,6 @@ from pathlib import Path
 import argparse,os,platform,shutil,subprocess,tarfile,zipfile
 from release_metadata import metadata, signing_identity, sign_archive
 from verify_audio_policy import check_binary, check_package
-from apple_self_sign import sign_application
 from macos_bundle import inspect_macho, native_macos_arch, package_macos
 
 base=Path(__file__).resolve().parents[1]
@@ -14,7 +13,7 @@ FONT_NOTICES = [
 ]
 parser=argparse.ArgumentParser()
 parser.add_argument('--profile',choices=['release','debug'],default='release')
-parser.add_argument('--accessibility',action='store_true',help='package the accessibility feature build')
+parser.add_argument('--accessibility',action='store_true',help='package the accessibility feature build and its runtime notices')
 parser.add_argument('--signing-config', type=Path, help='local publisher signing.json (never packaged)')
 parser.add_argument('--bundle-resource-root', type=Path,
                     help='macOS only: explicitly authorized local resources, for personal testing (no publisher signing)')
@@ -35,13 +34,7 @@ release=metadata()
 identity=signing_identity(args.signing_config) if args.profile=='release' and not local_bundle else None
 arch=native_macos_arch() if system=='darwin' else platform.machine().lower()
 name=f'clannad-remake-v{release.version}-{system}-{arch}'
-if args.accessibility:
-    name+='-accessibility'
-    FONT_NOTICES.extend([
-        ('packaging/accessibility/README.zh-CN.txt','README-Accessibility.txt'),
-        ('assets/accessibility/NOTICE.txt','licenses/CPyMO-FEEDBACK-NOTICE.txt'),
-        ('assets/accessibility/LICENSE.txt','licenses/CPyMO-LICENSE.txt'),
-    ])
+if args.accessibility:name+='-accessibility'
 if local_bundle:
     name += '-local'
     if args.bundle_resource_root is not None:
@@ -70,8 +63,7 @@ if system=='darwin':
         expected, system_version, check_package,
         (lambda archive: sign_archive(archive, identity)) if identity is not None else None,
         resource_root=resource_root, helper_output=helper,
-        helper_recipe=recipe if helper is not None else None,
-        native_signer=(lambda app: sign_application(app, identity)) if identity is not None else None)
+        helper_recipe=recipe if helper is not None else None)
     print('Verified Mach-O:',expected.arch,'minimum macOS',expected.minimum)
     print('Linked system dependencies:',', '.join(expected.dependencies))
     print('Native package:',output)
@@ -81,6 +73,31 @@ check_binary(source)
 binary=output/source.name
 shutil.copy2(source,binary)
 package_files.append(binary)
+if system=='windows':
+    build=base/'target'/args.profile/'build'
+    candidates=list(build.glob('clannad-remake-*/out/standard.pak'))
+    if not candidates:raise SystemExit('Missing standard.pak; rebuild the Windows executable')
+    # The packaged executable must refer to the matching build fingerprint.
+    import mmap
+    with source.open('rb') as stream,mmap.mmap(stream.fileno(),0,access=mmap.ACCESS_READ) as image:
+        matching=[path for path in candidates if image.find(path.parent.parent.name.encode())>=0]
+    if len(matching)!=1:raise SystemExit('Cannot identify the executable’s matching standard.pak')
+    destination=output/'standard.pak'
+    shutil.copy2(matching[0],destination)
+    package_files.append(destination)
+if args.accessibility:
+    notices=[('packaging/accessibility/README.zh-CN.txt','无障碍使用说明.txt')]
+    notices.extend([('assets/accessibility/NOTICE.txt','licenses/CPyMO-FEEDBACK-NOTICE.txt'),
+                    ('assets/accessibility/LICENSE.txt','licenses/CPyMO-LICENSE.txt')])
+    if system=='windows':
+        notices.extend([('vendor/tolk/LICENSE.txt','licenses/TOLK-LICENSE.txt'),
+                        ('vendor/tolk/LICENSE-NVDA.txt','licenses/NVDA-LICENSE.txt'),
+                        ('vendor/tolk/NOTICE.txt','licenses/TOLK-NOTICE.txt')])
+    for origin,relative in notices:
+        destination=output/relative
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(base/origin,destination)
+        package_files.append(destination)
 if system!='windows':binary.chmod(0o755)
 if system=='linux':
     recipe = base / 'packaging/linux/build-audio-helper.sh'

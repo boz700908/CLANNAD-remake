@@ -25,15 +25,7 @@ impl Rewind {
         let body_height = rows[to..]
             .iter()
             .map(|row| {
-                text::text_height(
-                    &row.lines[0],
-                    &row.lines[1],
-                    mode,
-                    LINE_WIDTH,
-                    LINE_SIZE,
-                    1,
-                    fonts,
-                )
+                text::text_height(&row.lines[0], &row.lines[1], mode, LINE_WIDTH, LINE_SIZE, 1, fonts)
             })
             .fold(0., f32::max)
             .min(350.);
@@ -119,12 +111,7 @@ impl Ui {
         }
         self.audio.stop_preview();
         self.buttons.clear();
-        self.history.rewind = Some(Rewind::new(
-            &self.history.rows,
-            index,
-            self.history.mode,
-            &self.font_preferences,
-        ));
+        self.history.rewind = Some(Rewind::new(&self.history.rows, index, self.history.mode, &self.font_preferences));
         if self.settings.no_window_animation || index + 1 == self.history.rows.len() {
             self.finish_history_jump();
         }
@@ -234,8 +221,7 @@ impl Ui {
             &row.lines[0],
             &row.lines[1],
             self.settings.text_mode,
-            row.size,
-            &f.fonts,
+            row.size, &f.fonts, self.settings.clean_reading,
         );
         let band = story[0].rect[1] - 16.;
         let band_alpha = landing * self.settings.window_opacity;
@@ -283,24 +269,16 @@ impl Ui {
         );
         f.text.last_mut().unwrap().font = mode.primary();
         let body_y = y + 63.;
-        let height = text::text_height(
-            &row.lines[0],
-            &row.lines[1],
-            mode,
-            LINE_WIDTH,
-            LINE_SIZE,
-            1,
-            &f.fonts,
-        )
-        .min(reel.body_height);
+        let height =
+            text::text_height(&row.lines[0], &row.lines[1], mode, LINE_WIDTH, LINE_SIZE, 1, &f.fonts)
+                .min(reel.body_height);
         let mut lines = text::language_blocks(
             &row.lines[0],
             &row.lines[1],
             mode,
             [x, body_y, LINE_WIDTH, height],
             LINE_SIZE,
-            1,
-            &f.fonts,
+            1, &f.fonts,
         );
         lines.sort_by_key(|line| line.target != mode.primary());
         let mut line_y = body_y;
@@ -372,8 +350,7 @@ impl Ui {
                 paper,
             ),
         );
-        self.buttons
-            .push(Button::new(skip, Action::FinishHistoryJump));
+        self.buttons.push(Button::new(skip, Action::FinishHistoryJump));
     }
 }
 

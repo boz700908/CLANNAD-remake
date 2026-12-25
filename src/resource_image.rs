@@ -34,7 +34,7 @@ fn decode_with(
             reader.limits(limits);
             Ok(reader.decode()?)
         })().with_context(|| ExternalImageFailure { relative }),
-        AssetData::Embedded(_) => {
+        _ => {
             let bytes = load()?;
             Ok(image::load_from_memory(bytes.as_ref())?)
         }

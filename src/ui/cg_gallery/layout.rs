@@ -503,7 +503,7 @@ mod tests {
             s.empty(&mut frame, &mut buttons, (-1., -1.));
             assert!(frame.text.iter().any(|text| text.id == "album.original"));
             for text in &frame.text {
-                assert_eq!(text.font, crate::fonts::FontTarget::Ui);
+                assert_eq!(text.font, FontTarget::Ui);
                 assert!(
                     (text.effective_size(&frame.fonts) - text.size * 0.9).abs() < 0.001,
                     "{} must follow the UI font preferences",

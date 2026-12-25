@@ -1,4 +1,6 @@
 mod frost;
+mod collection;
+pub(crate) use collection::CollectionPage;
 pub(crate) mod hd_art;
 pub(crate) mod original_art;
 mod textures;
@@ -41,7 +43,8 @@ pub const GAMEPAD_TEXTURE: usize = UI_ICONS_TEXTURE + 1;
 pub const CONFIRM_TEXTURE: usize = GAMEPAD_TEXTURE + 1;
 pub const HD_HELP_TEXTURE: usize = CONFIRM_TEXTURE + 1;
 pub const HILL_ENVIRONMENT_TEXTURE: usize = HD_HELP_TEXTURE + 1;
-pub const TV_ENDING_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
+pub(crate) const EDIT_PREVIEW_TEXTURE: usize = HILL_ENVIRONMENT_TEXTURE + 1;
+pub const TV_ENDING_TEXTURE: usize = EDIT_PREVIEW_TEXTURE + 1;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
     ChevronDown = 2,
@@ -58,6 +61,20 @@ pub enum UiIcon {
     Stop,
 }
 pub type Rect = [f32; 4];
+
+// Opening bindings have descriptive filenames instead of chapter IDs.
+pub(crate) const OPENING_ART: &[(&str, Scene)] = &[
+    ("BG300", Scene::Snow),
+    ("BG031", Scene::Road),
+    ("BG033", Scene::Gate),
+    ("BG080", Scene::Sky),
+    ("BG011", Scene::Uphill),
+    ("FGNG01A", Scene::NagisaA),
+    ("FGNG01B", Scene::NagisaB),
+    ("FGNG01C", Scene::NagisaC),
+    ("FGNG01D", Scene::NagisaD),
+    ("FGNG01E", Scene::NagisaE),
+];
 
 pub fn scene_texture(scene: Scene) -> usize {
     match scene {
@@ -103,6 +120,9 @@ pub struct Quad {
 pub struct Text {
     pub id: String,
     pub value: String,
+    /// The widget that supplied this caption, before layout or animation.
+    pub(crate) accessible_owner: Option<String>,
+    pub(crate) accessible_heading: Option<u8>,
     pub rect: Rect,
     pub size: f32,
     pub color: [u8; 4],
@@ -242,6 +262,8 @@ pub(crate) enum ArtKey {
 
 #[derive(Clone, Default)]
 pub struct Frame {
+    pub(crate) collection_page: Option<CollectionPage>,
+    pub(crate) edit_preview: Option<Arc<image::RgbaImage>>,
     pub original_pack: Option<std::sync::Arc<original_art::Pack>>,
     pub quads: Vec<Quad>,
     pub hd_art: bool,
@@ -255,6 +277,8 @@ pub struct Frame {
     pub text_mode: TextMode,
     /// Quads and text from this point are composited above the main UI text.
     pub overlay_start: Option<(usize, usize)>,
+    /// Foreground text boundary of the current modal, independent of visual overlays.
+    pub(crate) accessible_modal_start: Option<usize>,
     /// End of an outgoing menu surface, below the incoming surface and its text.
     pub menu_underlay_end: Option<(usize, usize)>,
     pub frost: Option<(usize, usize, f32)>,
@@ -279,6 +303,10 @@ impl Frame {
     pub fn begin_overlay(&mut self) {
         self.overlay_start
             .get_or_insert((self.quads.len(), self.text.len()));
+    }
+    pub(crate) fn begin_modal(&mut self) {
+        self.accessible_modal_start = Some(self.text.len());
+        self.begin_overlay();
     }
     pub fn rect(&mut self, rect: Rect, tint: [f32; 4]) {
         self.quads.push(Quad {
@@ -420,6 +448,8 @@ impl Frame {
         self.text.push(Text {
             id: id.into(),
             value: value.into(),
+            accessible_owner: None,
+            accessible_heading: None,
             rect,
             size,
             color,
@@ -500,6 +530,7 @@ pub struct Renderer {
     scene_text_renderer: TextRenderer,
     menu_underlay_text_renderer: TextRenderer,
     frost: frost::Frost,
+    collection: collection::Transition,
     buffers: HashMap<String, CachedText>,
     pub adapter_name: String,
     pub window: Arc<Window>,
@@ -624,57 +655,28 @@ impl Renderer {
             clannad_remake::credits::PHOTO_COUNT,
         ));
         texture_bytes.extend([
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/branding/staff/album.png").as_slice(),
-            )),
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/branding/staff/ornaments.png").as_slice(),
-            )),
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/branding/staff/dedication.png").as_slice(),
-            )),
+            Some(AssetData::Embedded(include_bytes!("../assets/branding/staff/album.png").as_slice())),
+            Some(AssetData::Embedded(include_bytes!("../assets/branding/staff/ornaments.png").as_slice())),
+            Some(AssetData::Embedded(include_bytes!("../assets/branding/staff/dedication.png").as_slice())),
             None, // Title letter masks are generated from the bundled font.
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/art/title-v1/lights.png").as_slice(),
-            )),
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/cg-gallery/thumbnails.jpg").as_slice(),
-            )),
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/ui/achievements/icons.png").as_slice(),
-            )),
-            None,
-            None,
-            None, // Three navigation maps, rasterized from the story layout on demand.
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/ui/icons/controls.png").as_slice(),
-            )),
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/ui/gamepad/controllers.png").as_slice(),
-            )),
-            Some(AssetData::Embedded(
-                include_bytes!("../assets/ui/confirm/blossom.png").as_slice(),
-            )),
+            Some(AssetData::Embedded(include_bytes!("../assets/art/title-v1/lights.png").as_slice())),
+            Some(AssetData::Embedded(include_bytes!("../assets/cg-gallery/thumbnails.jpg").as_slice())),
+            Some(AssetData::Embedded(include_bytes!("../assets/ui/achievements/icons.png").as_slice())),
+            None, None, None, // Three navigation maps, rasterized from the story layout on demand.
+            Some(AssetData::Embedded(include_bytes!("../assets/ui/icons/controls.png").as_slice())),
+            Some(AssetData::Embedded(include_bytes!("../assets/ui/gamepad/controllers.png").as_slice())),
+            Some(AssetData::Embedded(include_bytes!("../assets/ui/confirm/blossom.png").as_slice())),
         ]);
         debug_assert_eq!(texture_bytes.len(), HD_HELP_TEXTURE);
         #[cfg(any(target_os = "macos", test))]
-        texture_bytes.push(Some(AssetData::Embedded(include_bytes!(
-            "../assets/ui/help/hd-zip-install-guide.png"
-        ))));
+        texture_bytes.push(Some(AssetData::Embedded(include_bytes!("../assets/ui/help/hd-zip-install-guide.png"))));
         #[cfg(not(any(target_os = "macos", test)))]
         texture_bytes.push(None);
         debug_assert_eq!(texture_bytes.len(), HILL_ENVIRONMENT_TEXTURE);
-        texture_bytes.push(Some(AssetData::Embedded(include_bytes!(
-            "../assets/cinematics/hill/environment.png"
-        ))));
+        texture_bytes.push(Some(AssetData::Embedded(include_bytes!("../assets/cinematics/hill/environment.png"))));
+        texture_bytes.push(None); // Only used by the editor's pending preview.
         debug_assert_eq!(texture_bytes.len(), TV_ENDING_TEXTURE);
-        texture_bytes.extend(
-            clannad_remake::movies::TV_FILM
-                .pictures
-                .iter()
-                .copied()
-                .map(|bytes| Some(AssetData::Embedded(bytes))),
-        );
+        texture_bytes.extend(clannad_remake::movies::TV_FILM.pictures.iter().copied().map(|bytes| Some(AssetData::Embedded(bytes))));
         let textures = textures::TextureCache::new(layout, sampler, texture_bytes, hd_sources)?;
         let fonts = fonts::font_system();
         let cache = Cache::new(&device);
@@ -718,6 +720,7 @@ impl Renderer {
             scene_text_renderer,
             menu_underlay_text_renderer,
             frost,
+            collection: Default::default(),
             buffers: HashMap::new(),
             adapter_name,
             window,
@@ -732,6 +735,9 @@ impl Renderer {
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
+        }
+        if (width, height) != (self.config.width, self.config.height) {
+            self.collection = Default::default();
         }
         self.config.width = width;
         self.config.height = height;
@@ -749,8 +755,12 @@ impl Renderer {
             (self.config.height as f32 - H * scale) * 0.5,
         )
     }
-    /// Returns true only when the frame has been submitted for presentation.
-    pub fn draw(&mut self, frame: &Frame) -> Result<bool> {
+    fn paint(
+        &mut self,
+        frame: &Frame,
+        target: Option<&wgpu::TextureView>,
+        dissolve: Option<&collection::Snapshot>,
+    ) -> Result<bool> {
         let (scale, ox, oy) = self.geometry();
         if !self
             .textures
@@ -759,7 +769,7 @@ impl Renderer {
             // Present complete shots only. Input and the event loop remain live.
             return Ok(false);
         }
-        let mut vertices = Vec::with_capacity(frame.quads.len() * 6);
+        let mut vertices = Vec::with_capacity((frame.quads.len() + usize::from(dissolve.is_some())) * 6);
         for quad in &frame.quads {
             let [x, y, w, h] = quad.rect;
             for (u, v) in [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)] {
@@ -786,6 +796,9 @@ impl Renderer {
                     shape: quad.shape,
                 });
             }
+        }
+        if let Some(snapshot) = dissolve {
+            snapshot.append_vertices(&mut vertices);
         }
         let bytes = bytemuck::cast_slice(&vertices);
         if bytes.len() > self.capacity {
@@ -1056,25 +1069,27 @@ impl Renderer {
                 &mut self.swash,
             )?;
         }
-        let (output, reconfigure) = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+        let (output, reconfigure) = match target.is_none().then(|| self.surface.get_current_texture()) {
+            None => (None, false),
+            Some(wgpu::CurrentSurfaceTexture::Success(frame)) => (Some(frame), false),
+            Some(wgpu::CurrentSurfaceTexture::Suboptimal(frame)) => (Some(frame), true),
+            Some(wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded) => {
                 return Ok(false);
             }
-            wgpu::CurrentSurfaceTexture::Outdated => {
+            Some(wgpu::CurrentSurfaceTexture::Outdated) => {
                 self.surface.configure(&self.device, &self.config);
                 return Ok(false);
             }
-            wgpu::CurrentSurfaceTexture::Lost => {
+            Some(wgpu::CurrentSurfaceTexture::Lost) => {
                 self.surface = self.instance.create_surface(self.window.clone())?;
                 self.surface.configure(&self.device, &self.config);
                 return Ok(false);
             }
-            wgpu::CurrentSurfaceTexture::Validation => anyhow::bail!("图形表面校验失败"),
+            Some(wgpu::CurrentSurfaceTexture::Validation) => anyhow::bail!("图形表面校验失败"),
         };
         self.presented_artwork.clear();
-        let view = output.texture.create_view(&Default::default());
+        let surface_view = output.as_ref().map(|out| out.texture.create_view(&Default::default()));
+        let view = target.or(surface_view.as_ref()).expect("frame render target");
         let mut encoder = self.device.create_command_encoder(&Default::default());
         if frame.frost.is_some() {
             self.frost.prepare(
@@ -1127,7 +1142,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1196,9 +1211,19 @@ impl Renderer {
                 }
                 text.render(&self.atlas, &self.viewport, &mut pass)?;
             }
+            if let Some(snapshot) = dissolve {
+                // Blend the complete outgoing page above graphics, text and overlays.
+                pass.set_vertex_buffer(0, self.vertices.slice(..));
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &snapshot.group, &[]);
+                let end = vertices.len() as u32;
+                pass.draw(end - 6..end, 0..1);
+            }
         }
         self.queue.submit(Some(encoder.finish()));
-        self.queue.present(output);
+        if let Some(output) = output {
+            self.queue.present(output);
+        }
         if reconfigure {
             // Present consumes the acquired frame before replacing its swapchain.
             self.surface.configure(&self.device, &self.config);
@@ -1326,7 +1351,7 @@ fn base_textures() -> [(Option<AssetData>, Option<&'static str>); 17] {
         ($path:literal) => {
             (
                 Some(AssetData::Embedded(
-                    include_bytes!(concat!("../", $path)).as_slice(),
+                    include!(concat!(env!("OUT_DIR"), "/", $path, ".rs")),
                 )),
                 Some($path),
             )

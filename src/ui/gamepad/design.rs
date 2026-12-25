@@ -129,6 +129,7 @@ impl Ui {
             );
             if unlocked {
                 self.buttons.push(Hit {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect,
@@ -154,6 +155,7 @@ impl Ui {
         );
         if unlocked {
             self.buttons.push(Hit {
+                    focusable: true,
                 enabled: true,
                 semantic: None,
                 rect: [910., 235., 98., 30.],
@@ -287,6 +289,7 @@ impl Ui {
         );
         if !editing {
             self.buttons.push(Hit {
+                    focusable: true,
                 enabled: true,
                 semantic: None,
                 rect: [120., 284., 190., 24.],
@@ -341,6 +344,7 @@ impl Ui {
         if self.controller.pending.is_none() {
             self.buttons
                 .extend(diagram.keys.iter().rev().map(|key| Hit {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect: placement.rect(key_bounds(key, family)),
@@ -452,6 +456,7 @@ impl Ui {
             );
             if self.controller.pending.is_none() {
                 self.buttons.push(Hit {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect,
@@ -503,6 +508,7 @@ impl Ui {
                     true,
                 );
                 self.buttons.push(Hit {
+                    focusable: true,
                     enabled: true,
                     semantic: None,
                     rect,

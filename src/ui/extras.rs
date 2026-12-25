@@ -15,37 +15,12 @@ const EDGE: f32 = 716.8;
 const ROW_HEIGHT: f32 = 60.;
 const ROW_TOP: f32 = 312.;
 const ENTRIES: [(Action, Option<&str>, &str, &str); 6] = [
-    (
-        Action::Open(View::MusicRoom),
-        Some("音乐鉴赏"),
-        "Music Room",
-        "BG303",
-    ),
-    (
-        Action::Open(View::CgGallery),
-        Some("CG 鉴赏"),
-        "CG Gallery",
-        "FGKT01A",
-    ),
+    (Action::Open(View::MusicRoom), Some("音乐鉴赏"), "Music Room", "BG303"),
+    (Action::Open(View::CgGallery), Some("CG 鉴赏"), "CG Gallery", "FGKT01A"),
     (Action::StartAfterStory, None, "After Story", "BG315"),
-    (
-        Action::Open(View::Credits),
-        Some("制作人员"),
-        "Staff",
-        "uphill",
-    ),
-    (
-        Action::Open(View::Achievements),
-        Some("本地成就"),
-        "Achievements",
-        "grove",
-    ),
-    (
-        Action::Open(View::LegacyImport),
-        Some("导入原版存档"),
-        "Import Saves",
-        "uphill",
-    ),
+    (Action::Open(View::Credits), Some("制作人员"), "Staff", "uphill"),
+    (Action::Open(View::Achievements), Some("本地成就"), "Achievements", "grove"),
+    (Action::Open(View::LegacyImport), Some("存档管理"), "Save Data", "uphill"),
 ];
 
 fn row(index: usize) -> Rect {
@@ -72,7 +47,15 @@ pub(super) fn label(
     ui_label(f, id, value, rect, size, rgb, alpha);
     f.text.last_mut().unwrap().set_fixed_font(face);
 }
-fn ui_label(f: &mut Frame, id: &str, value: &str, rect: Rect, size: f32, rgb: [u8; 3], alpha: f32) {
+fn ui_label(
+    f: &mut Frame,
+    id: &str,
+    value: &str,
+    rect: Rect,
+    size: f32,
+    rgb: [u8; 3],
+    alpha: f32,
+) {
     f.text(
         id,
         value,
@@ -106,6 +89,23 @@ pub(super) fn smooth(t: f32) -> f32 {
 }
 
 impl Ui {
+    pub(super) fn collection_page(&self) -> Option<crate::render::CollectionPage> {
+        use crate::render::CollectionPage;
+        if self.settings.no_window_animation {
+            return None;
+        }
+        if self.view == View::Extras {
+            return Some(CollectionPage::Index);
+        }
+        // Some of these pages can also open from the story or first-run setup.
+        if self.navigation.last() == Some(&View::Extras)
+            && ENTRIES.iter().any(|(action, ..)| matches!(action, Action::Open(v) if *v == self.view))
+        {
+            return Some(CollectionPage::Detail);
+        }
+        None
+    }
+
     pub(super) fn collection_view_changed(&mut self, before: View) {
         if before == View::MusicRoom {
             self.leave_music_room();
@@ -119,9 +119,9 @@ impl Ui {
                     }
                 } else {
                     self.extras.progress = 1.;
-                    self.extras.focus = ENTRIES.iter().position(
-                        |(action, ..)| matches!(action, Action::Open(view) if *view == before),
-                    );
+                    self.extras.focus = ENTRIES.iter().position(|(action, ..)| {
+                        matches!(action, Action::Open(view) if *view == before)
+                    });
                 }
             }
             View::LegacyImport if before == View::Extras => self.extras.progress = 1.,
@@ -138,8 +138,7 @@ impl Ui {
     }
     pub(super) fn tick_collection(&mut self, elapsed: u64) {
         if self.view == View::CgGallery {
-            self.cg_gallery
-                .tick(elapsed, !self.settings.no_window_animation);
+            self.cg_gallery.tick(elapsed, !self.settings.no_window_animation);
             return;
         }
         if self.view == View::MusicRoom {
@@ -320,12 +319,12 @@ impl Ui {
                 }
             } else if matches!(action, Action::Open(View::CgGallery)) {
                 let x = 786. + dx;
-                f.rect([x, y + 27., 32., 1.], tint);
-                f.rect([x, y + 27., 1., 23.], tint);
-                f.rect([x, y + 50., 32., 1.], tint);
-                f.rect([x + 32., y + 27., 1., 24.], tint);
-                line(f, [x + 3., y + 46.], [x + 13., y + 36.], tint);
-                line(f, [x + 13., y + 36.], [x + 22., y + 45.], tint);
+                f.rect([x, y+27., 32., 1.], tint);
+                f.rect([x, y+27., 1., 23.], tint);
+                f.rect([x, y+50., 32., 1.], tint);
+                f.rect([x+32., y+27., 1., 24.], tint);
+                line(f, [x+3.,y+46.], [x+13.,y+36.], tint);
+                line(f, [x+13.,y+36.], [x+22.,y+45.], tint);
             } else if matches!(action, Action::StartAfterStory) {
                 let x = 791. + dx;
                 line(f, [x, y + 25.], [x, y + 51.], tint);
@@ -385,30 +384,12 @@ impl Ui {
             line(f, [1200. + dx, y + 34.], [1205. + dx, y + 39.], tint);
             line(f, [1205. + dx, y + 39.], [1200. + dx, y + 44.], tint);
             if opening && t >= 1. {
-                self.buttons.push(Button::named(
-                    format!("extras/{i}"),
-                    cn.unwrap_or(en),
-                    r,
-                    action,
-                ));
+                self.buttons.push(Button::named(format!("extras/{i}"), cn.unwrap_or(en), r, action));
             }
         }
-        f.rect(
-            [
-                782. + dx,
-                ROW_TOP + ENTRIES.len() as f32 * ROW_HEIGHT,
-                432.,
-                1.,
-            ],
-            color([197, 207, 185], ink),
-        );
+        f.rect([782. + dx, ROW_TOP + ENTRIES.len() as f32 * ROW_HEIGHT, 432., 1.], color([197, 207, 185], ink));
         if opening && t >= 1. {
-            self.buttons.push(Button::named(
-                "extras/back",
-                "返回标题",
-                [1112., 25., 149., 55.],
-                Action::Back,
-            ));
+            self.buttons.push(Button::named("extras/back", "返回标题", [1112., 25., 149., 55.], Action::Back));
         }
     }
 }
@@ -416,6 +397,39 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_extras_and_its_five_subpages_take_part_in_the_dissolve() {
+        use crate::render::CollectionPage;
+        let (mut ui, directory) = super::super::tests::temporary_ui("extras-navigation");
+        ui.settings.no_window_animation = false;
+        assert_eq!(ui.frame().collection_page, None);
+        ui.perform(Action::Open(View::Extras));
+        ui.tick_collection(600);
+        for target in [
+            View::MusicRoom,
+            View::CgGallery,
+            View::Credits,
+            View::Achievements,
+            View::LegacyImport,
+        ] {
+            assert_eq!(ui.frame().collection_page, Some(CollectionPage::Index));
+            ui.perform(Action::Open(target));
+            assert_eq!(ui.frame().collection_page, Some(CollectionPage::Detail));
+            ui.perform(Action::Back);
+            assert_eq!(ui.view, View::Extras);
+        }
+        ui.settings.no_window_animation = true;
+        assert_eq!(ui.frame().collection_page, None);
+        ui.perform(Action::Open(View::LegacyImport));
+        assert_eq!(ui.frame().collection_page, None);
+        ui.perform(Action::Back);
+        ui.perform(Action::Back);
+        ui.settings.no_window_animation = false;
+        ui.perform(Action::Open(View::LegacyImport));
+        assert_eq!(ui.frame().collection_page, None);
+        let _ = std::fs::remove_dir_all(directory);
+    }
 
     #[test]
     fn missing_catalog_cover_uses_the_grove() {
@@ -448,38 +462,20 @@ mod tests {
         assert!(titles.next().is_none());
         assert_eq!(title.effective_size(&frame.fonts), title.size);
         assert_eq!(title.rect[1] + title.rect[3] / 2., after[1] + after[3] / 2.);
-        let first = frame
-            .text
-            .iter()
-            .find(|text| text.id == "extras.cn0")
-            .unwrap();
+        let first = frame.text.iter().find(|text| text.id == "extras.cn0").unwrap();
         assert_eq!(title.rect[0], first.rect[0]);
         assert!(title.size > first.size);
         for text in frame.text.iter().filter(|text| {
-            text.id.starts_with("extras.cn")
-                || text.id.starts_with("extras.en")
-                || text.id == "extras.back"
+            text.id.starts_with("extras.cn") || text.id.starts_with("extras.en") || text.id == "extras.back"
         }) {
             assert_eq!(text.font, crate::fonts::FontTarget::Ui);
-            assert!(
-                (text.effective_size(&frame.fonts) - text.size * 0.9).abs() < 0.001,
-                "{} must follow the UI size instead of a fixed design font",
-                text.id
-            );
+            assert!((text.effective_size(&frame.fonts) - text.size * 0.9).abs() < 0.001,
+                "{} must follow the UI size instead of a fixed design font", text.id);
         }
         let mut icon = Frame::default();
         icon.icon([0., 0., 38., 38.], UiIcon::ImportSaves, [1.; 4]);
-        assert!(
-            frame
-                .quads
-                .iter()
-                .any(|quad| quad.texture == icon.quads[0].texture && quad.uv == icon.quads[0].uv)
-        );
-        assert!(
-            ui.buttons
-                .iter()
-                .any(|button| matches!(button.action, Action::Open(View::LegacyImport)))
-        );
+        assert!(frame.quads.iter().any(|quad| quad.texture == icon.quads[0].texture && quad.uv == icon.quads[0].uv));
+        assert!(ui.buttons.iter().any(|button| matches!(button.action, Action::Open(View::LegacyImport))));
         let _ = std::fs::remove_dir_all(directory);
     }
 }

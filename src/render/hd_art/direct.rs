@@ -206,9 +206,11 @@ impl Pack {
     }
 
     fn from_manifest(manifest: Manifest, storage: Storage) -> Result<Self> {
+        let date = manifest.release_version.as_deref().and_then(crate::updates::date_number);
         let mut entries = Vec::new();
         let mut identifiers = HashMap::new();
-        for (id, entry) in manifest.results {
+        for (id, mut entry) in manifest.results {
+            entry.release_date = date;
             if entry.usable(manifest.scale)
                 && match &storage {
                     Storage::Directory(_) => true,

@@ -9,54 +9,12 @@ on:
       - 'tools/release_metadata.py'
       - 'tools/prepare_signing.py'
       - 'tools/sign_platform_artifacts.py'
-      - 'tools/apple_self_sign.py'
 permissions:
   contents: read
 concurrency:
   group: signing-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  macos-keychain:
-    if: github.ref_name == 'macos_platform'
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            .github/signing
-            tools
-      - name: Prepare the Apple signing tools
-        run: |
-          brew install openssl@3
-          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
-      - name: Prepare the pinned fork identity
-        id: signing
-        env:
-          CLANNAD_RELEASE_P12_BASE64: ${{ secrets.CLANNAD_RELEASE_P12_BASE64 }}
-          CLANNAD_RELEASE_PASSWORD: ${{ secrets.CLANNAD_RELEASE_PASSWORD }}
-        run: python3 tools/prepare_signing.py
-      - name: Verify native keychain import and application signing
-        timeout-minutes: 5
-        shell: python
-        env:
-          SIGNING_CONFIG: ${{ steps.signing.outputs.config }}
-        run: |
-          import os, pathlib, subprocess, sys, tempfile
-          sys.path.insert(0, 'tools')
-          from release_metadata import signing_identity
-          from apple_self_sign import sign_application
-          with tempfile.TemporaryDirectory() as directory:
-              root = pathlib.Path(directory)
-              source = root / 'probe.c'
-              binary = root / 'probe'
-              source.write_text('int main(void) { return 0; }\n')
-              subprocess.run(['cc', source, '-o', binary], check=True)
-              sign_application(binary, signing_identity(os.environ['SIGNING_CONFIG']))
-              subprocess.run([binary], check=True)
-      - name: Remove temporary signing files
-        if: always() && steps.signing.outputs.config != ''
-        run: python3 tools/prepare_signing.py --cleanup "${{ steps.signing.outputs.config }}"
   verify:
     runs-on: ubuntu-latest
     steps:

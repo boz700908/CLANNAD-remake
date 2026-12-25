@@ -5,13 +5,14 @@
 mod audio;
 mod bindings;
 mod fonts;
+mod movie_stream;
 #[cfg(target_os = "macos")]
 mod macos_resources;
-mod movie_stream;
 mod render;
 mod settings;
-mod title_lettering;
+mod updates;
 mod ui;
+mod title_lettering;
 mod window_size;
 use anyhow::{Context, Result};
 use clannad_remake::gamepad;
@@ -241,13 +242,14 @@ impl App {
             WindowEvent::MouseInput { .. } => {}
             WindowEvent::ModifiersChanged(modifiers) => setup.modifiers(modifiers.state()),
             WindowEvent::KeyboardInput { event, .. } => {
-                if event.state == ElementState::Pressed && setup.key(&event.logical_key) {
+                if event.state == ElementState::Pressed
+                    && (!event.repeat || matches!(&event.logical_key,
+                        Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Tab)))
+                    && setup.key(&event.logical_key) {
                     events.exit();
                 }
             }
-            WindowEvent::Ime(Ime::Commit(text)) => setup.insert(text),
-            WindowEvent::Ime(Ime::Preedit(text, _)) => setup.preedit(text.clone()),
-            WindowEvent::Ime(Ime::Disabled) => setup.preedit(String::new()),
+            WindowEvent::Ime(_) => {}
             WindowEvent::MouseWheel { delta, .. } => setup.wheel(match delta {
                 MouseScrollDelta::LineDelta(_, y) => *y,
                 MouseScrollDelta::PixelDelta(p) => (p.y / 30.) as f32,
@@ -453,6 +455,10 @@ impl ApplicationHandler for App {
                 // Decode/upload the scene library before starting real-time audio.
                 if self.audio_setup.is_none() {
                     self.ui.start_audio();
+                    self.ui.accessibility_context(
+                        self.focused && !self.occluded,
+                        self.audio_setup.is_none(),
+                    );
                 }
                 eprintln!("Renderer: {}", renderer.adapter_name);
                 self.ui.reset_frame_clock();
@@ -463,9 +469,9 @@ impl ApplicationHandler for App {
             Err(error) => {
                 #[cfg(target_os = "macos")]
                 {
-                    self.external_resource_error = error
-                        .downcast_ref::<clannad_remake::resource_image::ExternalImageFailure>()
-                        .is_some();
+                    self.external_resource_error = error.downcast_ref::<
+                        clannad_remake::resource_image::ExternalImageFailure
+                    >().is_some();
                 }
                 self.error = Some(format!("{error:#}"));
                 events.exit();
@@ -565,9 +571,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.ui.set_settings_shift(modifiers.state().shift_key());
-                self.ui.set_settings_ctrl(
-                    modifiers.state().control_key() || modifiers.state().super_key(),
-                );
+                self.ui.set_settings_ctrl(modifiers.state().control_key() || modifiers.state().super_key());
             }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
@@ -585,6 +589,7 @@ impl ApplicationHandler for App {
                 let signal = self.ui.mouse_released(button, artwork);
                 self.signal(signal, events);
             }
+            WindowEvent::DroppedFile(path) => self.ui.art_drop(path),
             WindowEvent::MouseWheel { delta, .. } => {
                 self.ui.mouse_activity();
                 let y = match delta {
@@ -769,7 +774,7 @@ impl ApplicationHandler for App {
                     renderer
                         .window
                         .set_cursor_visible(self.audio_setup.is_some() || self.ui.cursor_visible());
-                    match renderer.draw(&frame) {
+                    match renderer.draw(frame) {
                         Ok(true) => {}
                         Ok(false) => return,
                         Err(error) => {
@@ -840,6 +845,10 @@ impl ApplicationHandler for App {
         }
     }
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.ui.poll_native_input();
+        if let Some(signal) = self.ui.take_accessibility_signal() {
+            self.signal(signal, events);
+        }
         self.poll_gamepads(events);
         if self.smoke && self.smoke_started.elapsed() > Duration::from_secs(60) {
             self.error = Some("游戏烟雾测试超时，已退出，避免测试进程持续运行。".into());
@@ -880,9 +889,7 @@ fn main() -> Result<()> {
     if std::env::args_os().any(|arg| arg == "--resource-descriptors") {
         clannad_remake::asset_data::manifest::write_external_inventory(
             std::io::stdout().lock(),
-            clannad_remake::assets::CHAPTER_ART
-                .iter()
-                .filter_map(|art| art.bytes),
+            clannad_remake::assets::CHAPTER_ART.iter().filter_map(|art| art.bytes),
         )?;
         return Ok(());
     }
@@ -947,6 +954,8 @@ fn main() -> Result<()> {
     } else {
         clannad_remake::persistence::save_directory()?
     };
+    #[cfg(windows)]
+    clannad_remake::windows_pack::initialize()?;
     let mut ui = Ui::new(save_dir.clone())?;
     ui.accessibility_context(false, false);
     let audio_config = save_dir.join("audio-sources.json");

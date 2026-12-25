@@ -26,6 +26,7 @@ pub enum Control {
 pub(super) struct State {
     pub help: bool,
     pub direct: Option<Receiver<super::hd_direct::Outcome>>,
+    pub picker_open: Arc<AtomicBool>,
     pub prompt: Option<Prompt>,
     job: Option<Job>,
     progress: Progress,
@@ -293,11 +294,16 @@ impl Ui {
                 }
                 self.panel.focus = None;
                 self.buttons.clear();
-                let Some(paths) = rfd::FileDialog::new()
+                self.begin_native_dialog();
+                #[cfg(test)]
+                let selected: Option<Vec<std::path::PathBuf>> = None;
+                #[cfg(not(test))]
+                let selected = rfd::FileDialog::new()
                     .set_title("选择一个或多个高清素材 ZIP")
                     .add_filter("高清素材包", &["zip"])
-                    .pick_files()
-                else {
+                    .pick_files();
+                let Some(paths) = selected else {
+                    self.end_native_dialog();
                     return;
                 };
                 let cancel = Arc::new(AtomicBool::new(false));
@@ -335,6 +341,7 @@ impl Ui {
                     }
                     Err(e) => self.notify(format!("无法启动导入：{e}")),
                 }
+                self.end_native_dialog();
             }
         }
     }
@@ -445,12 +452,7 @@ impl Ui {
         let (ink, _, lift) = if cancelling {
             (MUTED, 1., 0.)
         } else {
-            self.buttons.push(Button {
-                enabled: true,
-                semantic: None,
-                rect,
-                action: Action::Hd(Control::Cancel),
-            });
+            self.buttons.push(Button::new(rect, Action::Hd(Control::Cancel)));
             self.settings_hover_style(rect)
         };
         f.text(
@@ -477,6 +479,25 @@ mod tests {
     use super::super::settings::SettingChange;
     use super::*;
     use winit::keyboard::{Key, NamedKey};
+    #[test]
+    fn cancelled_hd_picker_releases_native_ownership_without_changing_settings() {
+        let (mut ui, path) = super::super::tests::temporary_ui("hd-native-cancel");
+        ui.settings.no_window_animation = true;
+        ui.perform(Action::Open(View::Settings));
+        ui.perform(Action::Hd(Control::Open));
+        assert!(ui.hd_import.prompt.is_some());
+        let settings = serde_json::to_value(&ui.settings).unwrap();
+        let story = ui.director.snapshot();
+        ui.perform(Action::Hd(Control::Pick));
+        assert!(!ui.native_window_active());
+        assert!(!ui.accessibility.is_suspended());
+        assert!(ui.hd_import.prompt.is_none() && ui.hd_import.job.is_none());
+        assert_eq!(serde_json::to_value(&ui.settings).unwrap(), settings);
+        assert_eq!(ui.director.snapshot(), story);
+        ui.perform(Action::Open(View::Extras));
+        assert_eq!(ui.view, View::Extras);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn hd_actions_follow_coverage_including_mixed_and_incomplete() {

@@ -128,7 +128,7 @@ jobs:
         run: |
           python3 tools/package.py --profile debug
           app=(dist/clannad-remake-*-darwin-arm64/CLANNAD.app)
-          test -d "${app[0]}/Contents/Resources/assets/art"
+          test -d "${app[0]}/Contents/Resources/assets/art-q98"
           test -x "${app[0]}/Contents/Helpers/ffmpeg"
           bash -c 'source packaging/macos/build-audio-helper.sh; probe_runtime "$1" "$2/probe"' _ "${app[0]}/Contents/Helpers/ffmpeg" "$RUNNER_TEMP"
 

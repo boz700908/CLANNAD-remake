@@ -386,7 +386,7 @@ class TransactionTests(unittest.TestCase):
     def signer(self, archive):
         Path(str(archive) + ".sig").write_bytes(b"synthetic signature")
         Path(str(archive) + ".sha256").write_text("synthetic checksum")
-        (archive.parent / "publisher-certificate.pem").write_text("synthetic cert")
+        (archive.parent / "Murongxin-signing-certificate.pem").write_text("synthetic cert")
 
     def test_transaction_and_no_overwrite(self):
         self.assertEqual(self.package(), self.archive)
@@ -627,7 +627,7 @@ class TransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "publication failure"):
                 self.package(signer=self.signer)
         self.no_outputs()
-        cert = self.dist / "publisher-certificate.pem"
+        cert = self.dist / "Murongxin-signing-certificate.pem"
         self.assertFalse(cert.exists())
         cert.write_text("existing different certificate")
         with self.assertRaisesRegex(FileExistsError, "certificate differs"):

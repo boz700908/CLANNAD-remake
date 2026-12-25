@@ -4,6 +4,7 @@ mod direct;
 pub(crate) use direct::{remove_zips, select_zips, start_restore};
 pub(crate) use direct::{restoring, zip_status};
 mod import;
+pub(crate) mod patch;
 pub(crate) use import::{Progress, import_zips};
 
 use anyhow::{Context, Result, ensure};
@@ -31,6 +32,8 @@ const SCALES: [u32; 2] = [4, 2];
 #[derive(Deserialize)]
 struct Manifest {
     format_version: u32,
+    #[serde(default)]
+    release_version: Option<String>,
     pack_id: String,
     scale: u32,
     source_map: HashMap<String, String>,
@@ -49,6 +52,8 @@ struct Entry {
     sha256: String,
     #[serde(default)]
     scale: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    release_date: Option<u32>,
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -103,8 +108,9 @@ impl Entry {
 }
 
 // One coverage slot per distinct source, regardless of aliases or part boundaries.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Catalogue {
+    patch: Option<Arc<patch::Layer>>,
     paths: BTreeMap<String, usize>,
     images: Vec<(String, [u32; 2])>,
     hashes: HashMap<String, usize>,
@@ -126,22 +132,15 @@ impl Catalogue {
     }
 }
 
-static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
+fn catalogue(patch: Option<Arc<patch::Layer>>) -> Catalogue {
     let mut catalogue = Catalogue::default();
     for &(path, hash, size) in HD_SOURCES {
+        let hash = patch.as_ref().and_then(|p| p.hash(path)).unwrap_or(hash);
         catalogue.add(path, hash, size);
     }
-    for (bytes, path) in super::base_textures() {
-        if let (Some(clannad_remake::asset_data::AssetData::Embedded(bytes)), Some(path)) =
-            (bytes, path)
-        {
-            // These PNGs are not part of the generated chapter asset table.
-            let dim = |start| u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap());
-            catalogue.add(path, &digest(bytes), [dim(16), dim(20)]);
-        }
-    }
+    catalogue.patch = patch;
     catalogue
-});
+}
 
 impl Manifest {
     fn read(reader: impl Read, scale: u32) -> Result<Self> {
@@ -199,7 +198,17 @@ impl Layer {
 }
 
 pub(crate) struct Pack {
+    catalogue: Catalogue,
     slots: Vec<Vec<Layer>>,
+    releases: [Installed; 2],
+}
+
+#[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum Installed {
+    #[default]
+    Missing,
+    Undated,
+    Dated(u32),
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
@@ -255,7 +264,9 @@ fn manual_roots() -> Vec<PathBuf> {
 impl Pack {
     fn load(catalogue: &Catalogue, managed: &[Entry], root: &Path, manual: &[PathBuf]) -> Self {
         let mut pack = Self {
+            catalogue: catalogue.clone(),
             slots: (0..catalogue.images.len()).map(|_| Vec::new()).collect(),
+            releases: [Installed::Missing; 2],
         };
         for entry in managed {
             if let Some(index) = catalogue.hashes.get(&entry.input_sha256)
@@ -291,6 +302,7 @@ impl Pack {
                 let Ok(manifest) = Manifest::read(file, scale) else {
                     continue;
                 };
+                let date = manifest.release_version.as_deref().and_then(crate::updates::date_number);
                 for (source, id) in manifest.source_map {
                     if let Some(entry) = manifest.results.get(&id)
                         && entry.usable(scale)
@@ -298,6 +310,7 @@ impl Pack {
                     {
                         let mut layer = entry.clone();
                         layer.scale.get_or_insert(scale);
+                        layer.release_date = date;
                         if pack.add(index, &dir, layer) {
                             found.insert(scale);
                         }
@@ -307,8 +320,25 @@ impl Pack {
         }
         for slot in &mut pack.slots {
             slot.sort_by_key(|layer| std::cmp::Reverse(layer.entry.scale));
+            // Only the effective layer counts. A 4× replacement supersedes a 2× copy.
+            let Some(layer) = slot.first() else { continue };
+            let index = match layer.entry.scale {
+                Some(2) => 0,
+                Some(4) => 1,
+                _ => continue,
+            };
+            let installed = &mut pack.releases[index];
+            *installed = match (*installed, layer.entry.release_date) {
+                (Installed::Missing, Some(day)) => Installed::Dated(day),
+                (Installed::Dated(old), Some(day)) => Installed::Dated(old.min(day)),
+                _ => Installed::Undated,
+            };
         }
         pack
+    }
+
+    pub(crate) fn releases(&self) -> [Installed; 2] {
+        self.releases
     }
 
     fn add(&mut self, index: usize, root: &Path, entry: Entry) -> bool {
@@ -335,7 +365,7 @@ impl Pack {
     }
 
     pub(super) fn entry(&self, source: &str) -> Option<usize> {
-        CATALOGUE
+        self.catalogue
             .paths
             .get(source)
             .copied()
@@ -376,7 +406,7 @@ impl Pack {
     }
 
     pub(crate) fn missing_paths(&self) -> impl Iterator<Item = &str> {
-        CATALOGUE
+        self.catalogue
             .paths
             .iter()
             .filter_map(|(path, &i)| (self.scale(i) < 2).then_some(path.as_str()))
@@ -387,10 +417,13 @@ impl Pack {
     pub(super) fn decode_checked(
         &self,
         index: usize,
+        texture: usize,
         standard: &[u8],
         edge: u32,
     ) -> Result<(RgbaImage, u32)> {
-        if digest(standard) != CATALOGUE.images[index].0 {
+        let replacement = self.catalogue.patch.as_ref().and_then(|p| p.texture_hash(texture));
+        let expected = &self.catalogue.images[index].0;
+        if !replacement.map_or_else(|| digest(standard) == *expected, |hash| hash == expected) {
             for layer in &self.slots[index] {
                 layer.failed.store(true, Ordering::Relaxed);
             }
@@ -421,14 +454,14 @@ impl Pack {
 
 // Publishing a new immutable snapshot invalidates the GPU cache on its next frame.
 // In-flight requests keep their old snapshot and cannot overwrite the new one.
-fn discover() -> Arc<Pack> {
+fn load_layers(patch: Option<Arc<patch::Layer>>) -> Arc<Pack> {
     let root = managed_root().ok().and_then(|p| p.canonicalize().ok());
     let entries = root
         .as_deref()
         .and_then(|d| import::read_index(d).ok())
         .unwrap_or_default();
     let pack = Pack::load(
-        &CATALOGUE,
+        &catalogue(patch),
         &entries,
         root.as_deref().unwrap_or(Path::new("")),
         &manual_roots(),
@@ -437,17 +470,23 @@ fn discover() -> Arc<Pack> {
 }
 
 static INSTALLED: LazyLock<RwLock<Arc<Pack>>> = LazyLock::new(|| {
+    let patch = patch::restore();
     #[cfg(target_os = "macos")]
-    let initial = Arc::new(Pack {
-        slots: (0..CATALOGUE.images.len()).map(|_| Vec::new()).collect(),
-    });
+    let initial = {
+        let catalogue = catalogue(patch);
+        Arc::new(Pack {
+            slots: (0..catalogue.images.len()).map(|_| Vec::new()).collect(),
+            catalogue,
+            releases: [Installed::Missing; 2],
+        })
+    };
     #[cfg(not(target_os = "macos"))]
-    let initial = discover();
+    let initial = load_layers(patch);
     RwLock::new(initial)
 });
 
 fn reload() {
-    let next = discover();
+    let next = load_layers(patch::active());
     *INSTALLED.write().unwrap() = next;
 }
 
