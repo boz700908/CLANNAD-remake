@@ -82,6 +82,7 @@ __pycache__/
 !/tools/test_current_game.py
 !/tools/build_legacy_bookmarks.py
 !/tools/test_current_game_runner.py
+!/tools/test_macos_archive_root.py
 !/tools/sync_upstream.py
 !/tools/test_sync_upstream.py
 !/tools/check_native_input_windows.py

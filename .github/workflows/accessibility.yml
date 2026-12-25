@@ -24,7 +24,10 @@ jobs:
       - name: Test native verification output decoding
         run: python -m unittest discover -s tools -p test_verify_audio_policy.py
       - name: Install host build dependencies
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libasound2-dev libxkbcommon-dev libwayland-dev libegl-dev libudev-dev unzip
+      - name: Verify macOS archive contracts on a Unix filesystem
+        if: github.ref_name == 'macos_platform'
+        run: python3 -B -m unittest discover -s tools -p 'test_macos_*.py' -v
       - name: Apply Cargo fixes for this branch
         run: bash tools/build.sh fix --bin clannad-remake -p clannad-remake --lib --locked --features accessibility --allow-dirty
       - name: Preserve any suggested source changes
@@ -43,6 +46,7 @@ jobs:
         run: |
           bash tools/build.sh test --locked --lib --bin clannad-remake --features accessibility accessibility -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility native_input -- --test-threads=1
+          bash tools/build.sh test --locked --bin clannad-remake --features accessibility cached_modal -- --test-threads=1
           bash tools/build.sh test --locked --bin clannad-remake --features accessibility settings::tests -- --test-threads=1
       - name: Test original-resource selection and verification pages
         if: contains(fromJSON('["main","windows_platform","macos_platform"]'), github.ref_name)

@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           # github.sha belongs to the launcher, not this platform workflow.
+          repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false

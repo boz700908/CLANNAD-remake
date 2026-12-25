@@ -419,18 +419,21 @@ mod tests {
             assert!(checked_user_store(&redirect).is_err());
         }
         assert_eq!(
-            select_current(None, Some(&store), Some(&legacy)),
-            Some(legacy.join("current"))
+            select_current(None, Some(&store), Some(&legacy))
+                .map(|path| path.canonicalize().unwrap()),
+            Some(legacy.join("current").canonicalize().unwrap())
         );
         assert!(!store.exists());
         assert_eq!(
-            select_current(Some(legacy.join("current")), Some(&store), Some(&legacy)),
-            Some(legacy.join("current"))
+            select_current(Some(legacy.join("current")), Some(&store), Some(&legacy))
+                .map(|path| path.canonicalize().unwrap()),
+            Some(legacy.join("current").canonicalize().unwrap())
         );
         fs::create_dir_all(store.join("current")).unwrap();
         assert_eq!(
-            select_current(None, Some(&store), Some(&legacy)),
-            Some(store.join("current"))
+            select_current(None, Some(&store), Some(&legacy))
+                .map(|path| path.canonicalize().unwrap()),
+            Some(store.join("current").canonicalize().unwrap())
         );
         assert_eq!(fs::read(legacy.join("current/marker")).unwrap(), b"legacy fixture");
         #[cfg(unix)]

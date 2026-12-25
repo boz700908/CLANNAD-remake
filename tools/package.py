@@ -48,6 +48,7 @@ if local_bundle:
         name += '-resources'
     if args.bundle_audio_helper is not None:
         name += '-helper'
+archive_root = name.replace('-accessibility', '', 1) if args.accessibility else name
 output=base/'dist'/name
 if system!='darwin':output.mkdir(parents=True,exist_ok=True)
 package_files=[]
@@ -70,7 +71,7 @@ if system=='darwin':
         expected, system_version, check_package,
         (lambda archive: sign_archive(archive, identity)) if identity is not None else None,
         resource_root=resource_root, helper_output=helper,
-        helper_recipe=recipe if helper is not None else None)
+        helper_recipe=recipe if helper is not None else None, archive_root=archive_root)
     print('Verified Mach-O:',expected.arch,'minimum macOS',expected.minimum)
     print('Linked system dependencies:',', '.join(expected.dependencies))
     print('Native package:',output)
@@ -139,13 +140,13 @@ if system=='linux':
     # Most of the embedded PNG/OGG data is already compressed.
     with tarfile.open(archive,'w:gz',compresslevel=1) as f:
         for p in package_files:
-            f.add(p,arcname=p.relative_to(output.parent),recursive=False)
+            f.add(p,arcname=Path(archive_root)/p.relative_to(output),recursive=False)
 else:
     check_package(output)
     archive=output.with_name(output.name+'.zip')
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as f:
         for p in package_files:
-            f.write(p,p.relative_to(output.parent))
+            f.write(p,Path(archive_root)/p.relative_to(output))
 print('Native package:',output)
 print('Archive:',archive)
 if identity is not None:

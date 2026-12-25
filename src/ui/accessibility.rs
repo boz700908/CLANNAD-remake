@@ -361,15 +361,31 @@ mod tests {
         ui.perform(Action::Open(View::Settings));
         ui.perform(Action::SettingsTab(0));
         ui.frame();
+        let first_tab_controls: Vec<String> = ui.accessibility.targets().iter()
+            .filter(|target| matches!(target.action, Action::SettingsTab(_)))
+            .map(|target| target.id.clone()).collect();
+
+        // Record the real destination default without a pending request. A
+        // reused return button can itself be that default, so it cannot prove
+        // whether a stale request was accepted or discarded.
+        ui.perform(Action::SettingsTab(1));
+        ui.frame();
+        let baseline = ui.accessibility.navigation_focus()
+            .expect("settings destination has no default focus").to_owned();
         let shared = ui.accessibility.targets().iter()
-            .find(|target| matches!(target.action, Action::Back | Action::ReturnFromSettings))
-            .expect("settings has no return control").id.clone();
+            .find(|target| matches!(target.action, Action::SettingsTab(_))
+                && target.id != baseline
+                && first_tab_controls.contains(&target.id))
+            .expect("settings tabs have no shared non-default tab control").id.clone();
+
+        ui.perform(Action::SettingsTab(0));
+        ui.frame();
         ui.accessibility_request_focus(shared.clone());
         ui.perform(Action::SettingsTab(1));
         ui.frame();
         assert!(ui.accessibility.targets().iter().any(|target| target.id == shared));
-        assert_ne!(ui.accessibility.navigation_focus(), Some(shared.as_str()),
-            "a pending request from the old tab claimed a reused control ID");
+        assert_eq!(ui.accessibility.navigation_focus(), Some(baseline.as_str()),
+            "a pending request from the old tab changed the destination default");
         assert!(ui.accessibility.pending_focus.is_none());
         ui.perform(Action::RequestReset(settings_input::ResetScope::All));
         ui.accessibility_request_focus("confirm/true".into());
@@ -452,6 +468,11 @@ mod tests {
                     .targets
                     .iter()
                     .any(|target| target.id.contains("menu_outgoing_"))
+            );
+            assert_eq!(
+                frame.accessible_modal_start,
+                frame.text.iter().position(|text| text.id == "reset_heading"),
+                "modal ownership must track the current text even during transitions"
             );
             if !ui.menu.pointer_ready() {
                 assert!(ui.accessibility.targets.is_empty());

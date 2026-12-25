@@ -78,21 +78,24 @@ def build_app(app, source, plist, resource_root=None, helper=None):
     return binary, files
 
 
-def write_zip(archive, output, files, binary):
+def write_zip(archive, output, files, binary, archive_root=None):
     """Archive explicit files; verify Unix modes and names before publishing locally."""
     archive, output, binary = Path(archive), Path(output), Path(binary)
     files = list(map(Path, files))
+    archive_root = archive_root or output.name
+    if not archive_root or Path(archive_root).name != archive_root or any(c in archive_root for c in "/\\:") or archive_root in {".", ".."}:
+        raise ValueError("Invalid archive root")
     names = []
     for path in files:
         # No aliases, escaping paths, or implicit resource collection.
         if not path.is_relative_to(output) or ".." in path.relative_to(output).parts:
             raise ValueError("ZIP member is outside package output")
-        relative = path.relative_to(output.parent)
+        relative = Path(archive_root) / path.relative_to(output)
         if not path.is_file() or any(p.is_symlink() for p in (path, *path.parents)
                                     if p.is_relative_to(output)):
             raise ValueError("ZIP members must be regular files without symlink ancestors")
         names.append(relative.as_posix())
-    executable = binary.relative_to(output.parent).as_posix()
+    executable = (Path(archive_root) / binary.relative_to(output)).as_posix()
     if len(set(names)) != len(names) or executable not in names:
         raise ValueError("Duplicate ZIP path or missing executable")
     # Do not leave a partial archive or replace an existing archive on failure.
@@ -281,14 +284,17 @@ def read_audio_helper(output, recipe, expected, system_version):
 
 
 def verify_extracted_app(archive, app, binary, plist, expected, system_version, files, root,
-                         helper=None):
+                         helper=None, archive_root=None):
     """Extract only our generated ZIP to private staging and verify without launching."""
+    def relative(path):
+        name = path.relative_to(root)
+        return Path(archive_root, *name.parts[1:]) if archive_root else name
     with tempfile.TemporaryDirectory(prefix=".extract-", dir=archive.parent) as temp:
         extracted = Path(temp)
         subprocess.run(["ditto", "-x", "-k", str(archive), str(extracted)], check=True)
-        app = extracted / app.relative_to(root)
-        binary = extracted / binary.relative_to(root)
-        expected_paths = {extracted / path.relative_to(root) for path in files}
+        app = extracted / relative(app)
+        binary = extracted / relative(binary)
+        expected_paths = {extracted / relative(path) for path in files}
         actual_paths = {path for path in extracted.rglob("*") if not path.is_dir() or path.is_symlink()}
         if actual_paths != expected_paths or any(not stat.S_ISREG(path.lstat().st_mode)
                                                   for path in actual_paths):
@@ -296,12 +302,12 @@ def verify_extracted_app(archive, app, binary, plist, expected, system_version, 
         # Confirm all bytes and modes survived ZIP/extraction, including the
         # contents of Resources and notices outside the signed app.
         for source in files:
-            target = extracted / source.relative_to(root)
+            target = extracted / relative(source)
             if (stat.S_IMODE(target.stat().st_mode) != stat.S_IMODE(source.stat().st_mode)
                     or target.stat().st_size != source.stat().st_size
                     or file_digest(target) != file_digest(source)):
                 raise ValueError("Extracted ZIP bytes or mode differ from staging: " +
-                                 str(source.relative_to(root)))
+                                 str(relative(source)))
         if plistlib.loads((app / "Contents/Info.plist").read_bytes()) != plist:
             raise ValueError("Extracted Info.plist differs from staging")
         if stat.S_IMODE(binary.stat().st_mode) != 0o755:
@@ -374,7 +380,7 @@ def _publish(staging, output, signed):
 
 def package_macos(output, source, app_name, plist, notices, expected, system_version,
                   package_checker, signer=None, *, resource_root=None,
-                  helper_output=None, helper_recipe=None):
+                  helper_output=None, helper_recipe=None, archive_root=None):
     """Stage an app, verify extracted ZIP, sign if requested, then publish locally.
 
     All packaging work lives in a unique private directory on the destination
@@ -430,9 +436,9 @@ def package_macos(output, source, app_name, plist, notices, expected, system_ver
                 files.append(destination)
             package_checker(stage_output)
             archive = staging / (output.name + ".zip")
-            write_zip(archive, stage_output, files, binary)
+            write_zip(archive, stage_output, files, binary, archive_root=archive_root)
             verify_extracted_app(archive, app, binary, plist, expected, system_version,
-                                 files, staging, helper)
+                                 files, staging, helper, archive_root=archive_root)
             if signer is not None:
                 signer(archive)
             result = _publish(staging, output, signer is not None)
