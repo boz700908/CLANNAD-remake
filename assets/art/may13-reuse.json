@@ -80,13 +80,13 @@
     {
       "resource": "FGKY07A",
       "output": "assets/art/may13/FGKY07A.png",
-      "sha256": "d6d82283cbdaf02913ba8899b85b750e11598ec7c56b42a17123fc2202818cfe",
+      "sha256": "53b8f9dd44ada96ab5945bfb091c5b25b8f91d3dbc660e1dbe226008620ae22c",
       "new": true
     },
     {
       "resource": "FGKY07B",
       "output": "assets/art/may13/FGKY07B.png",
-      "sha256": "c02dca9a6b987ead270fb249714e48eeedb3d5454a79d2ff3f777b1fa3869a03",
+      "sha256": "b5378ea72a5514e0fe348470460528cd795ba8be664bba2ae13d26bf3d9fc228",
       "new": true
     },
     {
