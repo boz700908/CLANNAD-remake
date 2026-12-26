@@ -24,10 +24,8 @@ const ICONS: [&str; 15] = [
 ];
 
 pub(in crate::ui) fn icon(f: &mut Frame, name: &str, rect: Rect, tint: [f32; 4]) {
-    let index = ICONS
-        .iter()
-        .position(|&icon| icon == name)
-        .expect("reviewed icon");
+    // Unknown decorations use the light emblem, including in unlock notices.
+    let index = ICONS.iter().position(|&icon| icon == name).unwrap_or(0);
     f.image(rect, ACHIEVEMENT_ICONS_TEXTURE, tint[3]);
     let quad = f.quads.last_mut().unwrap();
     quad.uv = [(index % 4) as f32 / 4., (index / 4) as f32 / 4., 0.25, 0.25];
@@ -94,9 +92,117 @@ fn status_icon(f: &mut Frame, unlocked: bool, rect: Rect) {
     );
 }
 
-fn image(f: &mut Frame, item: &Definition, rect: Rect) {
-    if let Some(resource) = &item.image {
-        cover(f, resource, rect, item.anchor.unwrap_or(0.5), 1.);
+#[derive(Clone, Copy, PartialEq)]
+enum Picture {
+    Thumbnail,
+    Detail,
+    Memory,
+}
+
+fn image(f: &mut Frame, item: &Definition, rect: Rect, view: Picture) {
+    let [x, y, w, h] = rect;
+    let small = view == Picture::Thumbnail;
+    let start = f.quads.len();
+    let resource = item.image.as_deref().unwrap_or("grove");
+    cover(
+        f,
+        resource,
+        rect,
+        item.anchor.unwrap_or(0.5).clamp(0., 1.),
+        1.,
+    );
+    if let Some(Overlay::Portrait(id)) = &item.overlay
+        && let Some(art) = clannad_remake::assets::art(id)
+    {
+        let width = (h * art.size[0] / art.size[1]).min(w);
+        cover(f, id, [x + (w - width) * 0.5, y, width, h], 0.5, 1.);
+    }
+    if small {
+        // Only the selected picture needs full resolution. Keep both the backdrop
+        // and portrait of a composite in the bounded, asynchronous preview cache.
+        let layers = &mut f.quads[start..];
+        for layer in layers.iter_mut() {
+            layer.standard_art = true;
+            layer.thumbnail = true;
+        }
+        if let Some([cx, cy, scale]) = item.thumbnail
+            && scale > 0.
+            && let Some(subject) = layers.last_mut()
+        {
+            let tw = (subject.uv[2] * scale).min(1.);
+            let th = (subject.uv[3] * scale).min(1.);
+            subject.uv = [
+                (cx - tw * 0.5).clamp(0., 1. - tw),
+                (cy - th * 0.5).clamp(0., 1. - th),
+                tw,
+                th,
+            ];
+        }
+    }
+    match &item.overlay {
+        Some(Overlay::Light) => {
+            for (scale, alpha) in [(0.42, 0.8), (0.12, 1.)] {
+                let d = h * scale;
+                f.glow(
+                    [x + w * 0.5 - d * 0.5, y + h * 0.46 - d * 0.5, d, d],
+                    [0.9, 0.98, 1., alpha],
+                    false,
+                );
+            }
+        }
+        Some(Overlay::Gamebook(name)) => {
+            if small {
+                disc(f, x + w * 0.5, y + h * 0.5, 16., color(PAPER, 0.94), 0.);
+                icon(
+                    f,
+                    "book",
+                    [x + w * 0.5 - 11., y + h * 0.5 - 11., 22., 22.],
+                    color(INK, 1.),
+                );
+            } else {
+                let id = if view == Picture::Memory {
+                    "ach.memory.book"
+                } else {
+                    "ach.detail.book"
+                };
+                let size = h * 0.135;
+                let width = name.chars().count() as f32 * size;
+                f.rect([x, y + h * 0.35, w, h * 0.3], color([255, 251, 242], 0.9));
+                title(
+                    f,
+                    id,
+                    name,
+                    [x + (w - width) * 0.5, y + h * 0.4, width + size, h * 0.22],
+                    size,
+                    [137, 63, 77],
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn achievement_missing_art_falls_back_in_all_views() {
+    let mut item: Definition = serde_json::from_str(
+        r#"{
+        "id": 1, "title": "Test", "category": "school", "person": "",
+        "description": "", "condition": "", "overlay": {"portrait": "missing-portrait"}
+    }"#,
+    )
+    .unwrap();
+    for resource in [None, Some("missing-cover".to_owned())] {
+        item.image = resource;
+        for view in [Picture::Thumbnail, Picture::Detail, Picture::Memory] {
+            let mut f = Frame::default();
+            image(&mut f, &item, [0., 0., 128., 72.], view);
+            assert_eq!(f.quads.len(), 1);
+            assert_eq!(f.quads[0].texture, crate::render::TITLE_BACKGROUND_TEXTURE);
+            assert_eq!(f.quads[0].thumbnail, view == Picture::Thumbnail);
+            icon(&mut f, &item.icon, [0., 0., 16., 16.], [1.; 4]);
+            assert_eq!(f.quads[1].uv, [0., 0., 0.25, 0.25]);
+        }
     }
 }
 
@@ -371,9 +477,9 @@ fn list(
             f.rect([LIST[0], y + 7., 3., ROW - 14.], color([110, 140, 99], 1.));
         }
         rule(f, LIST[0], y + ROW - 1., LIST[2] - 12.);
-        if unlocked && item.image.is_some() {
+        if unlocked {
             f.rect([302., y + 8., 50., 48.], color([157, 175, 139], 1.));
-            image(f, item, [303., y + 9., 48., 46.]);
+            image(f, item, [303., y + 9., 48., 46.], Picture::Thumbnail);
         } else {
             disc(f, 327., y + 32., 24., color([233, 238, 227], 1.), 0.);
             disc(f, 327., y + 32., 24., color([202, 215, 198], 1.), 1.);
@@ -475,8 +581,8 @@ fn details(
     let inside = [914., 132., 292., 183.];
     f.rect([909., 128., 307., 197.], color([49, 67, 44], 0.10));
     f.rect(print, [1.; 4]);
-    if unlocked && item.image.is_some() {
-        image(f, item, inside);
+    if unlocked {
+        image(f, item, inside, Picture::Detail);
         if contains(print, pointer) {
             f.rect([914., 281., 292., 34.], color([35, 73, 59], 0.86));
             text(
@@ -497,20 +603,11 @@ fn details(
     } else {
         cover(f, "grove", inside, 0.5, 1.);
         f.vertical_gradient(inside, color([53, 84, 66], 0.50), color([56, 81, 59], 0.73));
-        icon(
-            f,
-            if unlocked { &item.icon } else { "lock" },
-            [1041., 183., 36., 36.],
-            color(PAPER, 0.96),
-        );
+        icon(f, "lock", [1041., 183., 36., 36.], color(PAPER, 0.96));
         title(
             f,
             "ach.memory.locked",
-            if unlocked {
-                "已经收藏的故事"
-            } else {
-                "故事尚未揭晓"
-            },
+            "故事尚未揭晓",
             [1002., 231., 143., 28.],
             16.,
             PAPER,
@@ -746,11 +843,12 @@ impl Ui {
 
         if state.browser.memory
             && let Some(item) = state.selected()
+            && state.is_unlocked(item.id)
         {
             self.buttons.clear();
             f.begin_overlay();
             f.rect([0., 0., 1280., 720.], color([16, 44, 37], 0.95));
-            image(f, item, [160., 75., 960., 540.]);
+            image(f, item, [160., 75., 960., 540.], Picture::Memory);
             title(
                 f,
                 "ach.memory.caption",

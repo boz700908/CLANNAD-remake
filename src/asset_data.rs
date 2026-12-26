@@ -289,15 +289,15 @@ mod horizon {
         })
     }
 
-    fn read_slot(index: usize) -> Vec<u8> {
-        let pack = PACK.get().expect("Switch asset banks mounted before use");
-        let (bank, start, length) = pack.ranges[index];
-        let mut file = pack.banks[bank as usize].lock().unwrap();
+    fn read_slot(index: usize) -> Result<Vec<u8>> {
+        let pack = PACK.get().context("游戏数据尚未加载")?;
+        let &(bank, start, length) = pack.ranges.get(index).context("资源编号越界")?;
+        let mut file = pack.banks[bank as usize].lock().unwrap_or_else(|e| e.into_inner());
         let mut bytes = vec![0; length as usize];
         file.seek(SeekFrom::Start(u64::from(start)))
             .and_then(|_| file.read_exact(&mut bytes))
-            .unwrap_or_else(|error| panic!("read asset slot {index}: {error}"));
-        bytes
+            .with_context(|| format!("读取资源 {index}"))?;
+        Ok(bytes)
     }
 
     /// A slot's length, without reading it.
@@ -341,7 +341,7 @@ mod horizon {
                 if let Some(bytes) = pack.resident.lock().unwrap().get(&index) {
                     return bytes;
                 }
-                let bytes: &'static [u8] = Vec::leak(read_slot(index));
+                let bytes: &'static [u8] = Vec::leak(read_slot(index).expect("read resident asset"));
                 *pack.resident.lock().unwrap().entry(index).or_insert(bytes)
             }
         }
@@ -349,15 +349,24 @@ mod horizon {
 
     /// Bytes for one use: a texture upload reads its PNG/JPEG and drops it after decoding.
     pub fn load(data: AssetData) -> Cow<'static, [u8]> {
+        // The card can become unreadable after mounting. An empty buffer
+        // follows the normal decoder error path and is never cached here.
+        try_load(data).unwrap_or_else(|error| {
+            eprintln!("无法读取图片：{error:#}");
+            Cow::Borrowed(&[])
+        })
+    }
+
+    fn try_load(data: AssetData) -> Result<Cow<'static, [u8]>> {
         match data {
-            AssetData::Embedded(bytes) => Cow::Borrowed(bytes),
-            AssetData::File(path) => Cow::Borrowed(bundled_file(path)),
+            AssetData::Embedded(bytes) => Ok(Cow::Borrowed(bytes)),
+            AssetData::File(path) => Ok(Cow::Borrowed(try_bundled_file(path)?)),
             AssetData::Packed(index) => {
-                let pack = PACK.get().expect("Switch asset banks mounted before use");
-                if let Some(bytes) = pack.resident.lock().unwrap().get(&index) {
-                    return Cow::Borrowed(bytes);
+                let pack = PACK.get().context("游戏数据尚未加载")?;
+                if let Some(&bytes) = pack.resident.lock().unwrap_or_else(|e| e.into_inner()).get(&index) {
+                    return Ok(Cow::Borrowed(bytes));
                 }
-                Cow::Owned(read_slot(index))
+                Ok(Cow::Owned(read_slot(index)?))
             }
         }
     }
@@ -389,9 +398,14 @@ mod horizon {
     /// second thread asking for the same file waits for the first instead of reading it again;
     /// different files are still read in parallel.
     pub fn bundled_file(path: &'static str) -> &'static [u8] {
+        try_bundled_file(path).unwrap_or_else(|error| panic!("{path}: {error:#}"))
+    }
+
+    fn try_bundled_file(path: &'static str) -> Result<&'static [u8]> {
+        let file = mounted_root()?.join("text").join(path);
         loop {
             if let Some(&bytes) = FILE_CACHE.lock().unwrap().as_ref().and_then(|cache| cache.get(path)) {
-                return bytes;
+                return Ok(bytes);
             }
             {
                 let mut loading = FILE_LOADING.lock().unwrap();
@@ -402,12 +416,11 @@ mod horizon {
                 }
                 loading.push(path);
             }
-            let file = mounted_root()
-                .unwrap_or_else(|error| panic!("{path}: {error:#}"))
-                .join("text")
-                .join(path);
             let started = std::time::Instant::now();
-            let bytes = std::fs::read(&file).unwrap_or_else(|error| panic!("读取 {}: {error}", file.display()));
+            let bytes = std::fs::read(&file).map_err(|error| {
+                FILE_LOADING.lock().unwrap().retain(|&claimed| claimed != path);
+                error
+            }).with_context(|| format!("读取 {}", file.display()))?;
             if bytes.len() > 1 << 20 {
                 crate::startup_mark(&format!(
                     "  读取 {path} {:.1} MB 用时 {:.2}s",
@@ -421,7 +434,7 @@ mod horizon {
                 *cache.get_or_insert_with(HashMap::new).entry(path).or_insert(bytes)
             };
             FILE_LOADING.lock().unwrap().retain(|&claimed| claimed != path);
-            return kept;
+            return Ok(kept);
         }
     }
 }

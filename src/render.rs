@@ -18,6 +18,26 @@ use winit::{event_loop::ActiveEventLoop, window::Window};
 
 pub const W: f32 = 1280.;
 pub const H: f32 = 720.;
+
+// Keep the aspect ratio even when a scaled desktop spans multiple monitors.
+fn fit_gpu(width: u32, height: u32, limit: u32) -> (u32, u32) {
+    let edge = width.max(height);
+    if edge <= limit {
+        return (width.max(1), height.max(1));
+    }
+    let fit = |n: u32| (u64::from(n) * u64::from(limit) / u64::from(edge)).max(1) as u32;
+    (fit(width), fit(height))
+}
+
+#[test]
+fn oversized_surface_preserves_aspect_and_never_exceeds_device_limit() {
+    assert_eq!(fit_gpu(1920, 1080, 8192), (1920, 1080));
+    assert_eq!(fit_gpu(8208, 720, 8192), (8192, 718));
+    assert_eq!(fit_gpu(4608, 8192, 4096), (2304, 4096));
+    assert_eq!(fit_gpu(u32::MAX, 1, 8192), (8192, 1));
+    assert_eq!(fit_gpu(0, 0, 8192), (1, 1));
+}
+
 pub const KEY_PRESENTED_TEXTURE: usize = 10;
 pub const KEY_PRESENTED_ASSET: &str = "g00/SPSCKEY10.g00";
 pub const KEY_PRESENTED_SIZE: [f32; 2] = [480., 141.];
@@ -520,6 +540,7 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    window_pixels: (u32, u32),
     pipeline: wgpu::RenderPipeline,
     additive_pipeline: wgpu::RenderPipeline,
     textures: textures::TextureCache,
@@ -560,8 +581,10 @@ impl Renderer {
             .request_device(&wgpu::DeviceDescriptor::default())
             .await?;
         let size = window.inner_size();
+        let window_pixels = (size.width.max(1), size.height.max(1));
+        let (width, height) = fit_gpu(size.width, size.height, device.limits().max_texture_dimension_2d);
         let config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .get_default_config(&adapter, width, height)
             .context("显示器不支持此图形配置")?;
         surface.configure(&device, &config);
         clannad_remake::startup_mark("图形设备与表面就绪");
@@ -737,6 +760,7 @@ impl Renderer {
             device,
             queue,
             config,
+            window_pixels,
             pipeline,
             additive_pipeline,
             textures,
@@ -769,6 +793,13 @@ impl Renderer {
         if width == 0 || height == 0 {
             return;
         }
+        self.window_pixels = (width, height);
+        let (width, height) = fit_gpu(width, height, self.device.limits().max_texture_dimension_2d);
+        if self.window_pixels != (width, height) && self.window.fullscreen().is_none()
+            && !self.window.is_maximized()
+        {
+            let _ = self.window.request_inner_size(winit::dpi::PhysicalSize::new(width, height));
+        }
         if (width, height) != (self.config.width, self.config.height) {
             self.collection = Default::default();
         }
@@ -781,11 +812,15 @@ impl Renderer {
         ((x - ox) / scale, (y - oy) / scale)
     }
     pub fn geometry(&self) -> (f32, f32, f32) {
-        let scale = (self.config.width as f32 / W).min(self.config.height as f32 / H);
+        // Mouse and IME coordinates use physical window pixels.
+        Self::geometry_for(self.window_pixels.0, self.window_pixels.1)
+    }
+    fn geometry_for(width: u32, height: u32) -> (f32, f32, f32) {
+        let scale = (width as f32 / W).min(height as f32 / H);
         (
             scale,
-            (self.config.width as f32 - W * scale) * 0.5,
-            (self.config.height as f32 - H * scale) * 0.5,
+            (width as f32 - W * scale) * 0.5,
+            (height as f32 - H * scale) * 0.5,
         )
     }
     fn paint(
@@ -794,7 +829,7 @@ impl Renderer {
         target: Option<&wgpu::TextureView>,
         dissolve: Option<&collection::Snapshot>,
     ) -> Result<bool> {
-        let (scale, ox, oy) = self.geometry();
+        let (scale, ox, oy) = Self::geometry_for(self.config.width, self.config.height);
         if !self.textures.prepare(
             &self.device,
             &self.queue,
